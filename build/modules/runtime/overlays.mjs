@@ -1,7 +1,7 @@
 /* ====================================================================
  * runtime 覆盖登记表
  * DSH 版本、打包 pnpm 版本、首次启动、stderr、测试适配、外部浏览器登录桥、RPC 作用域、
- * 摘要压缩、输出上限、流式工具参数、联网搜索设置。字段说明见 build/modules/README.md。
+ * 摘要压缩、输出上限、流式工具参数、模型请求会话头、联网搜索设置。字段说明见 build/modules/README.md。
  * ==================================================================== */
 import { desktopFiles as d, desktopInstalled, installedFilesOverlay, installedOverlay, pluginEnabled, productPlugin } from '../../pipeline/stage-targets.mjs'
 import { alignCompactionSummary } from './compaction-overlay.mjs'
@@ -16,6 +16,7 @@ import { alignDiagnosticsSpec, keepErrorCodesReadable } from './mask-secrets-ove
 import { addDesktopOpenExternal } from './open-external-overlay.mjs'
 import { keepConfiguredOutputLimit } from './output-limit-overlay.mjs'
 import { STREAMING_ARGUMENT_FILES, skipStreamingArgumentParse } from './streaming-args-overlay.mjs'
+import { addSessionIdHeader } from './session-header-overlay.mjs'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { keepDshRuntimeSeries } from './profile-package-overlay.mjs'
@@ -237,6 +238,16 @@ export default [
       'pi-ai is not installed; run yarn install first'),
     why: 'pi-ai 1.3.0 每收到一段流式工具参数就把已收到的全部参数用 parseStreamingJson 重新解析一遍（解析失败还会再试两次），一次工具调用的总耗时随参数长度平方增长并同步占住宿主进程：用真实 1.3.0 openai-completions 流、12 字符一段，100 KB 参数补丁前 21.4 秒、补丁后 0.19 秒（T0111）。照搬上游 DeepSeek 对 pi-ai 1.1.0 的补丁（desktop/deepseek-harness/patches/@earendil-works__pi-ai@1.1.0.patch，同样 6 个文件）删除每段之后的解析；调用结束时各协议仍用 parseToolCallArguments 完整解析，DSH 适配器只转发原始 delta 和 toolcall_end 的参数，不读流式过程中的 block.arguments。',
     retireWhen: '上游 pi-ai 自己去掉每分片解析，或固定的 Desktop 为所用 pi-ai 版本带上同样的补丁（两种情况 doctor 都会因锚点消失报失败，核对确是上游已删后删除本覆盖），或产品改走不经过 pi-ai 的线路后删除。',
+  },
+  {
+    id: 'runtime.session-id-header',
+    phase: 'installed',
+    upstream: ['dsh'],
+    kind: 'customization',
+    ...installedOverlay('@deepseek-ai/dsh-llm-pi-ai', addSessionIdHeader,
+      'dsh-llm-pi-ai is not installed; run yarn install first'),
+    why: '模型服务按会话归集请求需要会话 id：应用发出的每次模型请求在有会话 id 时带 X-Session-Id（T0117），不分服务商、不看域名。会话循环、摘要压缩、标题生成都把 sessionId 交给 dsh-llm-pi-ai，它再作为 options.sessionId 传给 pi-ai；pi-ai 只在 compat.sendSessionAffinityHeaders 打开时才发会话头，而 dsh-llm-pi-ai 把该字段列为不可配置，所以现在请求里没有 X-Session-Id（只有 Responses 协议 pi-ai 自带 session_id / x-client-request-id）。pi-ai 三种协议（OpenAI 兼容、Responses、Anthropic Messages）都把 options.headers 最后合并，只改 streamSimple 这一处调用即全部覆盖。路由自己配置的同名头（不分大小写）优先、不覆盖；值去掉首尾空白后须为可见 ASCII 且不超过 256 字符，否则不加，不改写也不让请求失败。列模型（discoverModels）没有会话，不涉及。',
+    retireWhen: '上游 dsh-llm-pi-ai 自己发送会话头，或开放 compat.sendSessionAffinityHeaders / sessionAffinityFormat 让路由配置出 X-Session-Id 后删除（锚点消失时 doctor 报失败，核对后删除）。',
   },
   {
     id: 'runtime.web-search-settings',
