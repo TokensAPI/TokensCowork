@@ -54,6 +54,9 @@ export const ACTIONS: Record<string, string> = {
   'app-release.created': '新建灰度版本',
   'app-release.updated': '修改灰度版本',
   'app-release.deleted': '删除灰度草稿',
+  'plugin-release.enabled': '打开插件灰度发布',
+  'plugin-release.disabled': '关闭插件灰度发布',
+  'plugin-release.updated': '修改插件灰度版本',
 }
 
 export function actorText(actor: AuditEvent['actor']) {
@@ -77,6 +80,7 @@ export function targetText(event: AuditEvent, names: Names) {
   if (event.action === 'plugin.notes.saved') return `${names.plugin(event.target.split(':')[0] ?? '')} · v${event.target.split(':')[1]}`
   if (event.action.startsWith('plugin.doc.')) return `${names.plugin(event.target.split(':')[0] ?? '')} · 文档 #${event.target.split(':')[1]}`
   if (event.action.startsWith('app-release.')) return `版本 ${event.target}`
+  if (event.action === 'plugin-release.updated') return `${names.plugin(event.target.split(':')[0] ?? '')} · v${event.target.split(':')[1]}`
   if (event.action.startsWith('key.')) return names.key(event.target)
   if (event.action.startsWith('user.')) return names.user(event.target)
   if (event.action === 'organization.updated') return names.organization(Number(event.target))
@@ -104,7 +108,8 @@ export function factsText(event: AuditEvent) {
   if (event.action === 'plugin.doc.saved') facts.push(d.created ? '新增' : '替换')
   if (event.action === 'plugin.notes.saved') facts.push(`中文${d.zh ? '后台填写' : '用自动内容'}`, `英文${d.en ? '后台填写' : '用自动内容'}`)
   if (event.action === 'plugin.doc.image.uploaded' && d.bytes != null) facts.push(`${Math.max(1, Math.round(d.bytes / 1024))} KB`)
-  if (event.action === 'app-release.updated') {
+  if (event.action === 'plugin-release.enabled' && d.baseline) facts.push(`基线 ${d.baseline}：它及更早的版本算全量`)
+  if (event.action === 'app-release.updated' || event.action === 'plugin-release.updated') {
     const status = ({ draft: '草稿', rolling: '发布中', paused: '已暂停', full: '全量' } as Record<string, string>)[d.status as string]
     if (status) facts.push(status)
     if (d.percent != null) facts.push(`比例 ${d.percent}%`)

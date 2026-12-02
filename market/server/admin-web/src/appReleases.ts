@@ -31,6 +31,8 @@ export interface AppRelease {
   createdAt: number
   updatedAt: number
 }
+/** What the 谁能收到 card edits, for an app version or a plugin version; `updatedAt` is null for a version never set up. */
+export type ReleaseScope = Pick<AppRelease, 'version' | 'status' | 'percent' | 'note' | 'early' | 'hold' | 'earlyUsers' | 'holdUsers'> & { updatedAt: number | null }
 export interface Installations {
   days: number
   total: number

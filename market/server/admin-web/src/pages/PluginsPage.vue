@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { useRouter } from 'vue-router'
 import { request } from '../api'
 import { notify, runAction } from '../feedback'
 import { shell, useRefresh } from '../shell'
@@ -23,7 +24,8 @@ import NotesDialog from '../components/plugins/NotesDialog.vue'
  * filter bar (search, type, scope, reset), one server page shown as a table (default) or as cards,
  * and the pager. 「全部」 holds the product's built-in components (read-only) as well as the market's
  * own plugins, so 全部 = 内置 + 已上架 + 草稿 + 已下架. Editing the metadata, the access scope, the
- * icon, the release notes of each version and the state each has its dialog. Only the latest list asked for is shown.
+ * icon, the release notes of each version and the state each has its dialog; a plugin installed from npm also
+ * opens its 版本发布 (staged rollout, PluginReleasesPage). Only the latest list asked for is shown.
  */
 const VIEW_KEY = 'tokenscowork-market-plugin-view'
 const view = viewById('plugins')!
@@ -158,6 +160,8 @@ const access = ref<InstanceType<typeof AccessDialog>>()
 const icons = ref<InstanceType<typeof IconDialog>>()
 const lifecycle = ref<InstanceType<typeof LifecycleDialog>>()
 const notes = ref<InstanceType<typeof NotesDialog>>()
+const router = useRouter()
+const releasesOf = (p: MarketPlugin) => () => void router.push(`/plugins/${encodeURIComponent(p.id)}/releases`)
 const transition = (p: MarketPlugin, operation: Operation) => () => lifecycle.value!.open(p, operation, !restricted(p))
 function primaryFor(p: MarketPlugin): RowAction {
   return p.state === 'deleted' ? { label: '恢复草稿', run: transition(p, 'restore') } : { label: '编辑资料', run: () => catalog.value!.open(p) }
@@ -168,7 +172,7 @@ function moreFor(p: MarketPlugin): (RowAction | 'divider')[] {
     ? [{ label: '下架', run: transition(p, 'archive') }]
     : [{ label: '上架', run: transition(p, 'publish') }, { label: '移入回收站', run: transition(p, 'trash'), danger: true }]
   return [{ label: '访问范围', run: () => access.value!.open(p) }, { label: '图标', run: () => icons.value!.open(p) }, { label: '更新说明', run: () => void notes.value!.open(p) },
-    'divider', ...lifecycleItems]
+    ...(p.npm ? [{ label: '版本发布', run: releasesOf(p) }] : []), 'divider', ...lifecycleItems]
 }
 
 // Leaving the page with unsaved edits in a dialog asks first.

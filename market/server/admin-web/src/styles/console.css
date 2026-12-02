@@ -444,6 +444,10 @@ tr[aria-busy="true"] {
 .release-state {
   min-width: min(18rem, 100%);
 }
+/* A plugin's 版本发布: the baseline row closes the list and opens nothing. */
+.baseline-row td {
+  background: var(--tblr-bg-surface-secondary);
+}
 .scope-box {
   height: 100%;
   padding: 0.875rem 1rem;

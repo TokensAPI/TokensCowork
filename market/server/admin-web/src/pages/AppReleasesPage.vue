@@ -6,16 +6,19 @@ import { notify, runAction } from '../feedback'
 import { confirmAction, confirmDiscard } from '../confirm'
 import { shell, useRefresh, formatTime } from '../shell'
 import { useRequest } from '../useRequest'
-import { loadOrganizations, loadUsers, organizationLabel, type Organization } from '../directory'
+import { loadOrganizations, loadUsers, type Organization } from '../directory'
 import {
-  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, releaseUserLabel, scopePlan, scopeText, sizeText, STABLE_VERSION, STATUS,
-  type AppRelease, type AvailableRelease, type Installations, type ReleaseBrief, type ReleaseInfo, type ReleaseStatus, type ReleaseUser,
+  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS,
+  type AppRelease, type AvailableRelease, type Installations, type ReleaseBrief, type ReleaseInfo, type ReleaseStatus,
 } from '../appReleases'
 import { ICONS, viewById } from '../views'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListCard from '../components/ListCard.vue'
 import FormDialog from '../components/FormDialog.vue'
+import ReleaseStateCard, { type ReleaseAction } from '../components/releases/ReleaseStateCard.vue'
+import ReleaseScopeCard from '../components/releases/ReleaseScopeCard.vue'
+import ReleaseProgressCard from '../components/releases/ReleaseProgressCard.vue'
 
 /**
  * The 版本发布 page: the desktop app versions in staged rollout. The list (#app-releases) says, per
@@ -118,7 +121,7 @@ async function open(version: string) {
 }
 async function back() {
   if (dirty.value && !(await confirmDiscard())) return
-  discard()
+  scope.value?.discard()
   if ((history.state as { appReleaseOpened?: boolean } | null)?.appReleaseOpened) router.back()
   else await router.replace('/app-releases')
 }
@@ -156,41 +159,17 @@ async function loadInfo(version: string) {
   }
 }
 
-// ── 详情：推送范围（先改草稿，保存才生效） ─────────────────────
-type Kind = 'early' | 'hold'
-const draft = reactive({ version: '', percent: 0, note: '', early: [] as number[], hold: [] as number[], earlyUsers: [] as ReleaseUser[], holdUsers: [] as ReleaseUser[] })
-const snapshot = (source: Pick<AppRelease, 'percent' | 'note' | 'early' | 'hold' | 'earlyUsers' | 'holdUsers'>) => JSON.stringify([
-  source.percent, source.note.trim(), [...source.early].sort((a, b) => a - b), [...source.hold].sort((a, b) => a - b),
-  source.earlyUsers.map((user) => user.id).sort((a, b) => a - b), source.holdUsers.map((user) => user.id).sort((a, b) => a - b),
-])
-function discard() {
-  const release = current.value
-  if (!release) return
-  Object.assign(draft, { version: release.version, percent: release.percent, note: release.note, early: [...release.early], hold: [...release.hold],
-    earlyUsers: release.earlyUsers.map((user) => ({ ...user })), holdUsers: release.holdUsers.map((user) => ({ ...user })) })
-}
-const dirty = computed(() => !!current.value && draft.version === current.value.version && snapshot(draft) !== snapshot(current.value))
-const percentValid = computed(() => Number.isInteger(draft.percent) && draft.percent >= 0 && draft.percent <= 100)
-const estimate = computed(() => (installations.value.total && percentValid.value ? Math.round((installations.value.total * draft.percent) / 100) : null))
-const orgList = (kind: Kind) => draft[kind]
-const userList = (kind: Kind) => (kind === 'early' ? draft.earlyUsers : draft.holdUsers)
-function dropOrg(kind: Kind, id: number) {
-  draft[kind] = draft[kind].filter((item) => item !== id)
-}
-function dropUser(kind: Kind, id: number) {
-  if (kind === 'early') draft.earlyUsers = draft.earlyUsers.filter((user) => user.id !== id)
-  else draft.holdUsers = draft.holdUsers.filter((user) => user.id !== id)
-}
-const SECTION: Record<Kind, { title: string; lead: string; empty: string }> = {
-  early: { title: '先发', lead: '名单里的组织和用户一定能收到这个版本，不看比例。', empty: '还没有先发的组织或用户。' },
-  hold: { title: '暂缓', lead: '名单里的组织和用户收不到这个版本。', empty: '没有暂缓的组织或用户。' },
+// ── 详情：推送范围（ReleaseScopeCard 里先改草稿，保存才生效） ─────
+const scope = ref<InstanceType<typeof ReleaseScopeCard>>()
+const dirty = computed(() => scope.value?.dirty ?? false)
+const estimate = (percent: number) => {
+  const { days, total } = installations.value
+  return total ? `按最近 ${days} 天的 ${total} 台安装估算，约 ${Math.round((total * percent) / 100)} 台（未扣除名单里的）。` : '还没有安装数据，暂时无法估算台数。'
 }
 
-// The opened version's draft follows the server copy until it is edited; a refresh never
-// overwrites unsaved changes.
+// The opened version's information is read once per version; the scope card keeps its own draft.
 watch([shownVersion, current], ([version, release], [oldVersion]) => {
   if (!version || !release) return
-  if (version !== oldVersion || draft.version !== version || !dirty.value) discard()
   if (info.version !== version) void loadInfo(version)
   if (version !== oldVersion) window.scrollTo(0, 0)
 }, { immediate: true })
@@ -198,86 +177,40 @@ watch(shownVersion, (version, old) => {
   if (!version && old) requestAnimationFrame(() => window.scrollTo(0, listScroll))
 })
 
-// ── 详情：添加组织或用户 ───────────────────────────────────────
-interface Found { id: number; name: string; username?: string }
-const adder = reactive({ open: false, kind: 'early' as Kind, orgTerm: '', keyword: '', searching: false, found: null as Found[] | null, userId: '', error: '' })
-function openAdder(kind: Kind) {
-  Object.assign(adder, { open: true, kind, orgTerm: '', keyword: '', searching: false, found: null, userId: '', error: '' })
-}
-const orgTaken = (id: number) => (draft.early.includes(id) ? 'early' : draft.hold.includes(id) ? 'hold' : null)
-const userTaken = (id: number) => (draft.earlyUsers.some((user) => user.id === id) ? 'early' : draft.holdUsers.some((user) => user.id === id) ? 'hold' : null)
-const adderOrgs = computed(() => {
-  const term = adder.orgTerm.trim().toLowerCase()
-  return organizations.value.filter((org) => `${org.name} ${org.id}`.toLowerCase().includes(term))
-})
-const takenText = (taken: Kind | null) => (taken === null ? '' : taken === adder.kind ? '已添加' : `已在${SECTION[taken].title}名单`)
-function addOrg(id: number) {
-  if (!orgTaken(id)) draft[adder.kind] = [...draft[adder.kind], id]
-}
-function addUser(user: ReleaseUser) {
-  if (userTaken(user.id)) return
-  if (adder.kind === 'early') draft.earlyUsers = [...draft.earlyUsers, user]
-  else draft.holdUsers = [...draft.holdUsers, user]
-}
-async function searchUsers() {
-  const keyword = adder.keyword.trim()
-  if (!keyword || adder.searching) return
-  adder.searching = true
-  adder.error = ''
-  await runAction(async () => {
-    adder.found = (await request<{ items: Found[] }>(`/api/v1/users/search?keyword=${encodeURIComponent(keyword)}`)).items
-  }, { onError: (message) => (adder.error = message) })
-  adder.searching = false
-}
-function addUserById() {
-  const id = Number(adder.userId)
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    adder.error = '用户 ID 须为正整数'
-    return
-  }
-  adder.error = ''
-  addUser({ id, name: null })
-  adder.userId = ''
-}
-
 // ── 详情：保存与状态操作 ───────────────────────────────────────
 const busy = ref(false)
-const planItems = (): [string, string, string] => {
-  const release = { ...current.value!, percent: draft.percent, early: draft.early, hold: draft.hold, earlyUsers: draft.earlyUsers, holdUsers: draft.holdUsers }
-  const names = (ids: number[], users: ReleaseUser[]) => [...ids.map((id) => organizationLabel(organizations.value, id)), ...users.map(releaseUserLabel)].join('、') || '无'
-  return [`先发：${names(release.early, release.earlyUsers)}`, `其余的人：${release.status === 'full' ? '全部' : `${release.percent}%`}`, `暂缓：${names(release.hold, release.holdUsers)}`]
-}
 async function save() {
   const release = current.value
-  if (!release || busy.value || !dirty.value) return
-  if (!percentValid.value) return notify('比例须为 0-100 的整数', 'error')
+  const card = scope.value
+  if (!release || !card || busy.value || !card.dirty) return
+  if (!card.percentValid) return notify('比例须为 0-100 的整数', 'error')
   if (release.status === 'rolling' || release.status === 'full') {
     const confirmed = await confirmAction({
       title: `保存 ${release.version} 的范围？`, ok: '保存并生效', danger: false,
-      text: `这个版本${STATUS[release.status].name}，保存后立即生效：`, items: planItems(),
+      text: `这个版本${STATUS[release.status].name}，保存后立即生效：`, items: card.planItems(),
     })
     if (!confirmed) return
   }
   busy.value = true
+  const { draft } = card
   const data = { ...(release.status === 'full' ? {} : { percent: draft.percent }), note: draft.note.trim(), early: draft.early, hold: draft.hold,
     earlyUsers: draft.earlyUsers.map((user) => user.id), holdUsers: draft.holdUsers.map((user) => user.id) }
   try {
     if (await runAction(() => request(`/api/v1/app-releases/${release.version}`, data, 'PATCH'))) {
-      draft.version = ''
+      card.reset()
       await reload(`${release.version} 的范围已保存${release.status === 'draft' ? '，开始发布后生效' : ''}。`)
     }
   } finally {
     busy.value = false
   }
 }
-type ActionName = 'start' | 'resume' | 'full' | 'pause'
-const ACTION: Record<ActionName, { title: (version: string) => string; ok: string; text: string; done: string; danger?: boolean }> = {
+const ACTION: Record<ReleaseAction, { title: (version: string) => string; ok: string; text: string; done: string; danger?: boolean }> = {
   start: { title: (v) => `开始发布 ${v}？`, ok: '开始发布', text: '确认后马上生效，应用里只有下面范围内的人能收到（自动提示和自己点「检查更新」都一样）。可以随时暂停。', done: '已开始发布' },
   resume: { title: (v) => `继续发布 ${v}？`, ok: '继续发布', text: '确认后马上按下面的范围继续提供。', done: '已继续发布' },
   full: { title: (v) => `${v} 改为全量？`, ok: '改为全量', text: '除暂缓名单外，所有人都会看到这个版本。0.7.19 及更早的应用只认 GitHub 上的正式版，还需要把它转为正式版。', done: '已改为全量' },
   pause: { title: (v) => `暂停 ${v}？`, ok: '暂停', text: '暂停后应用里不再提供给任何人；已经装上的人不受影响。可以再继续。', done: '已暂停', danger: true },
 }
-async function act(name: ActionName, status: ReleaseStatus) {
+async function act(name: ReleaseAction, status: ReleaseStatus) {
   const release = current.value
   if (!release || busy.value) return
   if (dirty.value) return notify('范围有未保存的修改，请先保存或撤销。', 'error')
@@ -285,7 +218,7 @@ async function act(name: ActionName, status: ReleaseStatus) {
   const full = status === 'full'
   const confirmed = await confirmAction({
     title: action.title(release.version), ok: action.ok, danger: !!action.danger, text: action.text,
-    items: status === 'paused' ? [] : full ? [planItems()[0], '其余的人：全部', planItems()[2]] : planItems(),
+    items: status === 'paused' ? [] : scope.value!.planItems(full),
   })
   if (!confirmed) return
   busy.value = true
@@ -303,7 +236,7 @@ async function remove() {
   busy.value = true
   try {
     if (await runAction(() => request(`/api/v1/app-releases/${release.version}`, undefined, 'DELETE'))) {
-      draft.version = ''
+      scope.value?.reset()
       await router.replace('/app-releases')
       await reload(`草稿 ${release.version} 已删除。`)
     }
@@ -421,102 +354,15 @@ onBeforeUnmount(() => {
         </div>
         <template v-else>
           <!-- 1 状态与操作 -->
-          <section class="card mb-3" aria-labelledby="release-state-title">
-            <div class="card-body">
-              <div class="d-flex flex-wrap align-items-start gap-3">
-                <div class="flex-fill release-state">
-                  <h3 id="release-state-title" class="card-title mb-1">现在：{{ STATUS[current.status].name }}</h3>
-                  <p class="text-secondary mb-0">{{ STATUS[current.status].meaning }}</p>
-                </div>
-                <div class="btn-list">
-                  <button v-if="current.status === 'draft'" class="btn btn-primary" type="button" :disabled="busy" @click="act('start', 'rolling')">开始发布</button>
-                  <button v-if="current.status === 'paused'" class="btn btn-primary" type="button" :disabled="busy" @click="act('resume', 'rolling')">继续发布</button>
-                  <button v-if="current.status === 'rolling' || current.status === 'paused'" class="btn" type="button" :disabled="busy" @click="act('full', 'full')">改为全量</button>
-                  <button v-if="current.status === 'rolling' || current.status === 'full'" class="btn btn-outline-danger" type="button" :disabled="busy" @click="act('pause', 'paused')">暂停</button>
-                  <button v-if="current.status === 'draft'" class="btn btn-ghost-danger" type="button" :disabled="busy" @click="remove">删除草稿</button>
-                </div>
-              </div>
-            </div>
-          </section>
+          <ReleaseStateCard :status="current.status" :busy="busy" :meaning="STATUS[current.status].meaning" deletable @act="act" @remove="remove" />
 
           <!-- 2 推送范围 -->
-          <section class="card mb-3" aria-labelledby="release-scope-title">
-            <div class="card-header">
-              <div>
-                <h3 id="release-scope-title" class="card-title">谁能收到</h3>
-                <div class="card-subtitle">按下面三段从上到下判断。同一个人既被点名、所在组织又有设置时，以对这个人的设置为准。</div>
-              </div>
-            </div>
-            <div class="card-body">
-              <div class="row g-3">
-                <template v-for="kind in (['early', 'rest', 'hold'] as const)" :key="kind">
-                  <div v-if="kind !== 'rest'" class="col-lg-4">
-                    <div :class="['scope-box', `scope-${kind}`]">
-                      <div class="d-flex align-items-center mb-1">
-                        <h4 class="scope-title mb-0">{{ SECTION[kind].title }}</h4>
-                        <button class="btn btn-sm ms-auto" type="button" :disabled="busy" @click="openAdder(kind)"><AppIcon :paths="ICONS.plus" />添加</button>
-                      </div>
-                      <p class="text-secondary small mb-2">{{ SECTION[kind].lead }}</p>
-                      <p v-if="!orgList(kind).length && !userList(kind).length" class="text-secondary mb-0">{{ SECTION[kind].empty }}</p>
-                      <ul v-else class="list-unstyled mb-0 scope-list">
-                        <li v-for="id in orgList(kind)" :key="`o${id}`" class="scope-item">
-                          <span class="badge bg-secondary-lt">组织</span>
-                          <span class="text-break flex-fill">{{ organizationLabel(organizations, id) }}</span>
-                          <button class="btn btn-sm btn-ghost-secondary px-2" type="button" :aria-label="`从${SECTION[kind].title}移除 ${organizationLabel(organizations, id)}`" :disabled="busy" @click="dropOrg(kind, id)">移除</button>
-                        </li>
-                        <li v-for="user in userList(kind)" :key="`u${user.id}`" class="scope-item">
-                          <span class="badge bg-azure-lt">用户</span>
-                          <span class="text-break flex-fill">{{ releaseUserLabel(user) }}<span v-if="user.organization?.name" class="text-secondary"> · {{ user.organization.name }}</span></span>
-                          <button class="btn btn-sm btn-ghost-secondary px-2" type="button" :aria-label="`从${SECTION[kind].title}移除 ${releaseUserLabel(user)}`" :disabled="busy" @click="dropUser(kind, user.id)">移除</button>
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                  <div v-else class="col-lg-4">
-                    <div class="scope-box scope-rest">
-                      <h4 class="scope-title mb-1">其余的人：按比例</h4>
-                      <p class="text-secondary small mb-2">不在两份名单里的安装，约有这个比例能收到这个版本。</p>
-                      <div class="d-flex align-items-center gap-2">
-                        <input v-model.number="draft.percent" class="form-range flex-fill" type="range" min="0" max="100" step="1" :disabled="busy || current.status === 'full'" aria-label="比例滑块" />
-                        <input id="release-percent" :value="current.status === 'full' ? 100 : draft.percent" class="form-control percent-input" type="number" min="0" max="100" step="1" aria-label="比例（%）"
-                          :disabled="busy || current.status === 'full'" @input="draft.percent = Number(($event.target as HTMLInputElement).value)" />
-                        <span>%</span>
-                      </div>
-                      <p class="small mb-0 mt-2">
-                        <template v-if="current.status === 'full'">全量：其余的人全部能收到。</template>
-                        <template v-else-if="estimate !== null">按最近 {{ installations.days }} 天的 {{ installations.total }} 台安装估算，约 {{ estimate }} 台（未扣除名单里的）。</template>
-                        <template v-else>还没有安装数据，暂时无法估算台数。</template>
-                      </p>
-                    </div>
-                  </div>
-                </template>
-              </div>
-              <div class="mt-3">
-                <label class="form-label" for="release-note">备注</label>
-                <input id="release-note" v-model="draft.note" class="form-control" maxlength="200" placeholder="例如 先给内部组织试用一周" :disabled="busy" />
-              </div>
-            </div>
-            <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-              <span class="text-secondary small me-auto">
-                <template v-if="dirty">有未保存的修改{{ current.status === 'rolling' || current.status === 'full' ? '，保存后立即生效' : '' }}。</template>
-                <template v-else>上次修改 {{ formatTime(current.updatedAt) }}</template>
-              </span>
-              <button class="btn" type="button" :disabled="!dirty || busy" @click="discard">撤销修改</button>
-              <button :class="['btn btn-primary', busy && 'btn-loading']" type="button" :disabled="!dirty || busy || !percentValid" @click="save">保存范围</button>
-            </div>
-          </section>
+          <ReleaseScopeCard ref="scope" :release="current" :organizations="organizations" :search-ready="!!page.data.value?.searchReady" :busy="busy"
+            rest-lead="不在两份名单里的安装，约有这个比例能收到这个版本。" :estimate="estimate" adder-hint="没有登录的安装无法点名，只能按比例。" @save="save" />
 
           <!-- 3 进度 -->
-          <section class="card mb-3" aria-labelledby="release-progress-title">
-            <div class="card-header"><h3 id="release-progress-title" class="card-title">进度</h3></div>
-            <div class="card-body">
-              <div class="row g-3">
-                <div class="col-6 col-md-3"><div class="text-secondary small">已提供</div><div class="h2 mb-0">{{ current.offered }} <span class="fs-5 fw-normal text-secondary">台</span></div></div>
-                <div class="col-6 col-md-3"><div class="text-secondary small">已升级</div><div class="h2 mb-0">{{ current.upgraded }} <span class="fs-5 fw-normal text-secondary">台</span></div></div>
-              </div>
-              <p class="text-secondary small mb-0 mt-2">「已提供」= 正在运行这个版本，或最近一次检查更新时得到了它的安装；「已升级」= 正在运行它的安装。都只算最近 {{ installations.days }} 天检查过更新的。</p>
-            </div>
-          </section>
+          <ReleaseProgressCard :counts="[{ label: '已提供', value: current.offered, unit: '台' }, { label: '已升级', value: current.upgraded, unit: '台' }]"
+            :note="`「已提供」= 正在运行这个版本，或最近一次检查更新时得到了它的安装；「已升级」= 正在运行它的安装。都只算最近 ${installations.days} 天检查过更新的。`" />
 
           <!-- 4 版本信息 -->
           <section class="card" aria-labelledby="release-info-title">
@@ -584,41 +430,5 @@ onBeforeUnmount(() => {
       <input id="release-create-note" v-model="create.note" class="form-control" maxlength="200" placeholder="例如 先给内部组织试用" />
     </div>
     <div class="form-hint">新建后是草稿，谁都收不到；接着设置先发、比例和暂缓，再开始发布。</div>
-  </FormDialog>
-
-  <FormDialog :open="adder.open" id="release-adder" :kicker="shownVersion" :title="`添加到${SECTION[adder.kind].title}名单`" close-label="关闭添加" submit-label="完成" :error="adder.error" error-class="" scrollable
-    @submit="adder.open = false" @close="adder.open = false">
-    <p class="text-secondary small">{{ SECTION[adder.kind].lead }} 点一下就加入，保存范围后才生效。</p>
-    <div class="mb-3">
-      <label class="form-label" for="adder-org">组织</label>
-      <input id="adder-org" v-model="adder.orgTerm" class="form-control mb-2" type="search" placeholder="搜索组织名称或组织号" />
-      <div class="list-group grant-list">
-        <button v-for="org in adderOrgs" :key="org.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!orgTaken(org.id)" @click="addOrg(org.id)">
-          <span class="text-break">{{ org.name }} <span class="text-secondary">#{{ org.id }}</span></span>
-          <span v-if="!org.enabled" class="badge bg-secondary-lt">已停用</span>
-          <span class="ms-auto text-secondary small text-nowrap">{{ takenText(orgTaken(org.id)) || '添加' }}</span>
-        </button>
-        <div v-if="!adderOrgs.length" class="list-group-item text-secondary">{{ organizations.length ? '没有匹配的组织。' : '还没有登记组织，先到「组织」页同步。' }}</div>
-      </div>
-    </div>
-    <div>
-      <label class="form-label" for="adder-user">用户</label>
-      <div v-if="page.data.value?.searchReady" class="input-group mb-2">
-        <input id="adder-user" v-model="adder.keyword" class="form-control" type="search" maxlength="100" placeholder="用户名或显示名" @keydown.enter.prevent="searchUsers" />
-        <button :class="['btn', adder.searching && 'btn-loading']" type="button" :disabled="adder.searching" @click="searchUsers">搜索</button>
-      </div>
-      <div v-if="adder.found" class="list-group grant-list mb-2">
-        <button v-for="user in adder.found" :key="user.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!userTaken(user.id)" @click="addUser({ id: user.id, name: user.name })">
-          <span class="text-break">{{ user.name }}<template v-if="user.username && user.username !== user.name"> · {{ user.username }}</template> <span class="text-secondary">#{{ user.id }}</span></span>
-          <span class="ms-auto text-secondary small text-nowrap">{{ takenText(userTaken(user.id)) || '添加' }}</span>
-        </button>
-        <div v-if="!adder.found.length" class="list-group-item text-secondary">没有找到匹配的用户。</div>
-      </div>
-      <div class="input-group">
-        <input v-model="adder.userId" class="form-control" type="number" min="1" step="1" placeholder="或直接填 TokensAPI 用户 ID" aria-label="TokensAPI 用户 ID" @keydown.enter.prevent="addUserById" />
-        <button class="btn" type="button" @click="addUserById">按 ID 添加</button>
-      </div>
-      <div class="form-hint">没有登录的安装无法点名，只能按比例。</div>
-    </div>
   </FormDialog>
 </template>

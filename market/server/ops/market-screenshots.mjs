@@ -54,7 +54,8 @@ const clickFirst = selector => `document.querySelector(${JSON.stringify(selector
 const clickText = text => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)} && b.offsetParent).click()`
 const detailReady = `document.querySelectorAll('main .log-turn').length > 0`
 const releaseReady = `!!document.querySelector(".scope-early") && !document.querySelector("section[aria-labelledby=release-info-title] [role=status]")`
-function pages(origin, docs) {
+const switchReady = `!!document.querySelector("section[aria-labelledby=rollout-switch-title]")`
+function pages(origin, docs, rollout) {
   const admin = `${origin}/admin/`
   const row = label => clickFirst(`main tbody button[aria-label$=" ${label}"]`)
   return [
@@ -88,6 +89,12 @@ function pages(origin, docs) {
     { name: 'app-release-add', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: clickFirst('.scope-hold button') },
     { name: 'app-release-confirm', url: `${admin}#app-releases/0.8.1`, ready: releaseReady, action: clickText('开始发布') },
     { name: 'app-releases-create', url: `${admin}#app-releases`, ready: rowsReady('版本发布'), action: clickFirst('.page-header .btn-primary') },
+    // A plugin's 版本发布: its switch and versions, the two switch confirmations, a version rolling and one still a draft.
+    { name: 'plugin-releases', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1` },
+    { name: 'plugin-releases-off', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1`, action: clickText('关闭灰度发布') },
+    { name: 'plugin-releases-on', url: `${admin}#plugins/${rollout.otherId}/releases`, ready: switchReady, action: clickText('打开灰度发布') },
+    { name: 'plugin-release-rolling', url: `${admin}#plugins/${rollout.pluginId}/releases/${rollout.rolling}`, ready: releaseReady },
+    { name: 'plugin-release-draft', url: `${admin}#plugins/${rollout.pluginId}/releases/${rollout.draft}`, ready: releaseReady },
     { name: 'activity', url: `${admin}#activity`, ready: rowsReady('操作记录') },
     { name: 'api-docs', url: `${origin}/admin/api-docs.html`, ready: `document.querySelectorAll('.swagger-ui .opblock').length > 0` },
     // As TokensCowork opens it: a one-time code made with the reader's own Key (the fixture's sk-test-direct).
@@ -123,7 +130,8 @@ function samplePng(width = 640, height = 220) {
 /* ── The local QA server ─────────────────────────────── */
 async function startServer() {
   const child = spawn(process.execPath, ['ops/market-dev.mjs', '--offline'], {
-    cwd: root, env: { ...process.env, MARKET_DEV_PORT: '0', MARKET_DEV_ADMIN_TOKEN: TOKEN, MARKET_DEV_DATA_DIR: '' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    cwd: root, env: { ...process.env, MARKET_DEV_PORT: '0', MARKET_DEV_ADMIN_TOKEN: TOKEN, MARKET_DEV_DATA_DIR: '', MARKET_DEV_PLUGIN_ROLLOUT_DEMO: '1' },
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   })
   let output = ''
   const origin = await new Promise((done, fail) => {
@@ -150,6 +158,27 @@ async function seedReleases(origin) {
   const check = (version, key) => fetch(`${origin}/v1/app/update?version=${version}&platform=win32&arch=x64`, { headers: { 'X-Installation-Id': randomUUID(), ...(key ? { Authorization: `Bearer ${key}` } : {}) } })
   for (const [version, count, key] of [['0.7.19', 26], ['0.7.18', 9], ['0.7.16', 5], ['0.8.0', 4, 'sk-test-org'], ['0.7.19', 3, 'sk-test-org']])
     for (let i = 0; i < count; i++) await check(version, key)
+}
+
+// A plugin's staged rollout (the local server turned its switch on, with two versions published
+// after the baseline): the older version rolling to 20 % with lists, the newer a draft with an
+// early organization, and the catalog read with a few fictional Keys so 已提供 has counts.
+async function seedPluginReleases(origin) {
+  const api = (path, method, data) => fetch(origin + '/api/v1' + path, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }) }).then(response => response.json())
+  const { items } = await api('/plugins?page=1&pageSize=100&kind=market')
+  let pluginId = '', otherId = '', list = null
+  for (const item of items.filter(entry => entry.npm && entry.state === 'published')) {
+    const answer = await api(`/plugins/${item.id}/releases`)
+    if (answer.enabled && !pluginId) { pluginId = item.id; list = answer } else if (answer.eligible && !answer.enabled && !otherId) otherId = item.id
+  }
+  if (!list || list.items.length < 2 || !otherId) throw new Error('the local server has no plugin rollout demo')
+  const [draft, rolling] = list.items.map(item => item.version)
+  await api(`/plugins/${pluginId}/releases/${rolling}`, 'PATCH', { status: 'rolling', percent: 20, note: '先给北辰研发试用一周', early: [101], earlyUsers: [6001], holdUsers: [6003] })
+  await api(`/plugins/${pluginId}/releases/${draft}`, 'PATCH', { early: [101] })
+  for (const key of ['sk-test-org', 'sk-test-org-2', 'sk-test-personal', 'sk-test-other'])
+    await fetch(origin + '/v1/plugins', { headers: { Authorization: `Bearer ${key}`, 'X-Dsh-Catalog-Registries': 'tokenscowork' } })
+  return { pluginId, otherId, rolling, draft }
 }
 
 async function seedDocs(origin) {
@@ -303,6 +332,7 @@ try {
   const docs = await seedDocs(server.origin)
   await seedReleases(server.origin)
   await seedNotes(server.origin)
+  const rollout = await seedPluginReleases(server.origin)
   browser = await startBrowser()
   const tab = await openTab(browser)
   // Sign in once: the console session is a cookie this browser keeps for every page after.
@@ -313,7 +343,7 @@ try {
   for (const variant of VARIANTS) {
     await tab.send('Emulation.setDeviceMetricsOverride', { width: variant.width, height: variant.height, deviceScaleFactor: 1, mobile: variant.mobile })
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: variant.scheme }] })
-    for (const page of pages(server.origin, docs)) {
+    for (const page of pages(server.origin, docs, rollout)) {
       const url = typeof page.url === 'function' ? await page.url() : page.url
       const { drawn, problems } = await tab.visit(url, page.ready, page.action)
       const file = join(out, `${page.name}-${variant.name}.png`)

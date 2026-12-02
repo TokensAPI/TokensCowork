@@ -45,25 +45,33 @@ const LIVE_SITE = !process.argv.includes('--smoke') && !process.argv.includes('-
 // local QA runs against it by default: one inventory to reason about instead of fixtures that
 // quietly disagree with production. MARKET_DEV_SNAPSHOT points elsewhere; --smoke ignores both,
 // so the automated run stays offline and deterministic. Delete the file to go back to fixtures.
+// Screenshots of a plugin's 版本发布 (ops/market-screenshots.mjs sets this): a fictional private
+// Registry serves every fixture package, and one fixture plugin has its staged-rollout switch on
+// with two versions published after its baseline. Never with the live sign-in or a real data directory.
+const ROLLOUT_DEMO = process.env.MARKET_DEV_PLUGIN_ROLLOUT_DEMO === '1' && !LIVE_SITE && !process.env.MARKET_DEV_DATA_DIR
+const FIXTURE_REGISTRY = 'https://registry.fixture.test/'
+let rolloutDemoId = null
 const SNAPSHOT = !LIVE_SITE ? ''
   : process.env.MARKET_DEV_SNAPSHOT ? resolve(process.env.MARKET_DEV_SNAPSHOT)
   : existsSync(resolve(root, '../.market-production-snapshot.json')) ? resolve(root, '../.market-production-snapshot.json')
   : ''
 
 /* ── Fictional package versions and archives (release notes) ── */
-// A fixture plugin's version and the two before it, oldest first; its packument names them all.
+// A fixture plugin's version and the two before it, oldest first; its packument names them all. The
+// rollout demo's plugin has two more published after its baseline (its catalog version).
 function fixtureVersions(item) {
   const [major, minor, patch] = String(item.version).split(/[.+-]/u).map(Number)
   const older = patch >= 2 ? [`${major}.${minor}.${patch - 2}`, `${major}.${minor}.${patch - 1}`] : minor > 0 ? [`${major}.${minor - 1}.0`, `${major}.${minor - 1}.1`] : []
-  return [...older, item.version]
+  const newer = item.id === rolloutDemoId ? [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`] : []
+  return [...older, item.version, ...newer]
 }
-function fixturePackument(item) {
+function fixturePackument(item, registry = 'https://registry.npmjs.org/') {
   const versions = fixtureVersions(item), base = item.package.split('/').pop()
   return {
-    name: item.package, 'dist-tags': { latest: item.version },
+    name: item.package, 'dist-tags': { latest: versions.at(-1) },
     time: Object.fromEntries(versions.map((version, i) => [version, new Date(Date.UTC(2026, 9, 6 + i * 14)).toISOString()])),
     versions: Object.fromEntries(versions.map(version => [version, { name: item.package, version,
-      dist: { tarball: `https://registry.npmjs.org/${item.package}/-/${base}-${version}.tgz` } }])),
+      dist: { tarball: `${registry}${item.package}/-/${base}-${version}.tgz` } }])),
   }
 }
 // The archive of one version: a CHANGELOG.md in Chinese for every version but the oldest, and a
@@ -231,8 +239,26 @@ async function fixtureEnvironment() {
       wrap("INSERT INTO market_grants(plugin_id,kind,subject) VALUES(?,'key',?)").bind(restricted.id, fp),
     ])
   }
+  if (ROLLOUT_DEMO && restricted) {
+    Object.assign(env, { MARKET_PRIVATE_REGISTRY_ENABLED: 'true', MARKET_PRIVATE_REGISTRY_URL: FIXTURE_REGISTRY, MARKET_PRIVATE_REGISTRY_TOKEN: 'fixture-registry-token' })
+    const published = new Set(db.prepare("SELECT id FROM market_plugins WHERE state='published'").all().map(row => row.id))
+    const demo = roster.items.find(item => item.npm && item.id !== restricted.id && published.has(item.id) && /^\d+\.\d+\.\d+$/u.test(item.version))
+    if (demo) {
+      rolloutDemoId = demo.id
+      db.prepare('INSERT INTO plugin_rollout_settings(plugin_id,baseline,enabled_at) VALUES(?,?,?)').run(demo.id, demo.version, Date.now() - 3 * 24 * 60 * 60 * 1000)
+    }
+  }
   globalThis.fetch = async input => {
     const url = new URL(input instanceof Request ? input.url : input)
+    // The rollout demo's private Registry: the same fictional packages, archives at its own origin.
+    if (ROLLOUT_DEMO && url.origin + '/' === FIXTURE_REGISTRY) {
+      const listed = roster.items.find(item => url.pathname === '/' + encodeURIComponent(item.package))
+      if (listed) return Response.json(fixturePackument(listed, FIXTURE_REGISTRY))
+      const archive = /^\/(.+)\/-\/[^/]+-([0-9][^/]*)\.tgz$/u.exec(decodeURIComponent(url.pathname))
+      const packed = archive && roster.items.find(item => item.package === archive[1])
+      if (packed) return new Response(fixtureArchive(packed, archive[2]))
+      return new Response('Fixture package not found', { status: 404 })
+    }
     // Registry responses are deterministic fixtures; unknown destinations are blocked.
     if (url.origin === 'https://registry.npmjs.org') {
       const match = /^\/-\/package\/(.+)\/dist-tags$/u.exec(url.pathname)

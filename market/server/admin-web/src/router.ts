@@ -10,6 +10,7 @@ import DocsPage from './pages/DocsPage.vue'
 import SessionLogsPage from './pages/SessionLogsPage.vue'
 import ActivityPage from './pages/ActivityPage.vue'
 import AppReleasesPage from './pages/AppReleasesPage.vue'
+import PluginReleasesPage from './pages/PluginReleasesPage.vue'
 
 /**
  * One route per page, at the addresses the console has always had (#plugins, #keys, …), so old
@@ -34,6 +35,8 @@ export function createConsoleRouter(history: RouterHistory = legacyHashHistory()
       // Before anyone is signed in the address stays '/'; once signed in it is the account's home.
       { path: '/', component: { render: () => null }, meta: { view: '' } },
       ...VIEWS.map((view) => ({ path: paths[view.id] ?? `/${view.id}`, name: view.id, component: pages[view.id] as never, meta: { view: view.id } })),
+      // One plugin's 版本发布, and one of its versions: part of the plugin page (same access, same sidebar entry).
+      { path: '/plugins/:plugin/releases/:release?', name: 'plugin-releases', component: PluginReleasesPage, meta: { view: 'plugins' } },
       // An address under a page that has none of its own goes to the page; anything else home.
       { path: '/:view/:rest(.*)', redirect: (to) => (pages[String(to.params.view)] ? `/${String(to.params.view)}` : '/') },
       { path: '/:unknown(.*)', redirect: '/' },
