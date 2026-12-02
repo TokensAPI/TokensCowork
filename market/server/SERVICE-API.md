@@ -17,6 +17,7 @@
 `/v1/plugins`、`/roster.json`、`/source.json`、`/registry/*` 是给桌面端的消费接口，不在本文范围内，形状保持不变。
 插件版本的更新说明 `GET /v1/plugins/:pluginId/notes` 是新增的客户端接口，见下文「插件更新说明」。
 会话日志上传 `POST /v1/session-logs` 也是客户端接口，见下文「会话日志」；应用更新检查 `GET /v1/app/update` 见下文「应用版本发布」。
+插件打开「灰度发布」后，`/v1/plugins` 的 `latestVersion` 与 `/registry/*` 包元数据的 `dist-tags.latest` 按调用者回答，见下文「插件版本发布」；开关关着时一切照旧。
 
 ## TokensAPI 接入速查
 
@@ -77,6 +78,8 @@
 | DELETE | `/plugins/:id/docs/images/:imageId` | ✗ |
 | GET | `/plugins/:id/notes` | ✗ |
 | GET / PUT | `/plugins/:id/notes/:version` | ✗ |
+| GET / PUT | `/plugins/:id/releases` | ✗ |
+| GET / PATCH | `/plugins/:id/releases/:version` | ✗ |
 | GET | `/organizations` | ✗ |
 | POST | `/organizations/sync` | ✗ |
 | GET | `/organizations/:orgId` | ✓（限本组织） |
@@ -430,6 +433,38 @@ PUT /api/v1/users/102/grants
 用户名单存于 `app_release_rollout_users`（迁移 014，版本 + 用户号 + 先发 / 暂缓），与组织名单 `app_release_rollout_orgs`（迁移 013）分开。
 
 与发版流程的衔接：灰度期间新版本在 GitHub 上保持**预发布**，老客户端（只认稳定版）看不到它；全量后仍按原流程转为稳定版（需要用户点头）。
+
+### 插件版本发布
+
+插件新版本的灰度发布（T0118，方案见 `agent-hub/docs/plugin-rollout-plan.md`），规则与「应用版本发布」相同，同一份代码（`services/rollouts.js`）：每个版本草稿 → 发布中 → 已暂停 → 全量；按顺序判断用户暂缓 → 用户先发 → 组织暂缓 → 组织先发 → 其余按比例。
+
+**开关**：每个插件一个「灰度发布」开关，默认关（`plugin_rollout_settings` 没有这一行）。关着时目录和包元数据与以前逐字节一致，每次请求只多一次小查询。打开时市场重新读取私有 Registry 当时的最新正式版，记为**基线**：基线及更早的版本都算全量，所以打开那一刻谁的版本都不变；此后发布的版本没有设置前都是草稿，谁都拿不到。关闭即恢复「发布即全员可得」，已有的版本设置保留（再打开时以新的基线为准）。只有从私有 Registry 安装的插件可以打开（市场要同时回答它的包元数据）。
+
+**按调用者回答**（同一个函数，三处一致）：
+
+- `GET /v1/plugins`（以及 `/roster.json`）里该插件的 `latestVersion`；
+- `GET /registry/<插件>/<包>` 与 `GET /registry/by-package/<包>` 的 `dist-tags.latest`（含无授权、只给版本号的分支）。`versions`、`time` 和其他标签保持完整，pnpm 的锁文件与发布时间检查照常；
+- 候选是基线之上、Registry 的 `latest` 及以下、「发布中」或「全量」的版本，新的在前，按上面的规则取第一个；一个都不给时回答基线。Registry 把 `latest` 挪到基线以下时照 Registry 的回答。
+- 调用者由 Key → 账号 → 组织解析（与插件权限同一套，每把 Key 缓存 1 分钟；3 秒内没答复按没有账号）。比例按 `SHA-256(账号号 + ":" + 版本号)` 的固定分组，同一个人换电脑结果一致。**没带 Key 或解析不到账号的只拿全量版本**（不进名单、不进比例）。
+- 共享的 30 秒版本缓存（`npm-version-service.js`）只存 Registry 自己的 `latest`，按调用者的改写在它之后，不进任何缓存；响应 `Cache-Control: no-store`、`Vary: Authorization`。
+- **下载不拦**：tarball 地址只做原有的插件权限检查，不按版本拦。灰度只决定「给谁推荐哪个版本」，应用安装、更新都按这个版本精确安装。
+
+**记录**：开关打开的插件，每次回答一个能解析到账号的调用者，记下「插件 + 账号 → 这次给的版本、首次与最近时间」（`plugin_release_offers`，不含 Key）。写入失败不影响回答；90 天没出现的由服务每小时清理。
+
+**管理接口**（平台管理员；组织管理员 `403`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/plugins/:id/releases` | `{ pluginId, package, eligible, enabled, baseline, enabledAt, latest, versionsAvailable, items, offers }`。`eligible`：能否打开；`latest`：Registry 当前的最新正式版（读不到为 `null`）；`items`：开关打开时基线之上的版本，新的在前，每项 `{ version, status, percent, note, early, hold, earlyUsers, holdUsers, offered, publishedAt, createdAt, updatedAt }`（字段同应用版本；没设置过的版本是草稿，`createdAt` / `updatedAt` 为 `null`）；关着时为空。`offers` 为 `{ days: 7, total, versions: [{ version, count }] }`：最近 7 天被回答过的账号按回答的版本计数 |
+| PUT | `/plugins/:id/releases` | `{ enabled }` 打开或关闭，回 `{ ok, enabled, baseline }`。与当前状态相同不做改动；不是私有 Registry 插件 `409`；读不到 Registry 最新正式版 `503` |
+| GET | `/plugins/:id/releases/:version` | 列表里的一项，另附 `pluginId`、`baseline`、`offers`；开关关着 `409`，没有这个版本 `404`。版本说明用 `GET /plugins/:id/notes/:version`（中英文） |
+| PATCH | `/plugins/:id/releases/:version` | 同 `PATCH /app-releases/:version` 的字段与规则。开关关着、或版本不在基线之上 `409`；Registry 上没有这个版本 `404`（版本列表每次重新读取，读不到 `503`）；第一次修改时以草稿建立 |
+
+**计数口径**：「已提供」= 最近 7 天内最近一次被告知「最新版本是它」的账号数。应用不上报已装的插件版本，没有可靠来源，所以**不显示「已升级」**。
+
+每次打开、关闭和修改写一条操作记录：`plugin-release.enabled`（记基线）、`plugin-release.disabled`、`plugin-release.updated`（目标 `插件号:版本`，`details` 同 `app-release.updated`）。
+
+数据在迁移 016：`plugin_rollout_settings`（开关与基线）、`plugin_release_rollouts` / `plugin_release_rollout_orgs` / `plugin_release_rollout_users`（与应用的三张表同结构，多一列插件号）、`plugin_release_offers`。删除插件时一并删除。
 
 ### 操作记录
 

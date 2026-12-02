@@ -3,6 +3,7 @@ import { allowed, knownCaller } from '../services/access.js'
 import { packageOK, versionOK } from '../services/plugins.js'
 import { createRegistryClient } from './client.mjs'
 import { canServeRegistryPackage } from '../services/catalog-source-service.js'
+import { pluginRolloutLatest } from '../services/plugin-releases.js'
 
 const pluginId = /^[a-z0-9][a-z0-9-]{0,79}$/u
 
@@ -57,8 +58,13 @@ async function metadataResponse(request, env, id, name) {
       : { name, version: key, dist: { tarball, integrity: dist.integrity, shasum: dist.shasum } }
   }
   if (!Object.keys(versions).length) return reply({ error: '私有 Registry 返回的包元数据无效' }, 502)
-  if (!full) return reply({ name, 'dist-tags': result.data['dist-tags'], time: result.data.time, versions })
-  return reply({ ...result.data, name, versions })
+  // A plugin in staged rollout names the newest version this caller may have as latest, the same
+  // answer the catalog gives; every version and publish time stays (services/plugin-releases.js).
+  let tags = result.data['dist-tags']
+  const latest = await pluginRolloutLatest(request, env, id, tags?.latest, version => Object.hasOwn(versions, version))
+  if (latest !== undefined && latest !== tags.latest) tags = { ...tags, latest }
+  if (!full) return reply({ name, 'dist-tags': tags, time: result.data.time, versions })
+  return reply({ ...result.data, ...(tags === result.data['dist-tags'] ? {} : { 'dist-tags': tags }), name, versions })
 }
 
 /** 缓存键：包名已过 packageOK、版本已过 versionOK，编码后不含路径分隔符。 */

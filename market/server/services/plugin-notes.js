@@ -140,7 +140,7 @@ export function versionNotes(files, version) {
 /* ----------------------------- 包与版本 ----------------------------- */
 
 /** Where a plugin's packages come from (the Registry the catalog installs from), or null for a GitHub plugin. */
-function packageSource(env, plugin) {
+export function packageSource(env, plugin) {
   const item = pluginView(plugin)
   if (!item.npm) return null
   return { registry: selectCatalogSources([item], env, true)[0].registry === 'tokenscowork' ? 'tokenscowork' : 'npm', name: item.package }
@@ -166,12 +166,16 @@ function cache(env) {
   return caches.get(env)
 }
 
-/** Every published version of the package, newest first, each with its publish time and archive address. */
-async function packageVersions(env, source) {
+/**
+ * Every published version of the package, newest first, each with its publish time and archive
+ * address. `fresh` reads the Registry again (the staged-rollout console must see a version the
+ * moment it is published) and leaves the new list for the next reader.
+ */
+export async function packageVersions(env, source, { fresh = false } = {}) {
   const { versions } = cache(env)
   const key = `${source.registry}:${source.name}`
   const hit = versions.get(key)
-  if (hit && (hit.pending || hit.expires > Date.now())) return hit.promise
+  if (hit && (hit.pending || (!fresh && hit.expires > Date.now()))) return hit.promise
   if (versions.size >= 256) versions.delete(versions.keys().next().value)
   const entry = { pending: true, expires: 0 }
   entry.promise = (async () => {

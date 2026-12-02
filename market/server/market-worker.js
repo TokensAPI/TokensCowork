@@ -12,6 +12,7 @@ import { body } from './http/request.js'
 import { iconPath, iconVersions, servePluginIcon } from './services/icons.js'
 import { appUpdateRoute } from './services/app-releases.js'
 import { readerPluginNotes } from './services/plugin-notes.js'
+import { applyPluginRollouts } from './services/plugin-releases.js'
 
 // The documentation center reads with the reader's own Key (or the administrator's console session)
 // and must never be cached or shared.
@@ -137,6 +138,9 @@ export default {
         const declared = (request.headers.get('x-dsh-catalog-registries') ?? '').toLowerCase().split(/[\s,]+/u)
         roster.items = selectCatalogSources(roster.items, env, declared.includes('tokenscowork'))
         roster.items = await liveCatalog(roster.items, env)
+        // A plugin in staged rollout lists the newest version this caller may have (services/plugin-releases.js);
+        // after the shared version cache, never inside it.
+        roster.items = await applyPluginRollouts(request, env, roster.items)
         roster.items = await localizeCatalog(roster.items, env, locale)
         if (url.pathname === '/roster.json')
           return reply({

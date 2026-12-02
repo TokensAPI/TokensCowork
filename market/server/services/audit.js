@@ -69,6 +69,11 @@ const ACTIONS = {
     } : {}),
   })],
   'app-release.deleted': [APP_VERSION, () => ({})],
+  // A plugin's staged-rollout switch (T0118), with the baseline it recorded, and one plugin version's
+  // rollout, addressed by plugin and version together; the details are those of an app version.
+  'plugin-release.enabled': [PLUGIN, d => ({ baseline: typeof d.baseline === 'string' && /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}[0-9A-Za-z.+-]{0,40}$/u.test(d.baseline) ? d.baseline : null })],
+  'plugin-release.disabled': [PLUGIN, () => ({})],
+  'plugin-release.updated': [/^[a-z0-9][a-z0-9-]{0,79}:(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u, d => ACTIONS['app-release.updated'][1](d)],
 }
 // The platform administrator is the default for call sites with no principal to hand.
 export const ROOT_ACTOR = Object.freeze({ kind: 'root', id: 'token', organizationId: null })

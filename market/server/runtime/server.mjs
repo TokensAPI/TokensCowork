@@ -15,6 +15,7 @@ import { createAssets, createD1Database, createTarballCache } from './adapters.m
 import { createSessionLogBindings } from './session-log-storage.mjs'
 import { SESSION_LOG_BODY_LIMIT, purgeExpiredSessionLogs } from '../services/session-logs.js'
 import { purgeStaleInstallations } from '../services/app-releases.js'
+import { purgeStalePluginOffers } from '../services/plugin-releases.js'
 
 const serverRoot = resolve(import.meta.dirname, '..')
 const dataDir = process.env.MARKET_HOST_DATA_DIR || '/data'
@@ -55,6 +56,10 @@ setInterval(purgeSessionLogs, 60 * 60 * 1000).unref()
 void purgeSessionLogs()
 // App installations not seen for 90 days are forgotten, on the same hourly beat.
 const purgeInstallations = () => purgeStaleInstallations(env).catch(error => console.error('app installation cleanup failed:', error?.code ?? error?.name))
+// So are the plugin versions offered to accounts not answered for 90 days (services/plugin-releases.js).
+const purgeOffers = () => purgeStalePluginOffers(env).catch(error => console.error('plugin offer cleanup failed:', error?.code ?? error?.name))
+setInterval(purgeOffers, 60 * 60 * 1000).unref()
+void purgeOffers()
 setInterval(purgeInstallations, 60 * 60 * 1000).unref()
 void purgeInstallations()
 

@@ -153,7 +153,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 43)
+  assert.equal(paths.length, 45)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -167,7 +167,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 59)
+  assert.equal(checked, 63)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -233,6 +233,14 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['PUT', '/plugins/beta/notes/2.0.0', '/plugins/{pluginId}/notes/{pluginVersion}', 404, { zh: '没有这个版本' }],
     ['GET', '/plugins/beta/notes/1.0.0', '/plugins/{pluginId}/notes/{pluginVersion}', 200],
     ['GET', '/plugins/beta/notes/2.0.0', '/plugins/{pluginId}/notes/{pluginVersion}', 404],
+    ['GET', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 200],
+    ['GET', '/plugins/nope/releases', '/plugins/{pluginId}/releases', 404],
+    ['PUT', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 400, {}],
+    ['PUT', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 409, { enabled: true }],
+    ['PUT', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 200, { enabled: false }],
+    ['GET', '/plugins/beta/releases/1.0.0', '/plugins/{pluginId}/releases/{pluginVersion}', 409],
+    ['PATCH', '/plugins/beta/releases/1.1.0', '/plugins/{pluginId}/releases/{pluginVersion}', 409, { status: 'rolling' }],
+    ['GET', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 403, undefined, tenant],
     ['PUT', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 200, { contentType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' }],
     ['PUT', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 400, { contentType: 'image/svg+xml', data: 'PHN2Zz4=' }],
     ['DELETE', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 200],

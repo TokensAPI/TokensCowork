@@ -56,6 +56,10 @@
     {
       "name": "版本发布",
       "description": "桌面应用新版本的灰度发布：先发 / 暂缓组织、放量比例、暂停，以及各版本安装数。平台管理员专用。应用调用的 `GET /v1/app/update`（回答「给这台安装哪个版本」）不在本文档内，见 SERVICE-API.md。"
+    },
+    {
+      "name": "插件版本发布",
+      "description": "插件新版本的灰度发布：每个插件一个开关（默认关，关着时与以前完全一样），打开后新发布的版本先是草稿，按先发 / 暂缓（组织、用户）和比例放量，规则与桌面应用的版本发布相同。市场按调用者的 Key（→ 账号 → 组织）回答它能拿到的最新版本：插件目录 `GET /v1/plugins` 的 `latestVersion` 与私有 Registry 包元数据（`/registry/<插件>/<包>`、`/registry/by-package/<包>`）的 `dist-tags.latest` 一致，`versions` / `time` 保持完整，下载不按版本拦截（见 SERVICE-API.md）。平台管理员专用。"
     }
   ],
   "paths": {
@@ -3575,6 +3579,263 @@
         }
       }
     },
+    "/plugins/{pluginId}/releases": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/pluginId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "插件版本发布"
+        ],
+        "summary": "开关与版本列表",
+        "responses": {
+          "200": {
+            "description": "开关与版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginReleaseList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "插件版本发布"
+        ],
+        "summary": "打开或关闭灰度发布",
+        "description": "打开：重新读取私有 Registry 的最新正式版作为基线，它及更早的版本都算全量，此后发布的版本先是草稿（只有从私有 Registry 安装的插件可以，否则 `409`；读不到最新版 `503`）。关闭：恢复为发布即全员可得；已有的版本设置保留。与当前状态相同时不做任何改动。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "examples": {
+                "打开": {
+                  "value": {
+                    "enabled": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已设置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginRolloutResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/plugins/{pluginId}/releases/{pluginVersion}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/pluginId"
+        },
+        {
+          "$ref": "#/components/parameters/pluginVersion"
+        }
+      ],
+      "get": {
+        "tags": [
+          "插件版本发布"
+        ],
+        "summary": "一个版本",
+        "description": "与列表中的一项相同，另附 `pluginId`、`baseline` 和 `offers`（用于估算比例对应的账号数）。版本说明用 `GET /plugins/{pluginId}/notes/{pluginVersion}` 读取。开关关着时 `409`。",
+        "responses": {
+          "200": {
+            "description": "版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PluginRelease"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "pluginId",
+                        "baseline",
+                        "offers"
+                      ],
+                      "properties": {
+                        "pluginId": {
+                          "type": "string"
+                        },
+                        "baseline": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "offers": {
+                          "$ref": "#/components/schemas/PluginReleaseOffers"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "插件版本发布"
+        ],
+        "summary": "改状态、比例、备注或先发 / 暂缓名单",
+        "description": "字段与规则同 `PATCH /app-releases/{version}`。只在开关打开时、只对基线之上且私有 Registry 上有的版本（`409` / `404`）；版本第一次修改时以草稿建立。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "$ref": "#/components/schemas/AppReleaseStatus"
+                  },
+                  "percent": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "early": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "hold": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "earlyUsers": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "holdUsers": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "status": "rolling",
+                    "percent": 0,
+                    "earlyUsers": [
+                      6002
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/plugins/{pluginId}/icon": {
       "parameters": [
         {
@@ -6074,6 +6335,217 @@
               "null"
             ],
             "description": "英文说明，规则同 zh"
+          }
+        }
+      },
+      "PluginRelease": {
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "percent",
+          "note",
+          "early",
+          "hold",
+          "earlyUsers",
+          "holdUsers",
+          "offered",
+          "publishedAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "description": "基线之上的一个插件版本。私有 Registry 上有、还没设置过的版本是草稿（`createdAt` / `updatedAt` 为 `null`），谁都拿不到。",
+        "properties": {
+          "version": {
+            "type": "string",
+            "examples": [
+              "1.3.0"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppReleaseStatus"
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0-100。名单之外、Key 能解析到账号的调用者按「账号 ID + 版本号」的固定分组（0-99）小于它即提供；解析不到账号的只拿全量版本。"
+          },
+          "note": {
+            "type": "string"
+          },
+          "early": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "先发组织号。"
+          },
+          "hold": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "暂缓组织号。"
+          },
+          "earlyUsers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppReleaseUser"
+            },
+            "description": "先发用户；用户的设置优先于其所属组织。"
+          },
+          "holdUsers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppReleaseUser"
+            },
+            "description": "暂缓用户。"
+          },
+          "offered": {
+            "type": "integer",
+            "description": "已提供：最近 7 天内最近一次被告知「最新版本是它」的账号数。应用不上报已装的插件版本，所以没有「已升级」。"
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "私有 Registry 记录的发布时间。"
+          },
+          "createdAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "PluginReleaseOffers": {
+        "type": "object",
+        "required": [
+          "days",
+          "total",
+          "versions"
+        ],
+        "description": "最近 `days` 天被回答过的账号，按回答的版本分组（含基线及更早版本）。",
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "version",
+                "count"
+              ],
+              "properties": {
+                "version": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "PluginReleaseList": {
+        "type": "object",
+        "required": [
+          "pluginId",
+          "package",
+          "eligible",
+          "enabled",
+          "baseline",
+          "enabledAt",
+          "latest",
+          "versionsAvailable",
+          "items",
+          "offers"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean",
+            "description": "能否打开：只有从私有 Registry 安装的插件可以。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "灰度发布开关。"
+          },
+          "baseline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "打开时私有 Registry 的最新正式版；它及更早的版本都算全量。关着时为 `null`。"
+          },
+          "enabledAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "私有 Registry 当前的最新正式版（读不到为 `null`）。"
+          },
+          "versionsAvailable": {
+            "type": "boolean",
+            "description": "版本列表是否读到了；读不到时只列出已有设置的版本。"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginRelease"
+            },
+            "description": "开关打开时基线之上的版本，新的在前；关着时为空。"
+          },
+          "offers": {
+            "$ref": "#/components/schemas/PluginReleaseOffers"
+          }
+        }
+      },
+      "PluginRolloutResult": {
+        "type": "object",
+        "required": [
+          "ok",
+          "enabled",
+          "baseline"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "baseline": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }
