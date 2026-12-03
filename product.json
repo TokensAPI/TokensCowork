@@ -75,9 +75,9 @@
       "description": "统一管理 TokensAPI API Key、主模型与文本视觉桥接，并同步当前会话模型。",
       "path": "plugins/tokens_DshModelManager_code",
       "repository": "https://github.com/TokensAPI/tokens_DshModelManager_code.git",
-      "commit": "476b8a541927610eac93249b525144af13493b4f",
+      "commit": "b3cfe6a575319ffec10fea4b937e0e1d2eaaf84a",
       "package": "@tokens/dsh-model-manager",
-      "version": "0.2.31",
+      "version": "0.2.32",
       "enabledByDefault": true,
       "patch": "cordis.patch.yml"
     },

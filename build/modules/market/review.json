@@ -25,8 +25,8 @@
         "artifact": null
       },
       "tokens-model-manager": {
-        "commit": "476b8a541927610eac93249b525144af13493b4f",
-        "version": "0.2.31",
+        "commit": "b3cfe6a575319ffec10fea4b937e0e1d2eaaf84a",
+        "version": "0.2.32",
         "artifact": null
       },
       "tokens-dsh-web-search": {
@@ -46,7 +46,7 @@
       "overlays": [
         "market.auth"
       ],
-      "verified": "2026-11-18：模型管理插件 0.2.30（0a388e2）→ 0.2.31（476b8a5，T0087：视觉识别失败自动重试 2 次、失败结果不再缓存；另含 main 上 aaa858e 的 context_length 测试和合并后的类型修复）。0a388e2..476b8a5 在 dsh/index.js 没有增删 TOKENSAPI_API_KEY、credentials 调用或 credentialRef/verificationRef，credentials.resolve(TOKENSAPI_API_KEY) 契约不变，覆盖无需修改。插件 CI 6 个平台测试通过并已发布到 npm.tokensapi.ai（latest 0.2.31）。外层按约定只本地提交，未构建。"
+      "verified": "2026-12-03：模型管理插件 0.2.31（476b8a5）→ 0.2.32（b3cfe6a，T0116：不重启刷新模型列表，按需拉取、无定时器，向已下线模型发消息失败后刷新一次并换默认；默认主模型 deepseek-v4.1-flash 原生看图；中英文两份更新说明）。476b8a5..b3cfe6a 在 dsh/index.js 没有增删 TOKENSAPI_API_KEY 或 credentialRef/verificationRef，唯一的 credentials.resolve(TOKENSAPI.credentialRef) 只是移出 try 块，契约不变，覆盖无需修改。插件 CI 测试通过并经 tag v0.2.32 发布到 npm.tokensapi.ai。"
     },
     {
       "overlays": [
