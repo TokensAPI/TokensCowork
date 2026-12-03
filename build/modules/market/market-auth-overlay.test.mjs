@@ -56,6 +56,9 @@ test('real HTTP request construction sends header and strips it on foreign redir
 test('overlay fails on source drift and avoids unscoped persisted catalogs',()=>{
   assert.throws(()=>addMarketAuth({...sources,http:''},origin),/anchor changed/)
   assert.match(output.routes,/service.invalidateSource/)
+  // The first Key read only records the fingerprint, so opening the market does not abort the
+  // update check that starts alongside the catalog request.
+  assert.match(output.routes,/if \(credentialIdentity === undefined\) credentialIdentity = identity\n\s+else if \(credentialIdentity !== identity\) \{/)
   assert.match(output.routes,/cachedCatalogResponse\(undefined,/)
   assert.doesNotMatch(output.routes,/state.setCatalogCache\(cache\)/)
   // cordis 4.0.2 的 Inject.resolve 只认数组或「服务名 -> 拦截配置」映射，

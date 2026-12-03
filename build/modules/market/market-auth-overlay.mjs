@@ -64,7 +64,10 @@ export function createProductMarketAuthorization(readKey: () => Promise<string>)
   // Leave upstream imports used for other source-management paths intact.
   routes = replace(routes, "\n        const requestUrl = new URL(req.url ?? '/', 'http://localhost')", `
         const identity = createHash('sha256').update(await readMarketKey()).digest('hex')
-        if (credentialIdentity !== identity) {
+        // The first read only records the Key: nothing scanned before it can belong to another Key,
+        // and invalidating here would abort the update check that opens alongside the catalog.
+        if (credentialIdentity === undefined) credentialIdentity = identity
+        else if (credentialIdentity !== identity) {
           for (const source of await service.listSources()) service.invalidateSource(source.sourceRecordId)
           credentialIdentity = identity
         }
