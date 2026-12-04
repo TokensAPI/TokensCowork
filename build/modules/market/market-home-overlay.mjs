@@ -38,6 +38,12 @@ export function addMarketHome({ settingsTab, locales }) {
   }, [view, loadInstallations])
 
   const items = useMemo(`)
+  // 发现页的 ↻（以及目录读失败时同一个回调的「重试」）是用户明说要最新状态（T0119）：
+  // 强制重拉目录之后再做一次同样的更新检查，市场开着时后台放行的新版本不用重开市场就能
+  // 翻成「可更新」，上次检查失败也靠它重试。排在目录之后，两次强制扫描不并发。
+  // 其他入口仍按 T0081 只查一次。
+  settingsTab = replace(settingsTab, '            onRefresh={() => void loadState(appliedQuery, selectedCategories, true)}',
+    '            onRefresh={() => { void loadState(appliedQuery, selectedCategories, true).then(() => loadInstallations(true)) }}')
   settingsTab = replace(settingsTab,
     "      <p>{props.t('desktopUnavailable')}</p>\n    </div>\n  )\n  if (!props.loaded && props.loading)",
     `      <p>{props.t('desktopUnavailable')}</p>

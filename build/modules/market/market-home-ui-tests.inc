@@ -439,6 +439,56 @@ describe('product Discover home and installed details', () => {
     expect(checks()).toBe(4)
   })
 
+  it('checks for updates again after the Discover refresh and flips the card to updatable', async () => {
+    browse()
+    let latest = localPlugin.version
+    vi.mocked(readMarketInstallations).mockImplementation(async (_signal, updates) => ({ installations: [updates
+      ? { ...localPlugin, updateVersion: latest, updateStatus: latest === localPlugin.version ? 'current' as const : 'available' as const }
+      : localPlugin] }))
+    const checks = () => vi.mocked(readMarketInstallations).mock.calls.filter(([, updates]) => updates === true).length
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    const card = () => screen.getByRole('button', { name: /Installed Card/ })
+    render(<MarketSettingsTab {...homeProps} />)
+    await screen.findByRole('button', { name: /Installed Card/ })
+    await waitFor(() => expect(checks()).toBe(1))
+    await settle()
+    expect(markOf(card())).toBe('installed')
+    // A newer version is released while the market stays open.
+    latest = '1.1.0'
+    await waitFor(() => expect(screen.getByRole('button', { name: en.refresh }).hasAttribute('disabled')).toBe(false))
+    const catalogReads = vi.mocked(readMarketCatalog).mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: en.refresh }))
+    await waitFor(() => expect(checks()).toBe(2))
+    // The forced catalog read comes first; the same update check follows it.
+    const forced = vi.mocked(readMarketCatalog).mock.calls.findIndex((call, index) => index >= catalogReads && call[5] === true)
+    expect(forced).toBeGreaterThanOrEqual(0)
+    const checkOrder = vi.mocked(readMarketInstallations).mock.invocationCallOrder.at(-1)!
+    expect(vi.mocked(readMarketCatalog).mock.invocationCallOrder[forced]).toBeLessThan(checkOrder)
+    await waitFor(() => expect(markOf(card())).toBe('update'))
+    expect(stateOf(card())).toBe('update')
+    expect(badgeOf(card())).toEqual(['dshMarketUpdatableBadge', en.updateAvailable])
+    await settle()
+    expect(checks()).toBe(2)
+  })
+
+  it('retries a failed update check from the Discover refresh', async () => {
+    browse()
+    let offline = true
+    vi.mocked(readMarketInstallations).mockImplementation(async (_signal, updates) => {
+      if (updates && offline) throw new Error('updates offline')
+      return { installations: [updates ? { ...localPlugin, updateStatus: 'available' as const, updateVersion: '1.1.0' } : localPlugin] }
+    })
+    render(<MarketSettingsTab {...homeProps} />)
+    await screen.findByRole('button', { name: /Installed Card/ })
+    expect(await screen.findByText(en.updateCheckFailed)).toBeTruthy()
+    expect(markOf(screen.getByRole('button', { name: /Installed Card/ }))).toBe('installed')
+    offline = false
+    await waitFor(() => expect(screen.getByRole('button', { name: en.refresh }).hasAttribute('disabled')).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: en.refresh }))
+    await waitFor(() => expect(markOf(screen.getByRole('button', { name: /Installed Card/ }))).toBe('update'))
+    expect(screen.queryByText(en.updateCheckFailed)).toBeNull()
+  })
+
   it('keeps the checked marks across Installed and Discover and keeps local management usable offline', async () => {
     browse()
     vi.mocked(readMarketInstallations).mockResolvedValue({ installations: [localPlugin] })

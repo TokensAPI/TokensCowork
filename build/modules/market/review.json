@@ -280,6 +280,13 @@
         "market.auth"
       ],
       "verified": "2026-11-26（T0114）：新增 market.plugin-notes 与 market.test-plugin-notes，market.auth 的授权钩子把 /v1/plugins/<插件ID>/notes（ID 按市场同一规则 [a-z0-9][a-z0-9-]{0,79}）纳入带 Key 的路径，其余同 origin 路径与第三方仍不带。渲染层不直连市场：宿主新增本地 GET 路由 /api/community-market/plugin-notes（itemId 或 packageName，from 可选、to 必填且须为精确版本），包名经已缓存的目录扫描换成插件 ID，再用产品目录同一个受限客户端读 <市场>/v1/plugins/<id>/notes（重定向限同源、10 秒预算），只交回 version / publishedAt / zh / en，最多 20 条、每段 8000 字符；读不到回 502。详情：已装且有更新问 from=已装、to=新版，否则问 to=当前（未安装为目录 latestVersion），清单读取中不问；在介绍下方显示，超过 168px 折叠并可展开。更新确认框：版本表下列出 from=updateFrom、to=version 的每一版，区域 240px 内滚动，按钮不变。按 readLocale() 取 zh / en，缺这种语言显示另一种并注明「（仅有英文说明）」/「(Chinese only)」，都没有为「这一版没有填写更新说明」；正文只拆成段落、列表、加粗、行内代码的 React 文本节点，不经 innerHTML。读取失败、超时（15 秒）只显示「暂时读不到更新说明」，安装与更新不等待也不禁用。验证：build-verify market 66 项通过；overlay-doctor --doctor 0 失效（95 条生效，含两条新覆盖）；在 doctor 暂存里借用 .build/desktop 的依赖，dsh-community-market 三个 tsconfig tsc --noEmit exit 0，vitest 16 个文件 369 过 9 跳过（新增设置面板 6 项、宿主路由 2 项）；本地 QA 市场（T0113 market-dev --offline，虚构数据）核对接口形状与 Key：受限插件带 Key 200、不带 404，开放插件都是 200，字段为 version/publishedAt/zh/en。截图（测试渲染出的对话框 DOM + 宿主真实主题 token 与市场样式，Edge headless，浅/深色）见主检出 .build/t0114-plugin-notes/。遗留：真机与正式市场未验收（正式市场部署 T0113 前该区域会显示「暂时读不到更新说明」）。"
+    },
+    {
+      "overlays": [
+        "market.discover-home",
+        "market.test-discover-home"
+      ],
+      "verified": "2026-12-04（T0119）：润洲 0.3.37 灰度演练发现，市场开着时后台放行新版本，点发现页 ↻ 后卡片仍是「已安装」，要重开市场才翻成「可更新」：T0081 让更新检查每次打开只做一次，↻ 只重拉目录。改为发现页的 onRefresh 在 loadState(…, true) 强制重拉目录之后再调 loadInstallations(true)，即同一个 market.updates 检查（?updates=1，宿主同一条 scanCatalog force 路径）；排在目录之后，两次强制扫描不并发。目录读失败时的「重试」是上游同一个 onRefresh 回调，一并重查。其余不变：打开市场仍只查一次，切回发现页、语言字典变化不重查，详情自动检查、「已安装」的「检查更新」不动，不加定时器。只改已有的 market.discover-home（新增一处锚点：DiscoverView 的 onRefresh 属性），未新增覆盖条目。验证：build-verify market 66 项通过；overlay-doctor --check exit 0、--doctor 0 失效；doctor 暂存借用 .build/desktop 依赖，dsh-community-market 三个 tsconfig tsc --noEmit exit 0，vitest 16 个文件 371 过 9 跳过（新增 2 条：↻ 后强制目录读取先于第二次更新检查、卡片翻成可更新且之后不再多查；首次检查失败后 ↻ 重试成功、失败横幅消失；T0081 用例「切页面不重查」原样保留）；把 onRefresh 还原成旧代码后这 2 条均报红。遗留：真机未验收。"
     }
   ],
   "notes": [
