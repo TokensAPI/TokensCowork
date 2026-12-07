@@ -18,7 +18,8 @@ export const pluginsModule: ConsoleModule = {
     { path: '/plugin-grants', name: 'plugin-grants', component: () => import('./pages/PluginGrantsPage.vue'), meta: { view: 'plugin-grants' } },
     { path: '/plugin-notes', name: 'plugin-notes', component: () => import('./pages/PluginNotesPage.vue'), meta: { view: 'plugin-notes' } },
     { path: '/docs', name: 'docs', component: () => import('./pages/DocsPage.vue'), meta: { view: 'docs' } },
-    // One plugin's 版本发布, and one of its versions.
-    { path: '/plugins/:plugin/releases/:release?', name: 'plugin-release', component: () => import('./pages/PluginReleasesPage.vue'), meta: { view: 'plugins' } },
+    // One plugin from every angle: #plugins/<id> (概览), …/grants, …/releases[/<version>], …/notes,
+    // …/docs. #plugins/<id>/releases/<version> is the address a plugin's 版本发布 always had.
+    { path: '/plugins/:plugin/:tab?/:release?', name: 'plugin', component: () => import('./pages/PluginDetailPage.vue'), meta: { view: 'plugins' } },
   ],
 }

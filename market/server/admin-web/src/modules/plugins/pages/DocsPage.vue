@@ -212,7 +212,7 @@ const openCenter = () => window.open(`/docs?admin#/${pluginId.value ? encodeURIC
                 <div class="col">
                   <ElButton class="docs-icon" :disabled="!pluginId" @click="editIcon">编辑图标</ElButton>
                 </div>
-                <div v-if="plugin" class="col-auto d-flex gap-2">
+                <div v-if="plugin" class="col-12 col-md-auto d-flex flex-wrap gap-2">
                   <ElButton class="docs-center" @click="openCenter">打开文档中心</ElButton>
                   <ElButton type="primary" class="docs-upload" :loading="uploading" :disabled="!pluginId" @click="pick({})">上传 Markdown</ElButton>
                 </div>

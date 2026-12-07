@@ -104,6 +104,12 @@ function pages(origin, docs, rollout) {
     { name: 'plugin-releases-on', url: `${admin}#plugins/${rollout.otherId}/releases`, ready: switchReady, action: clickText('打开灰度发布') },
     { name: 'plugin-release-rolling', url: `${admin}#plugins/${rollout.pluginId}/releases/${rollout.rolling}`, ready: releaseReady },
     { name: 'plugin-release-draft', url: `${admin}#plugins/${rollout.pluginId}/releases/${rollout.draft}`, ready: releaseReady },
+    // One plugin from every angle: its detail's tabs (the rollout plugin, which has something on each).
+    { name: 'plugin-detail', url: `${admin}#plugins/${rollout.pluginId}`, ready: `!!document.querySelector('.plugin-facts')` },
+    { name: 'plugin-detail-grants', url: `${admin}#plugins/${rollout.pluginId}/grants`, ready: `!!document.querySelector('.grant-names, #plugin-grants-title')` },
+    { name: 'plugin-detail-releases', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1` },
+    { name: 'plugin-detail-notes', url: `${admin}#plugins/${rollout.pluginId}/notes`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
+    { name: 'plugin-detail-docs', url: `${admin}#plugins/${docs.pluginId}/docs`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
     { name: 'activity', url: `${admin}#activity`, ready: rowsReady('操作记录') },
     { name: 'api-docs', url: `${origin}/admin/api-docs.html`, ready: `document.querySelectorAll('.swagger-ui .opblock').length > 0` },
     // As TokensCowork opens it: a one-time code made with the reader's own Key (the fixture's sk-test-direct).
