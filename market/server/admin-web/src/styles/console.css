@@ -634,3 +634,12 @@ tr[aria-busy="true"] {
 .theme-select {
   width: 7.5rem;
 }
+
+/* A session page being read: the events on screen dim until the next page replaces them. */
+.log-turns.is-loading {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+.log-pager .el-pagination {
+  flex-wrap: wrap;
+}

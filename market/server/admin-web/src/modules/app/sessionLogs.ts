@@ -114,8 +114,8 @@ export function organizationText(user: AccountUser | null) {
 }
 
 // ── Downloads and copying ──────────────────────────────────────────────────
-/** One whole session as a file, the same request the server records as a download. */
-export async function downloadSessionLog(id: string, formatVersion: number, format: 'json' | 'jsonl') {
+// The whole session as the server writes it (GET …/raw); every read is recorded as a download.
+async function fetchRaw(id: string, formatVersion: number, format: 'json' | 'jsonl') {
   const response = await fetch(`${sessionPath(id, formatVersion)}/raw?format=${format}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
   if (!response.ok) {
     let message = '下载失败，请稍后重试。'
@@ -124,6 +124,14 @@ export async function downloadSessionLog(id: string, formatVersion: number, form
     } catch {}
     throw new Error(message)
   }
+  return response
+}
+/** The whole session's JSON as text, for the detail's 「原始 JSON」 view and its copy. */
+export const readSessionLogRaw = async (id: string, formatVersion: number) => (await fetchRaw(id, formatVersion, 'json')).text()
+
+/** One whole session as a file, the same request the server records as a download. */
+export async function downloadSessionLog(id: string, formatVersion: number, format: 'json' | 'jsonl') {
+  const response = await fetchRaw(id, formatVersion, format)
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url

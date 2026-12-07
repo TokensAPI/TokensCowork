@@ -3,22 +3,26 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch }
 import FoldText from '@/modules/app/components/sessionLogs/FoldText.vue'
 import LogTurn from '@/modules/app/components/sessionLogs/LogTurn.vue'
 import KeyLines from '@/modules/app/components/sessionLogs/KeyLines.vue'
-import { ElButton, ElDialog } from '@/core/ui'
-import { groupConversation, rawDocument, type TurnGroup } from '@/modules/app/components/sessionLogs/replay'
+import { ElButton, ElDialog, ElPagination } from '@/core/ui'
+import { groupConversation, type TurnGroup } from '@/modules/app/components/sessionLogs/replay'
 import { request } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import { formatTime } from '@/core/shell'
 import { platformName } from '@/lib/session-log-format.js'
 import {
-  accountOf, copyText, downloadSessionLog, lookupNames, organizationText, sessionPath,
+  accountOf, copyText, downloadSessionLog, lookupNames, organizationText, readSessionLogRaw, sessionPath,
   type SessionEvent, type SessionKey, type SessionList, type SessionPage, type SessionSummary,
 } from '@/modules/app/sessionLogs'
 
 /**
  * One session's detail: an overview, then two tabs --
- * 「对话」 (each turn: what the user typed, a fold with everything in between, the final answer) and
- * 「原始 JSON」 (the whole session in the upload format, shown a piece at a time, with downloads and
- * copy). Every byte is user content and is only ever placed as text; final answers go through the
+ * 「对话」 (each turn: what the user typed, a fold with everything in between, the final answer), one
+ * page of events at a time (200 / 500 / 1000 per page, with first / last / jump-to), and 「原始 JSON」
+ * (the whole session in the upload format as the server's download gives it, shown a piece at a time,
+ * with downloads and copy). A page is read when it is shown and kept: opening a session reads its
+ * first page only (after=-1, the one read the server records as 「查看会话日志」), and coming back to
+ * a page never asks again. A page is a run of event numbers (seq), which the client uploads from 0
+ * without gaps; a gap only makes a page shorter. Every byte is user content and is only ever placed as text; final answers go through the
  * docs center's Markdown renderer, which builds elements and text nodes only.
  *
  * The page opens a session with open() (only the latest call counts) and the parent / child buttons
@@ -27,7 +31,8 @@ import {
 const props = defineProps<{ openSession: (id: string, formatVersion: number) => Promise<void> }>()
 const emit = defineEmits<{ back: [] }>()
 
-const PAGE = 1000
+/** Events per page, as offered; the first is the default. */
+const PAGE_SIZES = [200, 500, 1000]
 const RAW_CHUNK = 256 * 1024
 const DIALOG_LIMIT = 2 * 1024 * 1024
 const time = (value?: number | null) => (value ? formatTime(value) : '—')
@@ -36,7 +41,18 @@ const size = (length: number) => (length >= 1024 * 1024 ? `${(length / 1024 / 10
 
 const current = shallowRef<(SessionSummary & { keys: SessionKey[] }) | null>(null)
 const header = shallowRef<unknown>(null)
-const events = shallowRef<SessionEvent[]>([])
+// Every event read so far, by seq, and the runs of seq known to be read through (a run ends where the
+// server said there is no more, or where the read stopped).
+let known = new Map<number, SessionEvent>()
+let covered: [number, number][] = []
+const page = ref(1)
+const pageSize = ref(PAGE_SIZES[0]!)
+const pageEvents = shallowRef<SessionEvent[]>([])
+const pageLoading = ref(false)
+const pageError = ref('')
+// The overview (settings, system prompts, sub-agent) is read from the first page, where a session states them.
+const firstEvents = shallowRef<SessionEvent[]>([])
+const events = pageEvents
 const progress = ref('')
 const showInternal = ref(false)
 const tab = ref<'conversation' | 'raw'>('conversation')
@@ -46,6 +62,7 @@ const openTurns = reactive(new Set<string>())
 const pending = reactive({ parent: false, child: false, json: false, jsonl: false })
 
 const grouped = computed(() => groupConversation(events.value))
+const overview = computed(() => groupConversation(firstEvents.value).overview)
 const groups = computed<TurnGroup[]>(() => [grouped.value.opening, ...grouped.value.turns])
 const turnKey = (group: TurnGroup) => String(group.turn ?? 'opening')
 const shownGroups = computed(() =>
@@ -55,7 +72,10 @@ const loaded = computed(() => {
   if (progress.value) return progress.value
   if (!current.value) return ''
   const hidden = groups.value.reduce((sum, group) => sum + group.items.filter((item) => item.kind === 'internal').length, 0)
-  return `${number(events.value.length)} 条事件 · ${grouped.value.turns.length} 轮${showInternal.value ? '' : ` · 已隐藏 ${number(hidden)} 条内部事件`}${
+  const first = events.value[0]?.seq
+  const last = events.value.at(-1)?.seq
+  const range = first === undefined ? '本页没有事件' : `第 ${number(first + 1)}-${number((last ?? first) + 1)} 条`
+  return `${range} · 共 ${number(current.value.eventCount)} 条 · 本页 ${grouped.value.turns.length} 轮${showInternal.value ? '' : ` · 已隐藏 ${number(hidden)} 条内部事件`}${
     current.value.missingEvents ? ` · 缺 ${current.value.missingEvents} 条` : ''}`
 })
 function setAllFolds(open: boolean) {
@@ -79,9 +99,8 @@ const account = computed(() => {
 })
 const clientText = (client: SessionSummary['client']) => [client.product, client.version, platformName(client.platform)].filter(Boolean).join(' ') || '—'
 const chips = computed(() => {
-  const overview = grouped.value.overview
-  const list = Object.entries(SETTINGS).filter(([type]) => overview.settings[type]).map(([type, label]) => `${label} ${overview.settings[type]}`)
-  const d = overview.descriptor
+  const list = Object.entries(SETTINGS).filter(([type]) => overview.value.settings[type]).map(([type, label]) => `${label} ${overview.value.settings[type]}`)
+  const d = overview.value.descriptor
   if (d) list.push(`子代理 ${[d.label, d.mode, [d.agentProvider, d.agentModel].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')}`)
   return list
 })
@@ -91,27 +110,46 @@ const tokens = computed(() => {
 })
 
 // ── Raw JSON ───────────────────────────────────────────────────────────────
-// Built once per opened session and shown a piece at a time, so tens of megabytes never land in
-// the page at once.
+// The server's own download of the whole session (GET …/raw, recorded as a download), read when the
+// tab is first shown and kept for this session; shown a piece at a time, so tens of megabytes never
+// land in the page at once. Copying copies that same text.
 const rawBox = ref<HTMLPreElement>()
 const sentinel = ref<HTMLDivElement>()
 let raw: string | null = null
 const rawShown = ref(0)
 const rawLength = ref(0)
+const rawState = reactive({ loading: false, error: '' })
 let observer: IntersectionObserver | null = null
-function rawText() {
-  raw ??= rawDocument(header.value, events.value, current.value!.formatVersion, current.value!.id)
-  rawLength.value = raw.length
-  return raw
+let rawSerial = 0
+async function rawText() {
+  if (raw !== null) return raw
+  const session = current.value!
+  const serial = ++rawSerial
+  rawState.loading = true
+  rawState.error = ''
+  try {
+    const text = await readSessionLogRaw(session.id, session.formatVersion)
+    if (serial === rawSerial && current.value === session) {
+      raw = text
+      rawLength.value = text.length
+    }
+    return text
+  } catch (error) {
+    if (serial === rawSerial) rawState.error = error instanceof Error ? error.message : String(error)
+    throw error
+  } finally {
+    if (serial === rawSerial) rawState.loading = false
+  }
 }
 const rawSize = computed(() => {
+  if (rawState.loading) return '正在读取整个会话…'
   if (!rawShown.value) return ''
   const done = rawShown.value >= rawLength.value
-  return `${number(events.value.length)} 条事件 · ${size(rawLength.value)}${done ? '' : ` · 已显示 ${size(rawShown.value)}，向下滚动继续`}`
+  return `${number(current.value?.eventCount)} 条事件 · ${size(rawLength.value)}${done ? '' : ` · 已显示 ${size(rawShown.value)}，向下滚动继续`}`
 })
 function showMoreRaw() {
-  const text = rawText()
-  if (rawShown.value >= text.length || !rawBox.value) return
+  const text = raw
+  if (text === null || rawShown.value >= text.length || !rawBox.value) return
   let end = Math.min(text.length, rawShown.value + RAW_CHUNK)
   // End a piece at a line break; a single huge line (a long string value) is cut where it is.
   if (end < text.length) {
@@ -122,7 +160,13 @@ function showMoreRaw() {
   rawShown.value = end
 }
 async function renderRaw() {
-  if (rawShown.value) return
+  if (rawShown.value || rawState.loading) return
+  try {
+    await rawText()
+  } catch {
+    return
+  }
+  if (tab.value !== 'raw') return
   await nextTick()
   rawBox.value?.replaceChildren()
   showMoreRaw()
@@ -142,7 +186,7 @@ async function download(format: 'json' | 'jsonl') {
   await runAction(() => downloadSessionLog(current.value!.id, current.value!.formatVersion, format), { success: `${format.toUpperCase()} 已下载，已写入操作记录。` })
   pending[format] = false
 }
-const copyAll = () => runAction(() => copyText(rawText(), '浏览器不允许复制，请改用下载。'), { success: '整个会话的 JSON 已复制。' })
+const copyAll = () => runAction(async () => copyText(await rawText(), '浏览器不允许复制，请改用下载。'), { success: '整个会话的 JSON 已复制。' })
 
 // ── One event's JSON ───────────────────────────────────────────────────────
 const json = reactive({ open: false, text: '', full: '' })
@@ -154,38 +198,91 @@ function showJson(value: unknown) {
 }
 const copyJson = () => runAction(() => copyText(json.full, '浏览器不允许复制，请改用下载。'), { success: '已复制。' })
 
-// ── Loading ────────────────────────────────────────────────────────────────
-// Every page of the session, in order; only the first one is recorded as a read.
-async function loadAll(id: string, formatVersion: number) {
-  let after: number | null = -1
-  const all: SessionEvent[] = []
-  let first: SessionPage | null = null
-  do {
-    const result: SessionPage = await request<SessionPage>(`${sessionPath(id, formatVersion)}?${new URLSearchParams({ after: String(after), limit: String(PAGE) })}`)
-    first ??= result
-    all.push(...result.events)
-    after = result.next
-    progress.value = `读取中 ${number(all.length)} / ${number(result.session.eventCount)} 条事件…`
-  } while (after !== null)
-  return { ...first!, events: all }
+// ── Loading: one page at a time ────────────────────────────────────────────
+const isCovered = (seq: number) => covered.some(([from, to]) => seq >= from && seq < to)
+/**
+ * Reads the events of seq [from, to) not read yet: from the first one missing, as far as `to`.
+ * Only the opening read starts at the session's beginning (after=-1); every later one starts past a
+ * seq, so it is never recorded as another view.
+ */
+async function readRange(id: string, formatVersion: number, from: number, to: number) {
+  let start = from
+  while (start < to && isCovered(start)) start++
+  if (start >= to) return null
+  const limit = Math.min(1000, to - start)
+  const result = await request<SessionPage>(`${sessionPath(id, formatVersion)}?${new URLSearchParams({ after: String(start - 1), limit: String(limit) })}`)
+  return { start, limit, result }
 }
-/** Opens a session; resolves false when a later call won meanwhile (its answer is dropped). */
-async function open(id: string, formatVersion: number, isCurrent: () => boolean = () => true) {
-  let result
+function remember(start: number, limit: number, result: SessionPage) {
+  for (const event of result.events) known.set(event.seq, event)
+  // Read through start + limit, or to the end; a gap in seq may have carried the read further.
+  const reached = result.next === null ? Number.POSITIVE_INFINITY : Math.max(start + limit, result.next + 1)
+  covered.push([start, reached])
+}
+const pageEventsOf = (from: number, to: number) => [...known.values()].filter((event) => event.seq >= from && event.seq < to).sort((a, b) => a.seq - b.seq)
+const lastPage = () => Math.max(1, Math.ceil((current.value?.eventCount ?? 0) / pageSize.value))
+
+let pageSerial = 0
+/** Shows one page, reading what it lacks; a later page asked for meanwhile wins. */
+async function showPage(target: number, sizeOfPage = pageSize.value) {
+  const session = current.value
+  if (!session) return
+  const serial = ++pageSerial
+  const from = (target - 1) * sizeOfPage
+  const to = from + sizeOfPage
+  pageLoading.value = true
+  pageError.value = ''
   try {
-    result = await loadAll(id, formatVersion)
+    for (;;) {
+      const read = await readRange(session.id, session.formatVersion, from, to)
+      if (serial !== pageSerial || current.value !== session) return
+      if (!read) break
+      remember(read.start, read.limit, read.result)
+    }
+    page.value = target
+    pageSize.value = sizeOfPage
+    pageEvents.value = pageEventsOf(from, to)
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0)
+  } catch (error) {
+    if (serial === pageSerial) pageError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (serial === pageSerial) pageLoading.value = false
+  }
+}
+const goPage = (target: number) => void showPage(target)
+// A new page size keeps the first event on screen in view.
+const setPageSize = (next: number) => void showPage(Math.floor(((page.value - 1) * pageSize.value) / next) + 1, next)
+
+/** Opens a session at its first page; resolves false when a later call won meanwhile (its answer is dropped). */
+async function open(id: string, formatVersion: number, isCurrent: () => boolean = () => true) {
+  const limit = pageSize.value
+  progress.value = '读取中…'
+  let result: SessionPage
+  try {
+    result = await request<SessionPage>(`${sessionPath(id, formatVersion)}?${new URLSearchParams({ after: '-1', limit: String(limit) })}`)
   } finally {
     if (isCurrent()) progress.value = ''
   }
   if (!isCurrent()) return false
   observer?.disconnect()
+  pageSerial++
+  rawSerial++
+  known = new Map()
+  covered = []
+  remember(0, limit, result)
   current.value = { ...result.session, keys: result.keys }
   header.value = result.header ?? null
-  events.value = result.events
+  page.value = 1
+  pageEvents.value = pageEventsOf(0, limit)
+  firstEvents.value = pageEvents.value
+  pageError.value = ''
+  pageLoading.value = false
   openTurns.clear()
   raw = null
   rawShown.value = 0
   rawLength.value = 0
+  rawState.loading = false
+  rawState.error = ''
   rawBox.value?.replaceChildren()
   tab.value = 'conversation'
   if (current.value.accountId) lookupNames([current.value.accountId])
@@ -207,7 +304,10 @@ function close() {
   observer?.disconnect()
   current.value = null
   header.value = null
-  events.value = []
+  known = new Map()
+  covered = []
+  pageEvents.value = []
+  firstEvents.value = []
   raw = null
   rawShown.value = 0
   json.open = false
@@ -272,12 +372,12 @@ defineExpose({
           <span v-for="chip in chips" :key="chip" class="badge bg-secondary-lt">{{ chip }}</span>
         </div>
         <FoldText
-          v-for="(text, index) in grouped.overview.systemPrompts"
+          v-for="(text, index) in overview.systemPrompts"
           :key="index"
           :text="text"
           :lines="0"
           code
-          :label="grouped.overview.systemPrompts.length > 1 ? `系统提示词 ${index + 1}/${grouped.overview.systemPrompts.length}` : '系统提示词'"
+          :label="overview.systemPrompts.length > 1 ? `系统提示词 ${index + 1}/${overview.systemPrompts.length}` : '系统提示词'"
         />
       </div>
       <div class="card-header flex-wrap gap-2">
@@ -301,8 +401,12 @@ defineExpose({
         </div>
       </div>
       <div class="card-body">
-        <div v-show="tab === 'conversation'" id="session-log-conversation" role="tabpanel">
-          <div class="log-turns">
+        <div v-show="tab === 'conversation'" id="session-log-conversation" role="tabpanel" :aria-busy="pageLoading || undefined">
+          <div v-if="pageError" class="alert alert-danger d-flex flex-wrap align-items-center gap-2" role="alert">
+            <span class="text-break me-auto">这一页读取失败：{{ pageError }}</span>
+            <ElButton size="small" @click="showPage(page)">重试</ElButton>
+          </div>
+          <div :class="['log-turns', pageLoading && 'is-loading']">
             <LogTurn
               v-for="group in groups"
               :key="turnKey(group)"
@@ -316,8 +420,25 @@ defineExpose({
               @child="openBySession($event, '子会话的日志不在这里（可能未上传或已删除）。', 'child')"
             />
           </div>
-          <div v-if="!shownGroups.length" class="empty"><p class="empty-title">这个会话没有可显示的事件</p></div>
+          <div v-if="!shownGroups.length" class="empty"><p class="empty-title">{{ current.eventCount > pageSize ? '这一页没有可显示的事件' : '这个会话没有可显示的事件' }}</p></div>
+          <nav class="log-pager d-flex flex-wrap align-items-center gap-2 mt-3" aria-label="会话事件分页">
+            <ElButton size="small" class="log-page-first" :disabled="page <= 1 || pageLoading" @click="goPage(1)">第一页</ElButton>
+            <ElPagination
+              :current-page="page"
+              :page-size="pageSize"
+              :total="current.eventCount"
+              :page-sizes="PAGE_SIZES"
+              :disabled="pageLoading"
+              layout="total, sizes, prev, pager, next, jumper"
+              background
+              size="small"
+              @current-change="goPage"
+              @size-change="setPageSize"
+            />
+            <ElButton size="small" class="log-page-last" :disabled="page >= lastPage() || pageLoading" @click="goPage(lastPage())">最后一页</ElButton>
+          </nav>
         </div>
+
         <div v-show="tab === 'raw'" id="session-log-raw" role="tabpanel">
           <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="text-secondary">{{ rawSize }}</span>
@@ -327,6 +448,11 @@ defineExpose({
               <button type="button" class="btn" @click="copyAll">复制</button>
             </div>
           </div>
+          <div v-if="rawState.error" class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mt-2" role="alert">
+            <span class="text-break me-auto">读取整个会话失败：{{ rawState.error }}</span>
+            <ElButton size="small" @click="renderRaw">重试</ElButton>
+          </div>
+          <p class="text-secondary small mt-2 mb-0">原始 JSON 读取的是与「下载 JSON」相同的整份会话（服务器的下载接口），打开时记一次下载到操作记录。</p>
           <pre ref="rawBox" class="log-raw"></pre>
           <div ref="sentinel" class="log-raw-sentinel" aria-hidden="true"></div>
           <button v-if="rawShown && rawShown < rawLength" type="button" class="btn" @click="showMoreRaw">显示更多</button>
