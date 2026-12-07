@@ -171,3 +171,15 @@ export async function deleteUser(env, id, actor) {
   ])
   return { ok: true }
 }
+
+// One page of the user directory for a picker (the users a plugin can be granted to): matched by a
+// fragment of the name or by the exact user number (which comes first). Read-only; TokensAPI is not asked.
+export async function lookupDirectoryUsers(env, { keyword, page, pageSize }) {
+  const where = "(?='' OR instr(lower(name),lower(?))>0 OR CAST(id AS TEXT)=?)"
+  const [{ results }, count] = await Promise.all([
+    env.MARKET_DB.prepare(`SELECT id,name FROM market_users WHERE ${where} ORDER BY CAST(id AS TEXT)=? DESC,name,id LIMIT ? OFFSET ?`)
+      .bind(keyword, keyword, keyword, keyword, pageSize, (page - 1) * pageSize).all(),
+    env.MARKET_DB.prepare(`SELECT COUNT(*) AS total FROM market_users WHERE ${where}`).bind(keyword, keyword, keyword).first(),
+  ])
+  return { items: results.map(row => ({ id: row.id, name: row.name })), total: count.total, page, pageSize }
+}

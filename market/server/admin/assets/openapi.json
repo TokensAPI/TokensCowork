@@ -1005,6 +1005,70 @@
         }
       }
     },
+    "/organizations/lookup": {
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "名称片段或编号；可省略，最多 100 个字符",
+          "example": "北辰"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "页码，从 1 开始；超过末页返回空页",
+          "example": 1
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "每页条数，1-50，缺省 20",
+          "example": 20
+        }
+      ],
+      "get": {
+        "tags": [
+          "组织"
+        ],
+        "summary": "分页搜索已登记的组织",
+        "description": "供后台选择组织：按名称片段或组织号（精确，排在最前）搜索市场已登记的组织，其余按名称排序。只读市场自己的表，不访问 TokensAPI。",
+        "responses": {
+          "200": {
+            "description": "一页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/organizations/sync": {
       "post": {
         "tags": [
@@ -1595,6 +1659,70 @@
         }
       }
     },
+    "/keys/lookup": {
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "名称片段或编号；可省略，最多 100 个字符",
+          "example": "北辰"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "页码，从 1 开始；超过末页返回空页",
+          "example": 1
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "每页条数，1-50，缺省 20",
+          "example": 20
+        }
+      ],
+      "get": {
+        "tags": [
+          "Key"
+        ],
+        "summary": "分页搜索已登记的 Key",
+        "description": "供后台选择 Key：按备注或 Key 原文片段搜索，按备注排序。Key 只返回打码形式 `masked`，不返回原文。",
+        "responses": {
+          "200": {
+            "description": "一页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/keys/{fingerprint}": {
       "parameters": [
         {
@@ -1851,6 +1979,70 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/users/lookup": {
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "名称片段或编号；可省略，最多 100 个字符",
+          "example": "北辰"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "页码，从 1 开始；超过末页返回空页",
+          "example": 1
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "每页条数，1-50，缺省 20",
+          "example": 20
+        }
+      ],
+      "get": {
+        "tags": [
+          "用户"
+        ],
+        "summary": "分页搜索已登记的用户",
+        "description": "供后台选择用户：按名称片段或用户号（精确，排在最前）搜索市场用户名录，其余按名称排序。只读名录，不访问 TokensAPI；在 TokensAPI 搜索请用 `/users/search`。",
+        "responses": {
+          "200": {
+            "description": "一页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6962,6 +7154,140 @@
               "$ref": "#/components/schemas/SubjectPluginRollout"
             },
             "description": "每个打开了灰度发布的插件。"
+          }
+        }
+      },
+      "OrganizationLookup": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "enabled"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "符合条件的总数"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "KeyLookup": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "fingerprint",
+                "label",
+                "masked",
+                "stored"
+              ],
+              "properties": {
+                "fingerprint": {
+                  "$ref": "#/components/schemas/Fingerprint"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "masked": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "打码后的 Key，如 `sk-abcd…uvwxyz`；原文没存或解不开为 `null`。不返回原文",
+                  "example": "sk-abcd…uvwxyz"
+                },
+                "stored": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "符合条件的总数"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "UserLookup": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "符合条件的总数"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
           }
         }
       }

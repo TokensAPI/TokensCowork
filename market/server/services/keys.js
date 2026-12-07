@@ -81,3 +81,28 @@ export async function deleteKey(env, fp, actor) {
   ])
   return { ok: true }
 }
+
+// How the console shows a Key it does not need in full: 「sk-abcd…uvwxyz」 (the first four and last six
+// characters after `sk-`); a short value keeps only its first two. admin-web/src/lib/key-mask.js is
+// the same rule for values the console already holds.
+export function maskKey(value) {
+  if (!value) return ''
+  const prefix = value.startsWith('sk-') ? 'sk-' : ''
+  const body = value.slice(prefix.length)
+  return body.length > 12 ? `${prefix}${body.slice(0, 4)}…${body.slice(-6)}` : `${prefix}${body.slice(0, 2)}…`
+}
+// One page of the Key directory for a picker, matched by a fragment of the note or of the Key itself;
+// the Key comes back masked, never in full. Values are sealed, so they are opened here to match --
+// the directory is small, and the same is done to filter session logs by Key.
+export async function lookupKeys(env, { keyword, page, pageSize }) {
+  const { results } = await env.MARKET_DB.prepare('SELECT fingerprint,label,encrypted_value,sealed_for FROM market_keys ORDER BY label=\'\',label,fingerprint').all()
+  const term = keyword.toLowerCase()
+  const opened = new Map()
+  if (term) await Promise.all(results.map(async row => opened.set(row.fingerprint, await rawValue(env, row))))
+  const matched = term ? results.filter(row => row.label.toLowerCase().includes(term) || (opened.get(row.fingerprint) ?? '').toLowerCase().includes(term)) : results
+  const items = await Promise.all(matched.slice((page - 1) * pageSize, page * pageSize).map(async row => {
+    const value = opened.has(row.fingerprint) ? opened.get(row.fingerprint) : await rawValue(env, row)
+    return { fingerprint: row.fingerprint, label: row.label, masked: value ? maskKey(value) : null, stored: row.encrypted_value !== null }
+  }))
+  return { items, total: matched.length, page, pageSize }
+}

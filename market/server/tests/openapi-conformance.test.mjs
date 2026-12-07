@@ -153,7 +153,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 48)
+  assert.equal(paths.length, 51)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -167,7 +167,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 66)
+  assert.equal(checked, 69)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -248,6 +248,10 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['DELETE', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 200],
     ['DELETE', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 404],
     ['GET', '/organizations', '/organizations', 200],
+    ['GET', '/organizations/lookup', '/organizations/lookup', 200],
+    ['GET', '/organizations/lookup?keyword=nine&page=1&pageSize=1', '/organizations/lookup', 200],
+    ['GET', '/organizations/lookup?pageSize=51', '/organizations/lookup', 400],
+    ['GET', '/organizations/lookup', '/organizations/lookup', 403, undefined, tenant],
     ['POST', '/organizations/sync', '/organizations/sync', 200, {}],
     ['GET', '/organizations/7', '/organizations/{orgId}', 200],
     ['PUT', '/organizations/7', '/organizations/{orgId}', 200, { name: 'Seven', enabled: true }],
@@ -262,6 +266,8 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/organizations/7/plugins', '/organizations/{orgId}/plugins', 200],
     ['PUT', '/organizations/7/plugins/beta', '/organizations/{orgId}/plugins/{pluginId}', 200, { members: [] }],
     ['GET', '/keys', '/keys', 200],
+    ['GET', '/keys/lookup?keyword=dir', '/keys/lookup', 200],
+    ['GET', '/keys/lookup?page=0', '/keys/lookup', 400],
     ['POST', '/keys', '/keys', 409, { key: 'sk-direct' }],
     ['GET', `/keys/${key}`, '/keys/{fingerprint}', 200],
     ['PATCH', `/keys/${key}`, '/keys/{fingerprint}', 200, { label: 'Renamed' }],
@@ -273,6 +279,8 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', `/keys/${key}/grants`, '/keys/{fingerprint}/grants', 200],
     ['PUT', `/keys/${key}/grants`, '/keys/{fingerprint}/grants', 200, { plugins: ['beta'] }],
     ['GET', '/users', '/users', 200],
+    ['GET', '/users/lookup?keyword=102', '/users/lookup', 200],
+    ['GET', '/users/lookup?keyword=' + 'x'.repeat(101), '/users/lookup', 400],
     ['GET', '/users/search?keyword=al', '/users/search', 200],
     ['GET', '/users/search', '/users/search', 400],
     ['GET', '/users/names?ids=102,7,102', '/users/names', 200],

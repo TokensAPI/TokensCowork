@@ -3,10 +3,10 @@ import { body, bearer, bytes } from '../http/request.js'
 import { resolvePrincipal, isPlatform, login, logout } from '../services/auth.js'
 import { adminLoginWait, recordAdminLoginFailure, clearAdminLoginFailures } from '../security/admin-login-limit.js'
 import { pluginRows, pluginRow, pluginView, pluginGrants, pluginPage, pluginIndex, noGrants, createPlugin, changePlugin, setPluginAccess, subjectGrants, setSubjectGrants, productComponents, publisher, invalid } from '../services/plugins.js'
-import { listOrganizations, getOrganization, saveOrganization, syncOrganizations, organizationProviderReady, organizationSessionReady, searchUsers, searchOrganizationMembers } from '../services/organizations.js'
+import { listOrganizations, getOrganization, saveOrganization, syncOrganizations, organizationProviderReady, organizationSessionReady, searchUsers, searchOrganizationMembers, lookupOrganizations } from '../services/organizations.js'
 import { organizationPlugins, setOrganizationPlugin } from '../services/access.js'
-import { listKeys, getKey, addKey, updateKey, deleteKey } from '../services/keys.js'
-import { listUsers, getUser, saveUser, deleteUser, userAccess, userNames } from '../services/users.js'
+import { listKeys, getKey, addKey, updateKey, deleteKey, lookupKeys } from '../services/keys.js'
+import { listUsers, getUser, saveUser, deleteUser, userAccess, userNames, lookupDirectoryUsers } from '../services/users.js'
 import { auditLog, environment } from '../services/audit.js'
 import { listSessionLogs, sessionLogDetail, sessionLogRaw, deleteSessionLog, deleteSessionLogs, annotateSessionLog, sessionLogSettings, saveSessionLogSettings } from '../services/session-logs.js'
 import { npmPackage } from '../integrations/npm-registry.js'
@@ -60,6 +60,16 @@ function userLookup(url, env) {
   const page = Number(url.searchParams.get('page') || '1')
   if (!Number.isSafeInteger(page) || page < 1 || page > 1000) throw invalid('页码无效')
   return searchUsers(env, keyword, page)
+}
+// One page of a directory for a picker: an optional keyword (at most 100 characters) and a bounded page.
+function lookupQuery(url) {
+  const keyword = (url.searchParams.get('keyword') ?? '').trim()
+  if (keyword.length > 100) throw invalid('搜索词最多 100 个字符')
+  const page = Number(url.searchParams.get('page') || '1')
+  const pageSize = Number(url.searchParams.get('pageSize') || '20')
+  if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw invalid('页码无效')
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 50) throw invalid('每页条数须为 1-50')
+  return { keyword, page, pageSize }
 }
 const methods = (method, allowed) => { if (!allowed.includes(method)) throw invalid('method not allowed', 405) }
 
@@ -211,6 +221,12 @@ async function dispatch(request, env, url, principal) {
       methods(method, ['GET'])
       return listOrganizations(env)
     }
+    // The pickers' search: one page of the directory, by name or organization number.
+    if (second === 'lookup' && !third) {
+      onlyPlatform(principal)
+      methods(method, ['GET'])
+      return lookupOrganizations(env, lookupQuery(url))
+    }
     if (second === 'sync' && !third) {
       onlyPlatform(principal)
       methods(method, ['POST'])
@@ -256,6 +272,10 @@ async function dispatch(request, env, url, principal) {
       methods(method, ['GET', 'POST'])
       return method === 'GET' ? listKeys(env) : addKey(env, await payload(request), actor)
     }
+    if (second === 'lookup' && !third) {
+      methods(method, ['GET'])
+      return lookupKeys(env, lookupQuery(url))
+    }
     if (!third) {
       methods(method, ['GET', 'PATCH', 'DELETE'])
       if (method === 'GET') return getKey(env, second)
@@ -270,6 +290,10 @@ async function dispatch(request, env, url, principal) {
     if (!second) {
       methods(method, ['GET'])
       return listUsers(env)
+    }
+    if (second === 'lookup' && !third) {
+      methods(method, ['GET'])
+      return lookupDirectoryUsers(env, lookupQuery(url))
     }
     if (second === 'search' && !third) {
       methods(method, ['GET'])

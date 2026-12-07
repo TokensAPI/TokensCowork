@@ -187,3 +187,15 @@ export async function saveOrganization(env, id, data, actor) {
   ])
   return { ok: true }
 }
+// One page of the organization directory for a picker: matched by a fragment of the name or by the
+// exact organization number (which comes first), the rest by name. Read-only, from the market's own
+// table; `page` past the end answers an empty page.
+export async function lookupOrganizations(env, { keyword, page, pageSize }) {
+  const where = "(?='' OR instr(lower(name),lower(?))>0 OR CAST(id AS TEXT)=?)"
+  const [{ results }, count] = await Promise.all([
+    env.MARKET_DB.prepare(`SELECT id,name,enabled FROM market_organizations WHERE ${where} ORDER BY CAST(id AS TEXT)=? DESC,name,id LIMIT ? OFFSET ?`)
+      .bind(keyword, keyword, keyword, keyword, pageSize, (page - 1) * pageSize).all(),
+    env.MARKET_DB.prepare(`SELECT COUNT(*) AS total FROM market_organizations WHERE ${where}`).bind(keyword, keyword, keyword).first(),
+  ])
+  return { items: results.map(row => ({ id: row.id, name: row.name, enabled: row.enabled === 1 })), total: count.total, page, pageSize }
+}
