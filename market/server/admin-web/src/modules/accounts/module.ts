@@ -16,6 +16,9 @@ export const accountsModule: ConsoleModule = {
   group: { id: 'accounts', title: '组织与用户', items: [NAV.organizations, NAV.users, NAV.keys] },
   routes: [
     { path: '/organizations', name: 'organizations', component: () => import('./pages/OrganizationsPage.vue'), meta: { view: 'organizations' } },
+    // One organization / user from the people side: plugins, rollout lists, recent changes.
+    { path: '/organizations/:org(\\d+)', name: 'organization', component: () => import('./pages/OrganizationDetailPage.vue'), meta: { view: 'organizations', platformOnly: true } },
+    { path: '/users/:user(\\d+)', name: 'user', component: () => import('./pages/UserDetailPage.vue'), meta: { view: 'users' } },
     { path: '/users', name: 'users', component: () => import('./pages/UsersPage.vue'), meta: { view: 'users' } },
     { path: '/keys', name: 'keys', component: () => import('./pages/KeysPage.vue'), meta: { view: 'keys' } },
   ],

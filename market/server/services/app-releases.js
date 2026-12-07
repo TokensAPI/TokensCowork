@@ -47,6 +47,12 @@ async function placements(env, table, column, id) {
  * paused versions reach nobody.
  */
 export async function offeredVersion(env, { current, installationId, organizationId, accountId = null, manual }) {
+  return pickAppVersion(env, { current, organizationId, accountId }, version => rolloutBucket(installationId, version))
+}
+
+// The rule behind offeredVersion, with the bucket given: an installation's, or for the console's
+// 「按人看」 () => 0 (the most a subject could get) and null (what it gets whatever its bucket).
+async function pickAppVersion(env, { current, organizationId, accountId = null }, bucket) {
   const { results } = await env.MARKET_DB.prepare("SELECT version,status,percent FROM app_release_rollouts WHERE status IN ('rolling','full')").all()
   const candidates = results.filter(row => RELEASE.test(row.version) && compareVersions(row.version, current) > 0).sort(newestFirst)
   if (!candidates.length) return null
@@ -54,7 +60,29 @@ export async function offeredVersion(env, { current, installationId, organizatio
     placements(env, 'app_release_rollout_users', 'user_id', validOrganizationId(accountId) ? accountId : null),
     placements(env, 'app_release_rollout_orgs', 'organization_id', organizationId),
   ])
-  return pickVersion(candidates, { users, orgs, bucket: version => rolloutBucket(installationId, version) })
+  return pickVersion(candidates, { users, orgs, bucket })
+}
+
+/**
+ * For the console's 「按人看」: the app versions whose lists name this account or this organization
+ * (`via` says which), and the version the rules give it now -- `certain` whatever the installation's
+ * bucket (early lists and full versions), `possible` at most (a percentage counted as reaching it).
+ * An installation's bucket is per device, so for a person the answer is a range.
+ */
+export async function appRolloutsFor(env, { accountId = null, organizationId = null }) {
+  const [{ results: rows }, { results: orgs }, { results: users }] = await Promise.all([
+    env.MARKET_DB.prepare('SELECT version,status,percent FROM app_release_rollouts').all(),
+    validOrganizationId(organizationId)
+      ? env.MARKET_DB.prepare('SELECT version,kind FROM app_release_rollout_orgs WHERE organization_id=?').bind(organizationId).all() : { results: [] },
+    validOrganizationId(accountId)
+      ? env.MARKET_DB.prepare('SELECT version,kind FROM app_release_rollout_users WHERE user_id=?').bind(accountId).all() : { results: [] },
+  ])
+  const byVersion = new Map(rows.map(row => [row.version, row]))
+  const listed = (list, via) => list.filter(row => byVersion.has(row.version))
+    .map(row => ({ version: row.version, status: byVersion.get(row.version).status, percent: byVersion.get(row.version).percent, kind: row.kind, via }))
+  const subject = { current: '0.0.0', organizationId, accountId }
+  const [certain, possible] = await Promise.all([pickAppVersion(env, subject, null), pickAppVersion(env, subject, () => 0)])
+  return { lists: [...listed(users, 'user'), ...listed(orgs, 'organization')].sort(newestFirst), version: { certain, possible } }
 }
 
 function query(url, name, pattern, required) {

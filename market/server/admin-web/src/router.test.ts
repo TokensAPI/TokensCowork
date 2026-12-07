@@ -22,6 +22,8 @@ vi.mock('@/modules/app/pages/AppReleasesPage.vue', () => blank)
 vi.mock('@/modules/app/pages/SessionLogsPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/OrganizationsPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/UsersPage.vue', () => blank)
+vi.mock('@/modules/accounts/pages/OrganizationDetailPage.vue', () => blank)
+vi.mock('@/modules/accounts/pages/UserDetailPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/KeysPage.vue', () => blank)
 vi.mock('@/modules/system/pages/ActivityPage.vue', () => blank)
 

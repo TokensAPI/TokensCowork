@@ -61,3 +61,34 @@ export function scopeText(release: Lists) {
 export function releaseUserLabel(user: ReleaseUser) {
   return `${user.name ?? '用户'} (#${user.id})`
 }
+
+/**
+ * GET /api/v1/{organizations|users}/{id}/rollouts: which rollout lists a subject is on and what each
+ * rollout gives it now -- `certain` whatever its bucket, `possible` at most (services/rollouts.js).
+ */
+export interface RolloutListEntry {
+  version: string
+  status: ReleaseStatus
+  percent: number
+  kind: 'early' | 'hold'
+  via: 'user' | 'organization'
+}
+export interface RolloutVersionRange {
+  certain: string | null
+  possible: string | null
+}
+export interface SubjectRollouts {
+  subject: { kind: 'organization' | 'user'; id: number; name: string; organization: { id: number; name: string | null } | null }
+  notice: string | null
+  app: { lists: RolloutListEntry[]; version: RolloutVersionRange }
+  plugins: { pluginId: string; displayName: string; baseline: string; latest: string | null; lists: RolloutListEntry[]; version: RolloutVersionRange }[]
+}
+
+/** A version range in words: 「0.8.0」 when certain and possible agree, 「0.7.19；按比例最多 0.8.0」 otherwise. */
+export function rangeText(range: RolloutVersionRange, none: string) {
+  if (!range.certain && !range.possible) return none
+  if (range.certain === range.possible) return range.certain!
+  return `${range.certain ?? none}；按比例最多 ${range.possible}`
+}
+/** Where one list entry places the subject: 「先发（经所属组织）」, 「暂缓（点名本人）」. */
+export const listText = (entry: RolloutListEntry) => `${entry.kind === 'early' ? '先发' : '暂缓'}${entry.via === 'organization' ? '（经所属组织）' : '（点名本人）'}`

@@ -322,3 +322,30 @@ test('the console\'s summary lists every plugin with its switch on: baseline, se
   // Read-only, and the platform administrator's alone.
   assert.equal((await admin('PUT', '/plugin-releases', {})).status, 405)
 })
+
+test('「按人看」: the lists an organization or a user is on, and the version the same rule gives them', async t => {
+  const { enable, publish, change, admin } = fixture(t)
+  await enable()
+  publish(PACKAGE, '1.1.0')
+  await change('1.1.0', { status: 'rolling', percent: 0, early: [7], holdUsers: [502] })
+  const seven = (await admin('GET', '/organizations/7/rollouts')).json
+  assert.deepEqual(seven.subject, { kind: 'organization', id: 7, name: 'Seven', organization: null })
+  assert.deepEqual(seven.app, { lists: [], version: { certain: null, possible: null } })
+  const roll = seven.plugins.find(plugin => plugin.pluginId === 'roll')
+  assert.deepEqual(roll, { pluginId: 'roll', displayName: 'Roll', baseline: '1.0.0', latest: '1.1.0',
+    lists: [{ version: '1.1.0', status: 'rolling', percent: 0, kind: 'early', via: 'organization' }], version: { certain: '1.1.0', possible: '1.1.0' } })
+  // Named on no list: at 0 % nobody beyond the lists; at 20 % a member may or may not be in the first 20 %.
+  const nine = async () => (await admin('GET', '/organizations/9/rollouts')).json.plugins.find(plugin => plugin.pluginId === 'roll')
+  assert.deepEqual((await nine()).version, { certain: '1.0.0', possible: '1.0.0' })
+  await change('1.1.0', { percent: 20 })
+  assert.deepEqual(await nine(), { pluginId: 'roll', displayName: 'Roll', baseline: '1.0.0', latest: '1.1.0', lists: [], version: { certain: '1.0.0', possible: '1.1.0' } })
+  // A user is bucketed exactly; this fixture's TokensAPI cannot place users, which the answer says.
+  const other = (await admin('GET', '/users/502/rollouts')).json
+  assert.equal(other.subject.name, 'Other')
+  assert.match(other.notice, /只按该用户自己的名单计算/u)
+  assert.deepEqual(other.plugins.find(plugin => plugin.pluginId === 'roll'), { pluginId: 'roll', displayName: 'Roll', baseline: '1.0.0', latest: '1.1.0',
+    lists: [{ version: '1.1.0', status: 'rolling', percent: 20, kind: 'hold', via: 'user' }], version: { certain: '1.0.0', possible: '1.0.0' } })
+  // Neither in the directory nor checkable at TokensAPI: refused as /users/{id}/plugins refuses it.
+  assert.equal((await admin('GET', '/users/999999/rollouts')).status, 503)
+  assert.equal((await admin('GET', '/organizations/12345/rollouts')).status, 404)
+})

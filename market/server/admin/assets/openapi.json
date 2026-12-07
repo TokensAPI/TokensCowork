@@ -4391,6 +4391,85 @@
           }
         }
       }
+    },
+    "/organizations/{orgId}/rollouts": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/orgId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "组织"
+        ],
+        "summary": "组织所在的灰度名单（按人看）",
+        "description": "这个组织在应用与各插件的先发 / 暂缓名单里的位置，以及本组织一位没被单独点名的成员现在能拿到的版本。插件按账号分桶、组织本身没有账号，所以插件的版本同样给出 `certain` 与 `possible`。只读，平台管理员专用，不改任何规则：名单取自市场的表，版本按应用检查更新与插件目录回答时用的同一套规则（services/rollouts.js）算出。应用按每台安装分桶，所以应用的版本是一个范围：`certain` 是不看分桶也一定能拿到的（先发名单、全量），`possible` 是最多可能拿到的（按比例的版本算作能拿到）。",
+        "responses": {
+          "200": {
+            "description": "所在的灰度名单与现在能拿到的版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectRollouts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/users/{userId}/rollouts": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/userId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "用户"
+        ],
+        "summary": "用户所在的灰度名单（按人看）",
+        "description": "这个用户（以及 TokensAPI 说的所属组织）在应用与各插件名单里的位置，以及现在能拿到的版本：对用户的设置先于组织。插件按账号精确分桶，`certain` 与 `possible` 相同。名录里和 TokensAPI 都查不到的用户为 404；TokensAPI 暂时查不了时只按用户自己的名单计算，并在 `notice` 里说明（名录里也没有则 503）。只读，平台管理员专用，不改任何规则：名单取自市场的表，版本按应用检查更新与插件目录回答时用的同一套规则（services/rollouts.js）算出。应用按每台安装分桶，所以应用的版本是一个范围：`certain` 是不看分桶也一定能拿到的（先发名单、全量），`possible` 是最多可能拿到的（按比例的版本算作能拿到）。",
+        "responses": {
+          "200": {
+            "description": "所在的灰度名单与现在能拿到的版本",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectRollouts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6688,6 +6767,201 @@
             "items": {
               "$ref": "#/components/schemas/PluginReleaseSummaryItem"
             }
+          }
+        }
+      },
+      "RolloutVersionRange": {
+        "type": "object",
+        "required": [
+          "certain",
+          "possible"
+        ],
+        "properties": {
+          "certain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "不看分桶也一定能拿到的版本；`null` 为没有可给的新版本（插件为读不到 Registry 最新版）。"
+          },
+          "possible": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最多可能拿到的版本（按比例的版本算作能拿到）。"
+          }
+        }
+      },
+      "RolloutListEntry": {
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "percent",
+          "kind",
+          "via"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppReleaseStatus"
+          },
+          "percent": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "early",
+              "hold"
+            ],
+            "description": "`early` 先发，`hold` 暂缓。"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "user",
+              "organization"
+            ],
+            "description": "名单点名的是这个用户本人，还是其所属组织。"
+          }
+        }
+      },
+      "SubjectAppRollout": {
+        "type": "object",
+        "required": [
+          "lists",
+          "version"
+        ],
+        "properties": {
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RolloutListEntry"
+            }
+          },
+          "version": {
+            "$ref": "#/components/schemas/RolloutVersionRange"
+          }
+        }
+      },
+      "SubjectPluginRollout": {
+        "type": "object",
+        "required": [
+          "pluginId",
+          "displayName",
+          "baseline",
+          "latest",
+          "lists",
+          "version"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "私有 Registry 当前的最新正式版（读不到为 `null`）。"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RolloutListEntry"
+            },
+            "description": "基线之上点名了它的版本，新的在前。"
+          },
+          "version": {
+            "$ref": "#/components/schemas/RolloutVersionRange"
+          }
+        }
+      },
+      "SubjectRollouts": {
+        "type": "object",
+        "required": [
+          "subject",
+          "notice",
+          "app",
+          "plugins"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "organization"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "organization",
+                  "user"
+                ]
+              },
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "organization": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "description": "用户的所属组织（TokensAPI 说的）；组织本身或查不到时为 `null`。"
+              }
+            }
+          },
+          "notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "没能把所属组织算进去时的说明。"
+          },
+          "app": {
+            "$ref": "#/components/schemas/SubjectAppRollout"
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubjectPluginRollout"
+            },
+            "description": "每个打开了灰度发布的插件。"
           }
         }
       }

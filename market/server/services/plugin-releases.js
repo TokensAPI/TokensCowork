@@ -304,3 +304,44 @@ export async function summarizePluginReleases(env, now = Date.now()) {
   })
   return { days: OFFER_DAYS, items }
 }
+
+/**
+ * For the console's 「按人看」: every plugin whose switch is on, the versions above its baseline
+ * whose lists name this account or this organization (`via` says which), and the version the rules
+ * give it now -- by the same rule the catalog and the Registry answer with (pickPluginVersions),
+ * against the Registry's latest read as they read it. An account is bucketed exactly, so `certain`
+ * and `possible` agree; an organization alone stands for a member named on no user list, whose
+ * bucket is unknown: `certain` is what every such member gets, `possible` the most one could get.
+ * A plugin whose Registry latest cannot be read has no version (null).
+ */
+export async function pluginRolloutsFor(env, { accountId = null, organizationId = null }) {
+  const account = validOrganizationId(accountId) ? accountId : null
+  const organization = validOrganizationId(organizationId) ? organizationId : null
+  const [{ results: settings }, { results: rows }, { results: userLists }, { results: orgLists }] = await Promise.all([
+    env.MARKET_DB.prepare('SELECT plugin_id,baseline FROM plugin_rollout_settings ORDER BY plugin_id').all(),
+    env.MARKET_DB.prepare('SELECT plugin_id,version,status,percent FROM plugin_release_rollouts').all(),
+    account ? env.MARKET_DB.prepare('SELECT plugin_id,version,kind FROM plugin_release_rollout_users WHERE user_id=?').bind(account).all() : { results: [] },
+    organization ? env.MARKET_DB.prepare('SELECT plugin_id,version,kind FROM plugin_release_rollout_orgs WHERE organization_id=?').bind(organization).all() : { results: [] },
+  ])
+  const plugins = await Promise.all(settings.map(async setting => {
+    const ctx = await context(env, setting.plugin_id).catch(() => null)
+    return { setting, ctx, latest: ctx ? await registryLatest(env, ctx) : null }
+  }))
+  const entries = plugins.filter(item => item.latest).map(item => ({ id: item.setting.plugin_id, latest: item.latest }))
+  const ruled = await governed(env, entries)
+  const subject = { accountId: account, organizationId: organization }
+  const certain = await pickPluginVersions(env, ruled, subject, account ? undefined : null)
+  const possible = account ? certain : await pickPluginVersions(env, ruled, subject, () => 0)
+  return plugins.filter(item => item.ctx).map(({ setting, ctx, latest }) => {
+    const id = setting.plugin_id
+    const above = version => RELEASE.test(version) && stableRelease(setting.baseline) && compareVersions(version, setting.baseline) > 0
+    const row = version => rows.find(entry => entry.plugin_id === id && entry.version === version)
+    const listed = (list, via) => list.filter(entry => entry.plugin_id === id && above(entry.version) && row(entry.version))
+      .map(entry => ({ version: entry.version, status: row(entry.version).status, percent: row(entry.version).percent, kind: entry.kind, via }))
+    return {
+      pluginId: id, displayName: ctx.plugin.metadata.displayName ?? id, baseline: setting.baseline, latest,
+      lists: [...listed(userLists, 'user'), ...listed(orgLists, 'organization')].sort(newestFirst),
+      version: { certain: certain.get(id) ?? null, possible: possible.get(id) ?? null },
+    }
+  })
+}

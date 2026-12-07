@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
-import { ElButton, ElDialog, ElInput, ElTableColumn } from '@/core/ui'
+import { ElButton, ElInput, ElTableColumn } from '@/core/ui'
 import { loadUsers, userLabel, type MarketUser } from '@/shared/directory'
 import { loadPluginIndex, pluginName, type PluginIndexEntry } from '@/shared/plugins'
 import { ICONS } from '@/components/icons'
@@ -141,24 +142,12 @@ const openGrants = (user: MarketUser) => void withRow(user, () => grants.value!.
 // ── Any user's effective plugins ───────────────────────────────────────────
 // Any TokensAPI user by number, registered here or not: read-only, nothing is added to the list.
 const lookupId = ref<string | number>('')
-const lookupPending = ref(false)
-const viewer = reactive({ open: false, view: null as UserAccess | null })
-async function showAccess() {
-  if (lookupPending.value) return
-  lookupPending.value = true
-  await runAction(async () => {
-    viewer.view = await request<UserAccess>(`/api/v1/users/${Number(lookupId.value)}/plugins`)
-    viewer.open = true
-  })
-  lookupPending.value = false
+const router = useRouter()
+// Any TokensAPI user by number, in the directory or not: their detail is read-only for those outside it.
+function showAccess() {
+  const id = Number(lookupId.value)
+  if (Number.isSafeInteger(id) && id > 0) void router.push(`/users/${id}`)
 }
-const orgText = computed(() => {
-  const view = viewer.view
-  if (!view) return ''
-  const org = view.organization
-  if (!org) return view.notice ? '未知' : '无'
-  return `${org.name ? `${org.name} (#${org.id})` : `组织 #${org.id}`}${!org.registered ? ' · 市场未登记' : !org.enabled ? ' · 已停用' : ''}`
-})
 </script>
 
 <template>
@@ -188,12 +177,12 @@ const orgText = computed(() => {
               </ElInput>
               <form class="d-flex gap-2 user-lookup" @submit.prevent="showAccess">
                 <ElInput v-model="lookupId" type="number" min="1" max="9007199254740991" step="1" required placeholder="任意用户 ID" aria-label="按用户 ID 查看授权" />
-                <ElButton native-type="submit" :loading="lookupPending">查看授权</ElButton>
+                <ElButton native-type="submit">查看</ElButton>
               </form>
             </div>
           </template>
           <ElTableColumn label="用户" min-width="160">
-            <template #default="{ row }"><span class="fw-medium text-break">{{ row.name }}</span></template>
+            <template #default="{ row }"><RouterLink class="fw-medium text-break" :to="`/users/${row.id}`">{{ row.name }}</RouterLink></template>
           </ElTableColumn>
           <ElTableColumn label="用户 ID" min-width="100">
             <template #default="{ row }"><span class="font-monospace">{{ row.id }}</span></template>
@@ -246,27 +235,6 @@ const orgText = computed(() => {
     </div>
   </FormDialog>
 
-  <ElDialog :model-value="viewer.open" width="32rem" data-dialog="user-access" :close-on-click-modal="false" :show-close="false" :before-close="() => (viewer.open = false)">
-    <template #header="{ titleId }">
-      <div v-if="viewer.view" class="d-flex align-items-start gap-2">
-        <div class="min-w-0 flex-fill">
-          <div class="text-secondary small">实际拥有的授权</div>
-          <h2 :id="titleId" class="modal-title text-break">{{ viewer.view.name }} (#{{ viewer.view.id }})</h2>
-        </div>
-        <button class="btn-close" type="button" aria-label="关闭用户授权" @click="viewer.open = false"></button>
-      </div>
-    </template>
-    <template v-if="viewer.view">
-      <dl class="row mb-3">
-        <dt class="col-4">市场名录</dt>
-        <dd class="col-8">{{ viewer.view.registered ? '已登记' : '未登记（只查看，不会登记）' }}</dd>
-        <dt class="col-4">所属组织</dt>
-        <dd class="col-8 text-break">{{ orgText }}</dd>
-      </dl>
-      <UserHoldings :view="viewer.view" :plugins="plugins" />
-      <div class="form-hint mt-3">只列受限插件；公开插件所有人可见，按 Key 的单独授权不归属于用户，均不列出。</div>
-    </template>
-  </ElDialog>
 
   <GrantsDialog ref="grants" :plugins="plugins" @saved="reload" />
 </template>

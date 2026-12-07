@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import UsersPage from '@/modules/accounts/pages/UsersPage.vue'
 import OrganizationsPage from '@/modules/accounts/pages/OrganizationsPage.vue'
 import ActivityPage from '@/modules/system/pages/ActivityPage.vue'
@@ -18,8 +19,10 @@ const ORG_PLUGINS = [
 ]
 
 let wrapper: VueWrapper | undefined
+// The pages link to details; a router that knows the addresses draws those links.
+const linkRouter = () => createRouter({ history: createMemoryHistory(), routes: [{ path: '/:any(.*)', component: { render: () => null } }] })
 function mountPage(page: object) {
-  wrapper = mount({ render: () => [h(page), h(ConfirmDialog)] }, { attachTo: document.body })
+  wrapper = mount({ render: () => [h(page), h(ConfirmDialog)] }, { attachTo: document.body, global: { plugins: [linkRouter()] } })
   return wrapper
 }
 function market(override: (path: string, init: RequestInit) => Reply | undefined = () => undefined) {
@@ -105,17 +108,14 @@ describe('the organizations page', () => {
     expect(calls.filter((call) => call.method === 'PUT')).toEqual([{ method: 'PUT', path: '/api/v1/organizations/101/plugins/media-gen', body: { members: [] } }])
     expect(toast.message).toBe('媒体生成 已恢复本组织全员可见。')
   })
-  it('the platform administrator opens one organization from the directory and comes back', async () => {
+  it('the platform directory links each organization to its detail', async () => {
     state.session = PLATFORM
     market()
     const page = mountPage(OrganizationsPage)
     await settle()
     expect(page.find('tbody tr td').text()).toBe('测试组织')
-    await page.find('[aria-label="测试组织 查看插件"]').trigger('click')
-    await settle()
-    expect(page.find('.card-title').text()).toBe('测试组织 (#101)')
-    await page.find('.back-to-list').trigger('click')
-    await settle()
+    expect(page.find('tbody tr td a').attributes('href')).toBe('/organizations/101')
+    expect(page.find('[aria-label="测试组织 查看"]').exists()).toBe(true)
     expect(page.find('.card-footer').text()).toBe('共 1 个组织。未配置 TokensAPI 组织名录，只能手动登记。')
   })
 })

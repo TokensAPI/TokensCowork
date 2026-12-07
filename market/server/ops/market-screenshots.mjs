@@ -80,7 +80,9 @@ function pages(origin, docs, rollout) {
     { name: 'plugin-grants-organizations', url: `${admin}#plugin-grants`, ready: rowsReady('授权'), action: clickFirst('.grants-tabs #tab-organizations') },
     { name: 'plugin-notes', url: `${admin}#plugin-notes`, ready: rowsReady('更新说明') },
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
-    { name: 'organizations-detail', url: `${admin}#organizations`, ready: rowsReady('组织'), action: row('查看插件') },
+    // 「按人看」: an organization and a user with their plugins, rollout lists and recent changes (the seeds put both on lists).
+    { name: 'organization-detail', url: `${admin}#organizations/101`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
+    { name: 'user-detail', url: `${admin}#users/6001`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
     { name: 'users', url: `${admin}#users`, ready: rowsReady('用户') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
     { name: 'keys-menu', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },

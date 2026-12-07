@@ -80,6 +80,7 @@
 | GET / PUT | `/plugins/:id/notes/:version` | ✗ |
 | GET / PUT | `/plugins/:id/releases` | ✗ |
 | GET / PATCH | `/plugins/:id/releases/:version` | ✗ |
+| GET | `/plugin-releases` | ✗ |
 | GET | `/organizations` | ✗ |
 | POST | `/organizations/sync` | ✗ |
 | GET | `/organizations/:orgId` | ✓（限本组织） |
@@ -89,6 +90,7 @@
 | GET | `/organizations/:orgId/plugins` | ✓（限本组织） |
 | PUT | `/organizations/:orgId/plugins/:pluginId` | ✓（限本组织） |
 | GET | `/organizations/:orgId/members?keyword=` | ✓（限本组织） |
+| GET | `/organizations/:orgId/rollouts` | ✗ |
 | GET / POST | `/keys` | ✗ |
 | GET / PATCH / DELETE | `/keys/:fingerprint` | ✗ |
 | GET / PUT | `/keys/:fingerprint/grants` | ✗ |
@@ -98,6 +100,7 @@
 | GET / PUT / DELETE | `/users/:userId` | ✗ |
 | GET / PUT | `/users/:userId/grants` | ✗ |
 | GET | `/users/:userId/plugins` | ✗ |
+| GET | `/users/:userId/rollouts` | ✗ |
 | GET / DELETE | `/session-logs` | ✗ |
 | GET / PUT | `/session-logs/settings` | ✗ |
 | GET / DELETE | `/session-logs/:sessionId/:formatVersion` | ✗ |
@@ -465,6 +468,16 @@ PUT /api/v1/users/102/grants
 每次打开、关闭和修改写一条操作记录：`plugin-release.enabled`（记基线）、`plugin-release.disabled`、`plugin-release.updated`（目标 `插件号:版本`，`details` 同 `app-release.updated`）。
 
 数据在迁移 016：`plugin_rollout_settings`（开关与基线）、`plugin_release_rollouts` / `plugin_release_rollout_orgs` / `plugin_release_rollout_users`（与应用的三张表同结构，多一列插件号）、`plugin_release_offers`。删除插件时一并删除。
+
+### 灰度汇总与按人看（只读）
+
+后台「插件 → 版本发布」与「组织 / 用户详情」读的三个只读接口，平台管理员专用。不改任何规则与现有接口：名单取自上面的表，「现在能拿到的版本」由应用检查更新、插件目录与 Registry 回答时用的同一套规则（`services/rollouts.js` 的 `pickVersion`，经 `app-releases.js` / `plugin-releases.js`）算出，不另写判断。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/plugin-releases` | `{ days: 7, items }`：每个打开了灰度发布的插件 `{ pluginId, displayName, package, baseline, enabledAt, offered, versions }`，`versions` 为基线之上有设置的版本，新的在前，每项 `{ version, status, percent, note, early: { organizations, users }, hold: { organizations, users }, offered, updatedAt }`（名单只给人数）。只读市场自己的表，不访问 Registry；发布了但从没设置过的版本是草稿，只在 `GET /plugins/:id/releases` 里列出 |
+| GET | `/organizations/:orgId/rollouts` | `{ subject, notice, app, plugins }`：这个组织在应用与各插件名单里的位置，以及本组织一位没被单独点名的成员现在能拿到的版本。`app` 为 `{ lists, version }`，`plugins` 每项 `{ pluginId, displayName, baseline, latest, lists, version }`；`lists` 每项 `{ version, status, percent, kind: early|hold, via: user|organization }`；`version` 为 `{ certain, possible }`：`certain` 不看分桶也一定能拿到（先发名单、全量），`possible` 最多可能拿到（按比例的版本算作能拿到）——应用按每台安装分桶、组织没有账号，所以给范围。读不到 Registry 最新版的插件 `latest` 与版本为 `null`。组织未登记 `404` |
+| GET | `/users/:userId/rollouts` | 同上，对象是用户：先看用户本人的名单，再看 TokensAPI 说的所属组织的名单（对用户的设置先于组织）。插件按账号精确分桶，`certain` 与 `possible` 相同；应用仍是范围。名录与 TokensAPI 都没有这个用户 `404`；TokensAPI 暂时查不了时只按用户自己的名单计算，`notice` 说明（名录里也没有则 `503`） |
 
 ### 操作记录
 

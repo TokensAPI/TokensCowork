@@ -457,3 +457,14 @@ test('the version information and single-version endpoints need the platform adm
   const { admin } = fixture(t)
   for (const path of ['/app-releases/info', '/app-releases/0.7.20/info', '/app-releases/0.7.20']) assert.equal((await admin('GET', path, undefined, {})).status, 401, path)
 })
+
+test('「按人看」: an organization\'s app lists, and the version range the update rule gives its members', async t => {
+  const { admin, release } = fixture(t)
+  await release('0.8.0', { status: 'full' })
+  await release('0.9.0', { status: 'rolling', percent: 10, early: [7], hold: [] })
+  const seven = (await admin('GET', '/organizations/7/rollouts')).json
+  assert.deepEqual(seven.app, { lists: [{ version: '0.9.0', status: 'rolling', percent: 10, kind: 'early', via: 'organization' }], version: { certain: '0.9.0', possible: '0.9.0' } })
+  // A device's bucket is its own: an organization named nowhere gets 0.8.0 for sure, 0.9.0 at most.
+  const nine = (await admin('GET', '/organizations/9/rollouts')).json
+  assert.deepEqual(nine.app, { lists: [], version: { certain: '0.8.0', possible: '0.9.0' } })
+})

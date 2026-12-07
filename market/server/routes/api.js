@@ -18,6 +18,7 @@ import { ICON_BODY_LIMIT, setPluginIcon, deletePluginIcon, iconVersions, iconPat
 import { MAX_DOC_IMAGE_BYTES, listDocImages, uploadDocImage, deleteDocImage } from '../services/doc-images.js'
 import { NOTES_BODY_LIMIT, listPluginNotes, getPluginNote, savePluginNote } from '../services/plugin-notes.js'
 import { listPluginReleases, getPluginRelease, setPluginRollout, changePluginRelease, summarizePluginReleases } from '../services/plugin-releases.js'
+import { organizationRollouts, userRollouts } from '../services/subject-rollouts.js'
 import { listAppReleases,getAppRelease, createAppRelease, changeAppRelease, deleteAppRelease, availableAppReleases, appReleaseInfos, appReleaseInfo } from '../services/app-releases.js'
 
 // The market's one management API, /api/v1. The console and TokensAPI's backend call the same
@@ -235,6 +236,12 @@ async function dispatch(request, env, url, principal) {
       methods(method, ['PUT'])
       return setOrganizationPlugin(request, env, id, fourth, await payload(request), actor)
     }
+    // Which rollout lists it is on and what each rollout gives it now (read-only; 「按人看」).
+    if (third === 'rollouts' && !fourth) {
+      onlyPlatform(principal)
+      methods(method, ['GET'])
+      return organizationRollouts(env, id)
+    }
     // Finding this organization's own members to narrow a plugin to.
     if (third === 'members' && !fourth) {
       methods(method, ['GET'])
@@ -284,6 +291,11 @@ async function dispatch(request, env, url, principal) {
     if (third === 'plugins' && !fourth) {
       methods(method, ['GET'])
       return userAccess(request, env, id)
+    }
+    // Which rollout lists the user (and their organization) is on, and what each gives them now.
+    if (third === 'rollouts' && !fourth) {
+      methods(method, ['GET'])
+      return userRollouts(env, id)
     }
   }
 

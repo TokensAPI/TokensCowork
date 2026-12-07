@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { shell, useRefresh } from '@/core/shell'
@@ -19,7 +20,8 @@ import OrganizationPlugins from '../components/OrganizationPlugins.vue'
 
 /**
  * The Organizations page (#organizations). The platform administrator keeps the directory (sync,
- * register, enable) and opens one organization to see what its members are offered. An
+ * register, enable) and opens one organization's detail (#organizations/<id>: what its members are
+ * offered, its rollout lists, its recent changes). An
  * organization administrator lands straight on its own organization (「我的组织」) and can only
  * narrow its granted plugins: switch one off, or name the members who see it (none named = every
  * member) -- OrganizationPlugins, the same view the platform opens.
@@ -46,12 +48,11 @@ const note = computed(() =>
     : `共 ${items.value.length} 个组织。未配置 TokensAPI 组织名录，只能手动登记。`,
 )
 
-// ── One organization: its plugins (OrganizationPlugins reads them) ─────────
-const opened = ref<number | null>(null)
-const shown = computed(() => (isPlatform.value ? opened.value : (state.session?.organizationId ?? null)))
+// ── The own organization (organization administrator): OrganizationPlugins reads it ──
+const shown = computed(() => (isPlatform.value ? null : (state.session?.organizationId ?? null)))
 const detail = ref<InstanceType<typeof OrganizationPlugins>>()
 
-/** The directory for the platform (and the opened organization), the own organization otherwise. Only the latest load is taken. */
+/** The directory for the platform, the own organization otherwise. Only the latest load is taken. */
 let turn = 0
 async function load() {
   const mine = ++turn
@@ -103,7 +104,8 @@ async function withLock(key: string, fn: () => Promise<unknown>) {
   }
 }
 const grants = ref<InstanceType<typeof GrantsDialog>>()
-const openDetail = (org: Organization) => (opened.value = org.id)
+const router = useRouter()
+const openDetail = (org: Organization) => void router.push(`/organizations/${org.id}`)
 function toggleOrg(org: Organization) {
   void withLock(`org:${org.id}`, async () => {
     if (await runAction(() => request(`/api/v1/organizations/${org.id}`, { name: org.name, enabled: !org.enabled }))) await reload(`${org.name} 已${org.enabled ? '停用' : '启用'}。`)
@@ -154,9 +156,7 @@ async function save() {
   <div class="page-body">
     <div class="container-fluid">
       <section aria-label="组织">
-        <OrganizationPlugins v-if="shown !== null" ref="detail" :organization-id="shown">
-          <template v-if="isPlatform" #actions><ElButton class="back-to-list" @click="opened = null">返回组织名录</ElButton></template>
-        </OrganizationPlugins>
+        <OrganizationPlugins v-if="shown !== null" ref="detail" :organization-id="shown" />
         <ListCard
           v-else
           :rows="visible"
@@ -178,7 +178,7 @@ async function save() {
           </template>
           <ElTableColumn label="组织" min-width="200">
             <template #default="{ row }">
-              <div class="fw-medium text-break">{{ row.name }}</div>
+              <RouterLink class="fw-medium text-break" :to="`/organizations/${row.id}`">{{ row.name }}</RouterLink>
               <div v-if="row.hidden" class="text-secondary small">组织管理员关闭了 {{ row.hidden }} 个插件</div>
             </template>
           </ElTableColumn>
@@ -193,7 +193,7 @@ async function save() {
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="200">
             <template #default="{ row }">
-              <RowActions :name="row.name" :primary="{ label: '查看插件', run: () => openDetail(row as Organization) }" :more="orgMenu(row as Organization)" :disabled="busy !== null && busy !== `org:${row.id}`" :primary-busy="busy === `org:${row.id}`" />
+              <RowActions :name="row.name" :primary="{ label: '查看', run: () => openDetail(row as Organization) }" :more="orgMenu(row as Organization)" :disabled="busy !== null && busy !== `org:${row.id}`" :primary-busy="busy === `org:${row.id}`" />
             </template>
           </ElTableColumn>
           <template #footer>
