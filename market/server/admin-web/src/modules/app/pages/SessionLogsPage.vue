@@ -5,14 +5,16 @@ import { request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { formatTime, shell, useRefresh } from '@/core/shell'
-import { loadOrganizations, type Organization } from '@/shared/directory'
 import { NAV } from '../module'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
 import { ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import SessionLogDetail from '@/modules/app/components/sessionLogs/SessionLogDetail.vue'
+import RemoteSelect from '@/components/RemoteSelect.vue'
+import { searchOrganizations, searchSessionModels, searchSessionTags, type PickerItem } from '@/shared/picker'
 import {
   TIME_PRESETS, classifySearch, sizeText, tokenText, relativeTime, platformName, sessionRoute, parseSessionRoute,
 } from '@/lib/session-log-format.js'
@@ -48,9 +50,8 @@ const form = reactive({ search: '', organization: '', model: '', time: '', from:
 const moreOpen = ref(false)
 let filters: Record<string, string> = {}
 const filtering = () => Object.values(filters).some(Boolean)
-const organizations = ref<Organization[]>([])
-const models = reactive(new Set<string>())
-const modelList = computed(() => [...models].sort())
+// The organization chosen in its filter, named for the filter's tag (the list itself is searched by the market).
+const organization = shallowRef<PickerItem | null>(null)
 
 // The search box fills exactly one of account / session / key; a preset time reaches back from now,
 // a custom one is the two dates under 「更多筛选」 (end date inclusive).
@@ -108,8 +109,7 @@ function renderChips() {
   const search = classifySearch(form.search)
   if (search && filters[search.field]) list.push({ label: `${searchLabel[search.field]}：${search.value}`, clear: () => (form.search = '') })
   if (filters.organization) {
-    const org = organizations.value.find((item) => String(item.id) === filters.organization)
-    list.push({ label: `组织：${org ? `${org.name} (#${org.id})` : filters.organization}`, clear: () => (form.organization = '') })
+    list.push({ label: `组织：${organization.value?.label ?? `#${filters.organization}`}`, clear: () => (form.organization = '') })
   }
   if (filters.model) list.push({ label: `模型：${filters.model}`, clear: () => (form.model = '') })
   if (filters.from || filters.to) {
@@ -163,7 +163,6 @@ async function loadList() {
   items.value = result.items
   keyDisplayReady.value = result.keyDisplayReady
   selected.clear()
-  for (const item of result.items) for (const model of item.models) models.add(model)
   lookupNames(result.items.map((item) => item.accountId))
   shell.lastRefresh = Date.now()
   renderChips()
@@ -257,18 +256,28 @@ async function removeRange() {
 }
 
 // ── Note and tags ──────────────────────────────────────────────────────────
-const note = reactive({ open: false, item: null as SessionSummary | null, text: '', tags: '', pending: false, error: '' })
+const note = reactive({ open: false, item: null as SessionSummary | null, text: '', tags: '', pending: false, error: '', baseline: '' })
+const splitTags = (text: string) => [...new Set(text.split(/[,，\n]/u).map((tag) => tag.trim()).filter(Boolean))]
+const noteDraft = () => JSON.stringify([note.text.trim(), splitTags(note.tags)])
+const noteDirty = computed(() => note.open && noteDraft() !== note.baseline)
+// The market's rule for tags (services/session-logs.js): at most 10, each 1-32 characters.
+const tagsError = (text: string) => {
+  const tags = splitTags(text)
+  if (tags.length > 10) return '标签最多 10 个'
+  return tags.some((tag) => [...tag].length > 32) ? '每个标签不超过 32 个字' : ''
+}
 function editNote(item: SessionSummary) {
   Object.assign(note, { open: true, item, text: item.note ?? '', tags: item.tags.join(', '), pending: false, error: '' })
+  note.baseline = noteDraft()
 }
 async function saveNote() {
   const item = note.item
   if (!item) return
-  const tags = note.tags.split(/[,，\n]/u).map((tag) => tag.trim()).filter(Boolean)
+  const tags = splitTags(note.tags)
   note.pending = true
   note.error = ''
   const ok = await runAction(async () => {
-    await request(sessionPath(item.id, item.formatVersion), { note: note.text, tags }, 'PATCH')
+    await request(sessionPath(item.id, item.formatVersion), { note: note.text.trim(), tags }, 'PATCH')
     note.open = false
     await loadList()
   }, { success: '备注已保存。', onError: (message) => (note.error = message) })
@@ -279,13 +288,21 @@ async function saveNote() {
 // ── Retention setting ──────────────────────────────────────────────────────
 const retentionDays = ref<number | null>(null)
 const retentionKnown = ref(false)
-const settings = reactive({ open: false, value: '' as string | number, pending: false, error: '' })
+const settings = reactive({ open: false, value: '' as string | number, pending: false, error: '', baseline: '' })
+const settingsDirty = computed(() => settings.open && String(settings.value ?? '').trim() !== settings.baseline)
+const retentionError = (value: string) => (/^[0-9]+$/u.test(value) && Number(value) >= 1 && Number(value) <= 36500 ? '' : '保留天数须为 1-36500 的整数，留空为永久')
 const settingsLabel = computed(() => (retentionKnown.value ? `设置 · 保留天数：${retentionDays.value ? `${retentionDays.value} 天` : '永久'}` : '设置'))
 function openSettings() {
   Object.assign(settings, { open: true, value: retentionDays.value === null ? '' : String(retentionDays.value), pending: false, error: '' })
+  settings.baseline = String(settings.value)
 }
 async function saveSettings() {
   const value = String(settings.value ?? '').trim()
+  // A shorter retention deletes what is past it within the hour: asked first.
+  if (value && (retentionDays.value === null || Number(value) < retentionDays.value) && !(await confirmAction({
+    title: `保留期改为 ${value} 天？`, ok: '确认修改',
+    text: `保存后一小时内会删除最近上传早于 ${value} 天的会话日志，删除后不可恢复。`,
+  }))) return
   settings.pending = true
   settings.error = ''
   await runAction(async () => {
@@ -384,11 +401,9 @@ async function follow() {
 }
 watch(() => route.path, () => route.meta.view === 'session-logs' && follow())
 
-// The organizations, the retention setting and the list, as the page is opened.
+// The retention setting and the list, as the page is opened.
 async function refresh() {
-  const [orgs, saved] = await Promise.all([loadOrganizations(), request<{ retentionDays?: number | null }>('/api/v1/session-logs/settings')])
-  organizations.value = orgs.items
-  if (form.organization && !orgs.items.some((org) => String(org.id) === form.organization)) form.organization = ''
+  const saved = await request<{ retentionDays?: number | null }>('/api/v1/session-logs/settings')
   retentionDays.value = saved.retentionDays ?? null
   retentionKnown.value = true
   await loadList()
@@ -453,24 +468,10 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
                 >
                   <template #prefix><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg></template>
                 </ElInput>
-                <ElSelect v-model="form.organization" class="log-filter-select" aria-label="按上报账号当前所属组织筛选" placeholder="全部组织" title="按上报账号当前所属组织筛选（未核验）" filterable @change="apply">
-                  <ElOption value="" label="全部组织" />
-                  <ElOption v-for="org in organizations" :key="org.id" :value="String(org.id)" :label="`${org.name} (#${org.id})`" />
-                </ElSelect>
-                <ElSelect
-                  v-model="form.model"
-                  class="log-filter-select"
-                  filterable
-                  allow-create
-                  default-first-option
-                  clearable
-                  placeholder="全部模型"
-                  aria-label="按模型筛选"
-                  title="按模型筛选：可从列表选，也可输入完整模型名"
-                  @change="apply"
-                >
-                  <ElOption v-for="model in modelList" :key="model" :value="model" :label="model" />
-                </ElSelect>
+                <RemoteSelect v-model="form.organization" class="log-filter-select" label="按上报账号当前所属组织筛选" placeholder="全部组织" title="按上报账号当前所属组织筛选（未核验）"
+                  :search="searchOrganizations" :selected="organization" empty="暂无组织" @change="(item) => { organization = item; apply() }" />
+                <RemoteSelect v-model="form.model" class="log-filter-select" label="按模型筛选" placeholder="全部模型" title="按模型筛选：可从列表选，也可输入完整模型名"
+                  :search="searchSessionModels" :selected="form.model ? { id: form.model, label: form.model } : null" allow-create empty="还没有会话用过模型" @change="apply" />
                 <ElSelect v-model="form.time" class="log-filter-select" aria-label="按会话创建时间筛选" placeholder="全部时间" @change="onTime">
                   <ElOption value="" label="全部时间" />
                   <ElOption value="24h" label="近 24 小时" />
@@ -484,7 +485,10 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
               </div>
               <div v-show="moreOpen" id="session-log-more-filters" class="row g-2 mt-1">
                 <div class="col-12 col-sm-6 col-xl-3"><ElInput v-model="form.version" type="search" placeholder="客户端版本，如 0.7.19" aria-label="按客户端版本筛选" /></div>
-                <div class="col-12 col-sm-6 col-xl-3"><ElInput v-model="form.tag" type="search" placeholder="标签" aria-label="按标签筛选" maxlength="32" /></div>
+                <div class="col-12 col-sm-6 col-xl-3">
+                  <RemoteSelect v-model="form.tag" label="按标签筛选" placeholder="标签" :search="searchSessionTags" :selected="form.tag ? { id: form.tag, label: form.tag } : null" allow-create
+                    empty="还没有给会话加过标签" @change="apply" />
+                </div>
                 <div class="col-12 col-sm-6 col-xl-3">
                   <ElDatePicker v-model="form.from" class="log-date" type="date" value-format="YYYY-MM-DD" placeholder="创建于（起，含）" aria-label="会话创建时间起（含）" @change="onDate" />
                 </div>
@@ -610,21 +614,20 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
     </div>
   </div>
 
-  <FormDialog :open="note.open" id="session-log-note" title="备注与标签" :subtitle="note.item ? `${titleOf(note.item)} · ${note.item.id}` : ''" close-label="关闭备注编辑" :pending="note.pending" :error="note.error" @submit="saveNote" @close="note.open = false">
-    <div class="mb-3">
-      <label class="form-label" for="session-log-note-text">备注</label>
-      <ElInput id="session-log-note-text" v-model="note.text" type="textarea" :rows="4" maxlength="2000" placeholder="只给后台看，不会改动日志内容" />
-    </div>
-    <div>
-      <label class="form-label" for="session-log-note-tags">标签</label>
-      <ElInput id="session-log-note-tags" v-model="note.tags" maxlength="400" placeholder="用逗号分隔，例如：卡顿, 待跟进" />
-      <div class="form-hint">最多 10 个标签，每个不超过 32 字。</div>
-    </div>
+  <FormDialog :open="note.open" id="session-log-note" title="备注与标签" :subtitle="note.item ? `${titleOf(note.item)} · ${note.item.id}` : ''" close-label="关闭备注编辑" :pending="note.pending" :error="note.error"
+    :dirty="noteDirty" @submit="saveNote" @close="note.open = false">
+    <FormField label="备注" for="session-log-note-text" :value="note.text" :max="2000">
+      <ElInput id="session-log-note-text" v-model="note.text" type="textarea" :rows="4" maxlength="2000" show-word-limit placeholder="只给后台看，不会改动日志内容" />
+    </FormField>
+    <FormField label="标签" for="session-log-note-tags" :value="note.tags" :check="tagsError" hint="用逗号分隔；最多 10 个标签，每个不超过 32 字。">
+      <ElInput id="session-log-note-tags" v-model="note.tags" maxlength="400" placeholder="例如：卡顿, 待跟进" />
+    </FormField>
   </FormDialog>
 
-  <FormDialog :open="settings.open" id="session-log-settings" title="会话日志设置" size="sm" close-label="关闭会话日志设置" :pending="settings.pending" :error="settings.error" @submit="saveSettings" @close="settings.open = false">
-    <label class="form-label" for="session-log-retention">保留天数</label>
-    <ElInput id="session-log-retention" v-model="settings.value" type="number" min="1" max="36500" step="1" placeholder="永久" aria-describedby="session-log-retention-note" />
-    <div id="session-log-retention-note" class="form-hint">留空为永久保留；设置后每小时清理一次最近上传早于该天数的会话，删除后不可恢复。</div>
+  <FormDialog :open="settings.open" id="session-log-settings" title="会话日志设置" size="sm" close-label="关闭会话日志设置" :pending="settings.pending" :error="settings.error"
+    :dirty="settingsDirty" @submit="saveSettings" @close="settings.open = false">
+    <FormField label="保留天数" for="session-log-retention" :value="settings.value" :check="retentionError" hint="留空为永久保留；设置后每小时清理一次最近上传早于该天数的会话，删除后不可恢复。">
+      <ElInput id="session-log-retention" v-model="settings.value" inputmode="numeric" maxlength="5" placeholder="永久" />
+    </FormField>
   </FormDialog>
 </template>

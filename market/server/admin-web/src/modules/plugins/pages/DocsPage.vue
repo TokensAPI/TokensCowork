@@ -6,7 +6,9 @@ import { confirmAction } from '@/core/confirm'
 import { formatTime, shell, useRefresh } from '@/core/shell'
 import { loadPluginIndex, type PluginIndexEntry } from '@/shared/plugins'
 import { NAV } from '../module'
-import { ElButton, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
+import { ElButton, ElTableColumn } from '@/core/ui'
+import RemoteSelect from '@/components/RemoteSelect.vue'
+import { localSearch, pluginItem } from '@/shared/picker'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -44,6 +46,12 @@ const loadError = ref('')
 const iconStamp = ref(Date.now())
 const iconShown = ref(false)
 const documentable = computed(() => plugins.value.filter((plugin) => plugin.category !== 'builtin' && plugin.state !== 'deleted'))
+// The plugin picker searches the index the page holds, a page at a time.
+const pluginSearch = localSearch(() => documentable.value.map(pluginItem), (item) => `${item.label} ${item.detail} ${item.id}`)
+const chosenItem = computed(() => {
+  const found = documentable.value.find((item) => item.id === pluginId.value)
+  return found ? pluginItem(found) : null
+})
 const iconSrc = computed(() => (pluginId.value ? `/v1/icons/${encodeURIComponent(pluginId.value)}?t=${iconStamp.value}` : ''))
 
 let turn = 0
@@ -204,9 +212,8 @@ const openCenter = () => window.open(`/docs?admin#/${pluginId.value ? encodeURIC
             <div class="card-body border-bottom py-3">
               <div class="row g-2 align-items-center">
                 <div v-if="!plugin" class="col-12 col-md">
-                  <ElSelect id="docs-plugin" v-model="pluginId" class="w-100" aria-label="选择插件" filterable @change="choose">
-                    <ElOption v-for="plugin in documentable" :key="plugin.id" :value="plugin.id" :label="`${plugin.displayName || plugin.id}（${plugin.id}）`" />
-                  </ElSelect>
+                  <RemoteSelect id="docs-plugin" :model-value="pluginId" label="选择插件" placeholder="选择插件（名称、包名或 ID）" :clearable="false" :search="pluginSearch"
+                    :selected="chosenItem" empty="暂无可写文档的插件" @update:model-value="(id) => { pluginId = String(id); choose() }" />
                 </div>
                 <div class="col-auto">
                   <span class="avatar rounded" aria-hidden="true"><img v-if="iconSrc" v-show="iconShown" :src="iconSrc" alt="" @load="iconShown = true" @error="iconShown = false" /></span>

@@ -2963,6 +2963,140 @@
         }
       }
     },
+    "/session-logs/models": {
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "值的片段；可省略，最多 100 个字符",
+          "example": "demo"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "页码，从 1 开始；超过末页返回空页",
+          "example": 1
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "每页条数，1-50，缺省 20",
+          "example": 20
+        }
+      ],
+      "get": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "分页列出会话用过的模型",
+        "description": "供后台模型筛选：索引里会话用过的模型去重后按会话数从多到少、再按名称排序，可按片段搜索。只读索引；会话日志存储未配置 `503`。",
+        "responses": {
+          "200": {
+            "description": "一页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLogValues"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/session-logs/tags": {
+      "parameters": [
+        {
+          "name": "keyword",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "值的片段；可省略，最多 100 个字符",
+          "example": "demo"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "页码，从 1 开始；超过末页返回空页",
+          "example": 1
+        },
+        {
+          "name": "pageSize",
+          "in": "query",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "每页条数，1-50，缺省 20",
+          "example": 20
+        }
+      ],
+      "get": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "分页列出会话标签",
+        "description": "供后台标签筛选：后台给会话加过的标签去重后按会话数从多到少、再按名称排序，可按片段搜索。只读索引；会话日志存储未配置 `503`。",
+        "responses": {
+          "200": {
+            "description": "一页结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLogValues"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/session-logs/settings": {
       "get": {
         "tags": [
@@ -7282,6 +7416,46 @@
           "total": {
             "type": "integer",
             "description": "符合条件的总数"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "SessionLogValues": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "value",
+                "sessions"
+              ],
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "sessions": {
+                  "type": "integer",
+                  "description": "带这个值的会话数"
+                }
+              }
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "符合条件的不同值的个数"
           },
           "page": {
             "type": "integer"

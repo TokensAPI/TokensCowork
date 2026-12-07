@@ -153,7 +153,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 51)
+  assert.equal(paths.length, 53)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -167,7 +167,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 69)
+  assert.equal(checked, 71)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -311,6 +311,11 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['PATCH', '/session-logs/session-fixture/4', '/session-logs/{sessionId}/{formatVersion}', 400, { tags: 'x' }],
     ['PATCH', '/session-logs/session-none/4', '/session-logs/{sessionId}/{formatVersion}', 404, { note: 'x' }],
     ['GET', '/session-logs/settings', '/session-logs/settings', 200],
+    ['GET', '/session-logs/models', '/session-logs/models', 200],
+    ['GET', '/session-logs/models?keyword=large&pageSize=5', '/session-logs/models', 200],
+    ['GET', '/session-logs/tags?keyword=%E5%8D%A1', '/session-logs/tags', 200],
+    ['GET', '/session-logs/tags?pageSize=0', '/session-logs/tags', 400],
+    ['GET', '/session-logs/models', '/session-logs/models', 403, undefined, tenant],
     ['PUT', '/session-logs/settings', '/session-logs/settings', 200, { retentionDays: 30 }],
     ['PUT', '/session-logs/settings', '/session-logs/settings', 400, { retentionDays: -1 }],
     ['GET', '/session-logs/session-fixture/4', '/session-logs/{sessionId}/{formatVersion}', 200],

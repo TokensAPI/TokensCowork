@@ -708,3 +708,62 @@ tr[aria-busy="true"] {
 .log-pager .el-pagination {
   flex-wrap: wrap;
 }
+
+/* ── Dialogs: one field layout and one footer (FormField.vue, FormDialog.vue) ── */
+.form-field {
+  margin-bottom: 1rem;
+}
+.form-field .form-hint {
+  margin-top: 0.25rem;
+}
+.field-error {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--tblr-danger, #d63939);
+}
+.form-field.has-error .el-input__wrapper,
+.form-field.has-error .el-textarea__inner,
+.form-field.has-error .el-select__wrapper {
+  box-shadow: 0 0 0 1px var(--tblr-danger, #d63939) inset;
+}
+/* The page's note and the two buttons: the note takes what is left and wraps onto its own line on a
+   narrow screen; 取消 and the save button never part. */
+.dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.dialog-footer-note {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.dialog-footer-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+.dialog-footer-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+/* The one-item picker (RemoteSelect.vue): a name and its second line in each option. */
+.remote-select {
+  width: 100%;
+}
+.el-select-dropdown__item.remote-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.remote-option-label {
+  min-width: 0;
+}
+.remote-option-detail {
+  margin-inline-start: auto;
+  min-width: 0;
+}
+.remote-select-empty {
+  padding: 0.5rem 0.75rem;
+}

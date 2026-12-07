@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
 import { ElCheckbox, ElInput } from '@/core/ui'
 import { ApiError, request } from '@/core/api'
 import { runAction } from '@/core/feedback'
@@ -80,9 +81,10 @@ defineExpose({ open })
     <div v-if="state.operation === 'publish' && state.isPublic">
       <ElCheckbox v-model="state.confirmPublic" class="confirm-public">确认向所有用户公开上架</ElCheckbox>
     </div>
-    <div v-if="state.operation === 'purge'">
-      <label class="form-label" for="purge-confirm-id">请输入插件 ID 确认：<code>{{ state.plugin?.id }}</code></label>
-      <ElInput id="purge-confirm-id" v-model="state.confirmId" autocomplete="off" spellcheck="false" maxlength="80" required />
-    </div>
+    <FormField v-if="state.operation === 'purge'" label="输入插件 ID 确认" for="purge-confirm-id" :value="state.confirmId" required
+      :check="(value) => (value === state.plugin?.id ? '' : '请输入完整插件 ID 确认彻底删除')">
+      <ElInput id="purge-confirm-id" v-model="state.confirmId" autocomplete="off" spellcheck="false" maxlength="80" />
+      <template #hint>插件 ID：<code>{{ state.plugin?.id }}</code></template>
+    </FormField>
   </FormDialog>
 </template>

@@ -8,6 +8,8 @@ import { state } from '@/core/session'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { answer, dialogOf, fakeMarket, isOpen, settle } from '@/core/test-support'
+import RemoteSelect from '@/components/RemoteSelect.vue'
+import { ElSelect } from '@/core/ui'
 
 const SESSION = {
   id: 'session-abc', formatVersion: 4, title: '整理 README', client: { version: '0.7.8', platform: 'win32' }, parentSession: null,
@@ -27,6 +29,8 @@ function market(sessions = [SESSION]) {
   return fakeMarket((path, init) => {
     if (path.startsWith('/api/v1/session-logs?')) return { body: { items: sessions, total: sessions.length, page: 1, pageSize: 50, storedBytes: 2048, keyDisplayReady: true } }
     if (path === '/api/v1/session-logs/settings') return { body: { retentionDays: 30 } }
+    if (path.startsWith('/api/v1/organizations/lookup?')) return { body: { items: [{ id: 101, name: '测试组织', enabled: true }], total: 1, page: 1, pageSize: 20 } }
+    if (path.startsWith('/api/v1/session-logs/models?')) return { body: { items: [{ value: 'demo-large', sessions: 3 }], total: 1, page: 1, pageSize: 20 } }
     if (path === '/api/v1/organizations') return { body: { items: [{ id: 101, name: '测试组织', enabled: true }], syncReady: true } }
     if (path.startsWith('/api/v1/users/names')) return { body: { items: [{ id: 5001, name: '测试用户甲', organization: { id: 101, name: '测试组织' } }] } }
     if (path.startsWith('/api/v1/session-logs/session-abc/4?')) return { body: { session: SESSION, keys: [{ key: SESSION.key, fingerprint: SESSION.keyFingerprint }], events: EVENTS, next: null } }
@@ -83,6 +87,46 @@ describe('the session-log page', () => {
     await settle()
     expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?page=1&pageSize=50')
     expect(page.find('.tags-list').exists()).toBe(false)
+  })
+
+  it('the organization and model filters search the market a page at a time, and name what was chosen', async () => {
+    const { calls } = market()
+    const page = await start('#session-logs')
+    // Nothing is read for the pickers until one is opened.
+    expect(calls.some((call) => call.path.includes('/lookup') || call.path.includes('/session-logs/models'))).toBe(false)
+    const [orgPicker, modelPicker] = page.findAllComponents(RemoteSelect).map((picker) => picker.findComponent(ElSelect))
+    orgPicker!.vm.$emit('visible-change', true)
+    await settle()
+    expect(calls.at(-1)?.path).toBe('/api/v1/organizations/lookup?keyword=&page=1&pageSize=20')
+    orgPicker!.vm.$emit('update:modelValue', 101)
+    await settle()
+    expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?organization=101&page=1&pageSize=50')
+    expect(page.find('.tags-list .tag').text()).toBe('组织：测试组织 #101')
+    modelPicker!.vm.$emit('visible-change', true)
+    await settle()
+    expect(calls.at(-1)?.path).toBe('/api/v1/session-logs/models?keyword=&page=1&pageSize=20')
+    expect(modelPicker!.findAll('.remote-option').map((option) => option.text())).toEqual(['demo-large3 个会话'])
+  })
+
+  it('asks before a shorter retention deletes old sessions', async () => {
+    const { calls } = market()
+    const page = await start('#session-logs')
+    await page.find('.log-settings').trigger('click')
+    await settle()
+    const dialog = dialogOf(page, 'session-log-settings')
+    await dialog.find('#session-log-retention').setValue('abc')
+    await dialog.find('form').trigger('submit')
+    expect(dialog.find('.field-error').text()).toBe('保留天数须为 1-36500 的整数，留空为永久')
+    await dialog.find('#session-log-retention').setValue('7')
+    await dialog.find('form').trigger('submit')
+    await settle()
+    expect(dialogOf(page, 'confirm').find('.confirm-title').text()).toBe('保留期改为 7 天？')
+    await answer(page, false)
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false)
+    await dialog.find('form').trigger('submit')
+    await settle()
+    await answer(page, true)
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([{ method: 'PUT', path: '/api/v1/session-logs/settings', body: { retentionDays: 7 } }])
   })
 
   it('opens a session at its own address and comes back to the list as it was', async () => {

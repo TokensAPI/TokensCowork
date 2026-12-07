@@ -16,6 +16,11 @@ import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
+import FoldedNames from '@/components/FoldedNames.vue'
+import RemoteSelect from '@/components/RemoteSelect.vue'
+import { positiveId } from '@/core/form'
+import { searchTokensApiUsers, type PickerItem } from '@/shared/picker'
 import GrantsDialog from '@/components/GrantsDialog.vue'
 import UserHoldings, { type UserAccess } from '@/modules/accounts/components/UserHoldings.vue'
 
@@ -75,28 +80,19 @@ useRefresh(async () => {
 onMounted(load)
 
 // ── Add / rename ───────────────────────────────────────────────────────────
-interface Found {
-  id: number
-  name: string
-  username?: string
-}
-const form = reactive({ open: false, editing: null as MarketUser | null, id: '' as string | number, name: '', pending: false, error: '', keyword: '', searching: false, found: null as Found[] | null })
+// Someone TokensAPI knows is found by search (a page at a time) and fills both fields; either can
+// also be typed. Closing with something typed asks first.
+const form = reactive({ open: false, editing: null as MarketUser | null, id: '' as string | number, name: '', found: '' as string | number, pending: false, error: '', baseline: '' })
+const formDraft = () => JSON.stringify([String(form.id).trim(), form.name.trim()])
+const formDirty = computed(() => form.open && formDraft() !== form.baseline)
 function edit(user: MarketUser | null = null) {
-  Object.assign(form, { open: true, editing: user, id: user?.id ?? '', name: user?.name ?? '', pending: false, error: '', keyword: '', searching: false, found: null })
+  Object.assign(form, { open: true, editing: user, id: user?.id ?? '', name: user?.name ?? '', found: '', pending: false, error: '' })
+  form.baseline = formDraft()
 }
-async function lookup() {
-  const keyword = form.keyword.trim()
-  if (!keyword || form.searching) return
-  form.searching = true
-  form.error = ''
-  await runAction(async () => {
-    form.found = (await request<{ items: Found[] }>(`/api/v1/users/search?keyword=${encodeURIComponent(keyword)}`)).items
-  }, { onError: (message) => (form.error = message) })
-  form.searching = false
-}
-function pick(user: Found) {
+function pick(user: PickerItem | null) {
+  if (!user) return
   form.id = user.id
-  form.name = user.name
+  form.name = user.name ?? ''
 }
 const grants = ref<InstanceType<typeof GrantsDialog>>()
 async function save() {
@@ -194,7 +190,7 @@ function showAccess() {
               <span v-if="!access.has(row.id)" class="text-secondary">正在读取…</span>
               <UserHoldings v-else-if="access.get(row.id)?.view" :view="access.get(row.id)!.view!" :plugins="plugins" />
               <template v-else>
-                <div>{{ row.plugins.length ? row.plugins.map((id: string) => pluginName(plugins, id)).join('、') : '—' }}</div>
+                <div><FoldedNames :names="row.plugins.map((id: string) => pluginName(plugins, id))" /></div>
                 <div class="text-danger small">实际授权读取失败：{{ access.get(row.id)?.error }}</div>
               </template>
             </template>
@@ -212,29 +208,17 @@ function showAccess() {
     </div>
   </div>
 
-  <FormDialog :open="form.open" id="user-dialog" :title="form.editing ? '修改名称' : '添加用户'" close-label="关闭用户编辑" :pending="form.pending" :error="form.error" error-class="" @submit="save" @close="form.open = false">
-    <div v-if="!form.editing && searchReady" class="mb-3">
-      <label class="form-label" for="user-lookup">在 TokensAPI 搜索</label>
-      <div class="d-flex gap-2">
-        <ElInput id="user-lookup" v-model="form.keyword" type="search" maxlength="100" placeholder="用户名或显示名" @keydown.enter.prevent="lookup" />
-        <ElButton :loading="form.searching" @click="lookup">搜索</ElButton>
-      </div>
-      <div class="d-flex flex-wrap gap-2 mt-2 user-found">
-        <ElButton v-for="user in form.found ?? []" :key="user.id" size="small" @click="pick(user)">
-          {{ user.name }}{{ user.username && user.username !== user.name ? ' · ' + user.username : '' }} (#{{ user.id }})
-        </ElButton>
-        <p v-if="form.found && !form.found.length" class="text-secondary m-0">没有找到匹配的用户。</p>
-      </div>
-    </div>
-    <div class="mb-3">
-      <label class="form-label" for="user-id">TokensAPI 用户 ID</label>
-      <ElInput id="user-id" v-model="form.id" type="number" min="1" max="9007199254740991" step="1" required :readonly="!!form.editing" />
-    </div>
-    <div class="mb-3">
-      <label class="form-label" for="user-name">显示名称</label>
-      <ElInput id="user-name" v-model="form.name" maxlength="200" required />
-      <div class="form-hint">只记用户 ID 和名称，账号本身在 TokensAPI。</div>
-    </div>
+  <FormDialog :open="form.open" id="user-dialog" :title="form.editing ? '修改名称' : '添加用户'" close-label="关闭用户编辑" :pending="form.pending" :error="form.error" :dirty="formDirty"
+    @submit="save" @close="form.open = false">
+    <FormField v-if="!form.editing && searchReady" label="在 TokensAPI 搜索" hint="选中后自动填写下面的 ID 和名称。">
+      <RemoteSelect v-model="form.found" label="在 TokensAPI 搜索用户" placeholder="用户名、显示名或用户 ID" :search="searchTokensApiUsers" needs-keyword class="user-lookup" @change="pick" />
+    </FormField>
+    <FormField label="TokensAPI 用户 ID" for="user-id" :value="form.id" required :check="positiveId('用户 ID')" :hint="form.editing ? '用户 ID 不可修改。' : ''">
+      <ElInput id="user-id" v-model="form.id" inputmode="numeric" maxlength="16" :readonly="!!form.editing" />
+    </FormField>
+    <FormField label="显示名称" for="user-name" :value="form.name" required :max="200" hint="只记用户 ID 和名称，账号本身在 TokensAPI。">
+      <ElInput id="user-name" v-model="form.name" maxlength="200" />
+    </FormField>
   </FormDialog>
 
 

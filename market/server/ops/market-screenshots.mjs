@@ -58,7 +58,7 @@ const clickText = text => `[...document.querySelectorAll('button')].find(b => b.
 const detailReady = `document.querySelectorAll('main .log-turn').length > 0`
 const releaseReady = `!!document.querySelector(".scope-early") && !document.querySelector("section[aria-labelledby=release-info-title] [role=status]")`
 const switchReady = `!!document.querySelector("section[aria-labelledby=rollout-switch-title]")`
-function pages(origin, docs, rollout) {
+function pages(origin, docs, rollout, lists) {
   const admin = `${origin}/admin/`
   // A row's action: its button, or the item of its 「更多」 menu (kept in the row; clicked directly).
   const row = label => clickFirst(`main tbody [aria-label$=" ${label}"]`)
@@ -69,6 +69,9 @@ function pages(origin, docs, rollout) {
     { name: 'plugins-access-keys', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${row('访问范围')}
       await new Promise(done => setTimeout(done, 500)); document.querySelectorAll('[data-dialog=plugin] .picker-tabs .el-tabs__item')[1].click() })()` },
     { name: 'plugins-catalog', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('编辑资料') },
+    // A new plugin saved empty: every mistake under its own field.
+    { name: 'plugins-catalog-errors', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
+      await new Promise(done => setTimeout(done, 500)); document.querySelector('[data-dialog=catalog] .dialog-submit').click() })()` },
     { name: 'plugins-icon', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('图标') },
     { name: 'plugins-lifecycle', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('下架') },
     { name: 'plugins-menu', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
@@ -85,6 +88,10 @@ function pages(origin, docs, rollout) {
     { name: 'plugin-grants', url: `${admin}#plugin-grants`, ready: rowsReady('授权') },
     { name: 'plugin-grants-organizations', url: `${admin}#plugin-grants`, ready: rowsReady('授权'), action: clickFirst('.grants-tabs #tab-organizations') },
     { name: 'plugin-notes', url: `${admin}#plugin-notes`, ready: rowsReady('更新说明') },
+    { name: 'plugin-notes-plugin', url: `${admin}#plugin-notes`, ready: rowsReady('更新说明'), action: `(async () => {
+      document.querySelector('main .notes-plugin .el-select__wrapper').click(); await new Promise(done => setTimeout(done, 800)) })()` },
+    // A plugin granted to many: each list folds past twelve.
+    { name: 'plugin-detail-grants-many', url: `${admin}#plugins/${lists.firstId}/grants`, ready: `!!document.querySelector('.grant-names')` },
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
     // 「按人看」: an organization and a user with their plugins, rollout lists and recent changes (the seeds put both on lists).
     { name: 'organization-detail', url: `${admin}#organizations/101`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
@@ -94,15 +101,29 @@ function pages(origin, docs, rollout) {
       ${typeInto('[data-dialog=members] .picker-search input', '演示')} })()` },
     { name: 'user-detail', url: `${admin}#users/6001`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
     { name: 'users', url: `${admin}#users`, ready: rowsReady('用户') },
+    // 添加用户: TokensAPI searched a page at a time; the pick fills the ID and the name.
+    { name: 'users-dialog', url: `${admin}#users`, ready: rowsReady('用户'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
+      await new Promise(done => setTimeout(done, 500)); ${typeInto('[data-dialog=user-dialog] .user-lookup input', '演示成员')}
+      await new Promise(done => setTimeout(done, 300)) })()` },
+    { name: 'organizations-dialog', url: `${admin}#organizations`, ready: rowsReady('组织'), action: clickFirst('.page-header .page-primary') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
     // The second page of a long list, through the pager.
     { name: 'keys-page-2', url: `${admin}#keys`, ready: `${rowsReady('Key')} && !!document.querySelector('.data-pager')`,
       action: `[...document.querySelectorAll('.data-pager .el-pager li.number')].find(item => item.textContent.trim() === '2').click()` },
     { name: 'keys-menu', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
     { name: 'keys-dialog', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('.page-header .page-primary') },
+    { name: 'keys-dialog-errors', url: `${admin}#keys`, ready: rowsReady('Key'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
+      await new Promise(done => setTimeout(done, 500)); document.querySelector('[data-dialog=key-dialog] .dialog-submit').click() })()` },
     { name: 'keys-grants', url: `${admin}#keys`, ready: rowsReady('Key'), action: row('授权插件') },
     { name: 'docs', url: `${admin}#docs`, ready: rowsReady('使用文档') },
+    { name: 'docs-plugin', url: `${admin}#docs`, ready: rowsReady('使用文档'), action: `(async () => {
+      document.querySelector('main .remote-select .el-select__wrapper').click(); await new Promise(done => setTimeout(done, 800)) })()` },
     { name: 'session-logs', url: `${admin}#session-logs`, ready: rowsReady('会话日志') },
+    // The organization filter opened: the market's organizations, a page at a time.
+    { name: 'session-logs-organizations', url: `${admin}#session-logs`, ready: rowsReady('会话日志'), action: `(async () => {
+      document.querySelector('.log-filters .remote-select .el-select__wrapper').click(); await new Promise(done => setTimeout(done, 800)) })()` },
+    { name: 'session-log-note', url: `${admin}#session-logs`, ready: rowsReady('会话日志'), action: row('编辑备注与标签') },
+    { name: 'session-log-settings', url: `${admin}#session-logs`, ready: rowsReady('会话日志'), action: clickFirst('.log-settings') },
     { name: 'session-logs-menu', url: `${admin}#session-logs`, ready: rowsReady('会话日志'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
     { name: 'session-log-detail', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady },
     { name: 'session-log-detail-open', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady, action: clickText('全部展开') },
@@ -187,7 +208,8 @@ async function seedReleases(origin) {
   const api = (path, method, data) => fetch(origin + '/api/v1' + path, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
   for (const version of ['0.7.19', '0.8.0', '0.8.1']) await api('/app-releases', 'POST', { version, note: version === '0.8.0' ? '先给北辰研发试用一周' : '' })
   await api('/app-releases/0.7.19', 'PATCH', { status: 'full' })
-  await api('/app-releases/0.8.0', 'PATCH', { status: 'rolling', percent: 20, early: [101], hold: [102], earlyUsers: [6001], holdUsers: [6003] })
+  // 先发 names more organizations than the card shows at once (registered by seedLongLists, which runs first).
+  await api('/app-releases/0.8.0', 'PATCH', { status: 'rolling', percent: 20, early: [101, ...Array.from({ length: 14 }, (_, i) => 9001 + i)], hold: [102], earlyUsers: [6001], holdUsers: [6003] })
   await api('/app-releases/0.8.1', 'PATCH', { percent: 10, early: [101], earlyUsers: [6002] })
   const check = (version, key) => fetch(`${origin}/v1/app/update?version=${version}&platform=win32&arch=x64`, { headers: { 'X-Installation-Id': randomUUID(), ...(key ? { Authorization: `Bearer ${key}` } : {}) } })
   for (const [version, count, key] of [['0.7.19', 26], ['0.7.18', 9], ['0.7.16', 5], ['0.8.0', 4, 'sk-test-org'], ['0.7.19', 3, 'sk-test-org']])
@@ -260,7 +282,8 @@ async function seedLongLists(origin) {
   for (let i = 1; i <= 210; i++) await api(`/users/${7000 + i}`, 'PUT', { name: `演示成员 ${String(i).padStart(3, '0')}（虚构）` })
   const { items } = await api('/plugins?page=1&pageSize=20')
   const first = items.find(item => item.category !== 'builtin')
-  if (first) await api(`/plugins/${first.id}/access`, 'PUT', { visibility: 'restricted', revision: first.revision,
+  if (!first) throw new Error('no market fixture plugin to grant')
+  await api(`/plugins/${first.id}/access`, 'PUT', { visibility: 'restricted', revision: first.revision,
     organizations: [101, ...Array.from({ length: 17 }, (_, i) => 9001 + i * 3)], keys: keys.slice(0, 6), users: Array.from({ length: 24 }, (_, i) => 7001 + i * 5) })
   const { items: index } = await api('/plugins?view=index')
   const restricted = index.find(item => item.category !== 'builtin' && item.visibility === 'restricted' && item.state === 'published')
@@ -269,6 +292,7 @@ async function seedLongLists(origin) {
     await api('/organizations/101/grants', 'PUT', { plugins: [...new Set([...held, restricted.id])] })
     await api(`/organizations/101/plugins/${restricted.id}`, 'PUT', { members: [7001, 7002, 7004, 7005] })
   }
+  return { firstId: first.id }
 }
 
 /* ── The browser, over the DevTools protocol ─────────── */
@@ -388,8 +412,8 @@ try {
   mkdirSync(out, { recursive: true })
   server = await startServer()
   const docs = await seedDocs(server.origin)
+  const lists = await seedLongLists(server.origin)
   await seedReleases(server.origin)
-  await seedLongLists(server.origin)
   await seedNotes(server.origin)
   const rollout = await seedPluginReleases(server.origin)
   browser = await startBrowser()
@@ -402,7 +426,7 @@ try {
   for (const variant of VARIANTS) {
     await tab.send('Emulation.setDeviceMetricsOverride', { width: variant.width, height: variant.height, deviceScaleFactor: 1, mobile: variant.mobile })
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: variant.scheme }] })
-    for (const page of pages(server.origin, docs, rollout)) {
+    for (const page of pages(server.origin, docs, rollout, lists)) {
       const url = typeof page.url === 'function' ? await page.url() : page.url
       const { drawn, problems } = await tab.visit(url, page.ready, page.action)
       const file = join(out, `${page.name}-${variant.name}.png`)

@@ -115,6 +115,25 @@ describe('the organizations page', () => {
     expect(calls.filter((call) => call.method === 'PUT')).toEqual([{ method: 'PUT', path: '/api/v1/organizations/101/plugins/media-gen', body: { members: [] } }])
     expect(toast.message).toBe('媒体生成 已恢复本组织全员可见。')
   })
+  it('switching an organization off asks first', async () => {
+    state.session = PLATFORM
+    const { calls } = market()
+    const page = mountPage(OrganizationsPage)
+    await settle()
+    await page.find('[aria-label="测试组织 编辑"]').trigger('click')
+    await settle()
+    const dialog = dialogOf(page, 'org-dialog')
+    await dialog.find('input[type="checkbox"]').setValue(false)
+    await dialog.find('form').trigger('submit')
+    await settle()
+    expect(dialogOf(page, 'confirm').find('.confirm-title').text()).toBe('停用组织「测试组织」？')
+    await answer(page, false)
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false)
+    await dialog.find('form').trigger('submit')
+    await settle()
+    await answer(page, true)
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([{ method: 'PUT', path: '/api/v1/organizations/101', body: { name: '测试组织', enabled: false } }])
+  })
   it('the platform directory links each organization to its detail', async () => {
     state.session = PLATFORM
     market()

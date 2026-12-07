@@ -5,7 +5,7 @@ import EntityPicker from '@/components/EntityPicker.vue'
 import { request, ApiError } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import { grantable, type PluginIndexEntry } from '@/shared/plugins'
-import { localSearch, type PickerItem, type PickerSelection, type PickerTab } from '@/shared/picker'
+import { localSearch, pluginItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 
 /**
  * The per-subject grant dialog: every plugin one organization, Key or user holds, chosen in the
@@ -23,9 +23,11 @@ const error = ref('')
 const subject = ref('')
 const who = ref('')
 const chosen = ref(new Set<string>())
+const held = ref('')
+const sorted = (ids: Iterable<string>) => [...ids].sort().join()
+const dirty = computed(() => open.value && sorted(chosen.value) !== held.value)
 const serial = ref(0)
 
-const pluginItem = (plugin: PluginIndexEntry): PickerItem => ({ id: plugin.id, label: plugin.displayName, detail: plugin.package, badge: plugin.state !== 'published' ? '未上架' : '' })
 const options = computed(() => grantable(props.plugins).map(pluginItem))
 const TABS: PickerTab[] = [{ key: 'plugins', title: '插件', placeholder: '搜索插件名称或包名', search: localSearch(() => options.value),
   empty: '暂无受限插件；公开插件所有人都能用，无需授权。' }]
@@ -45,6 +47,7 @@ async function show(subjectPath: string, title: string) {
     subject.value = subjectPath
     who.value = title
     chosen.value = new Set(current.plugins)
+    held.value = sorted(chosen.value)
     error.value = ''
     serial.value++
     open.value = true
@@ -67,7 +70,7 @@ defineExpose({ show })
 </script>
 
 <template>
-  <FormDialog :open="open" id="grants" kicker="授权插件" :title="who" close-label="关闭授权插件" :pending="pending" :error="error" size="lg" scrollable @submit="save" @close="open = false">
+  <FormDialog :open="open" id="grants" kicker="授权插件" :title="who" close-label="关闭授权插件" :pending="pending" :error="error" :dirty="dirty" size="lg" @submit="save" @close="open = false">
     <div class="alert alert-info">选中的受限插件对它可见。公开插件本来就所有人可见；插件的公开/受限在「插件」页设置。</div>
     <EntityPicker v-if="open" :key="serial" :selected="selected" :tabs="TABS" :disabled="pending" @update:selected="choose" />
     <template #footer>

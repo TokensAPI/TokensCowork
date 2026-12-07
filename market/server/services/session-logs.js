@@ -676,3 +676,21 @@ export async function purgeExpiredSessionLogs(env, now = Date.now()) {
     { kind: 'root', id: 'retention', organizationId: null }))
   return removed
 }
+
+/**
+ * The models, or the tags, the indexed sessions carry, for the console's filters: one page of
+ * distinct values matching a fragment, the most used first, each with how many sessions carry it.
+ * Read from the index only.
+ */
+export async function sessionLogValues(env, column, { keyword, page, pageSize }) {
+  ready(env)
+  if (!['models', 'tags'].includes(column)) throw invalid('无效的字段')
+  const from = `FROM session_log_sessions s, json_each(s.${column}) v WHERE (?='' OR instr(lower(v.value),lower(?))>0)`
+  const db = env.MARKET_SESSION_LOG_DB
+  const [{ results }, count] = await Promise.all([
+    db.prepare(`SELECT v.value AS value, COUNT(*) AS sessions ${from} GROUP BY v.value ORDER BY sessions DESC, v.value LIMIT ? OFFSET ?`)
+      .bind(keyword, keyword, pageSize, (page - 1) * pageSize).all(),
+    db.prepare(`SELECT COUNT(DISTINCT v.value) AS total ${from}`).bind(keyword, keyword).first(),
+  ])
+  return { items: results.map(row => ({ value: String(row.value), sessions: row.sessions })), total: count.total, page, pageSize }
+}

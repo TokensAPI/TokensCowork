@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { runAction } from '@/core/feedback'
 import { shell, useRefresh } from '@/core/shell'
-import { ElOption, ElSelect } from '@/core/ui'
+import RemoteSelect from '@/components/RemoteSelect.vue'
+import { localSearch, pluginItem } from '@/shared/picker'
 import { loadPluginIndex, type PluginIndexEntry } from '@/shared/plugins'
 import { NAV } from '../module'
 import PageHeader from '@/components/PageHeader.vue'
@@ -25,6 +26,7 @@ const chosenId = computed(() => {
   return notable.value.some((plugin) => plugin.id === asked) ? asked : (notable.value[0]?.id ?? '')
 })
 const chosen = computed(() => notable.value.find((plugin) => plugin.id === chosenId.value) ?? null)
+const pluginSearch = localSearch(() => notable.value.map(pluginItem), (item) => `${item.label} ${item.detail} ${item.id}`)
 const list = ref<InstanceType<typeof PluginNotesList>>()
 
 async function load() {
@@ -68,9 +70,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       <div class="card mb-3">
         <div class="card-body py-3 d-flex flex-wrap align-items-center gap-2">
           <label class="form-label m-0" for="notes-plugin">插件</label>
-          <ElSelect id="notes-plugin" class="notes-plugin" :model-value="chosenId" filterable :teleported="false" placeholder="选择插件" aria-label="选择插件" @change="choose">
-            <ElOption v-for="plugin in notable" :key="plugin.id" :value="plugin.id" :label="`${plugin.displayName || plugin.id}（${plugin.id}）`" />
-          </ElSelect>
+          <RemoteSelect id="notes-plugin" class="notes-plugin" :model-value="chosenId" label="选择插件" placeholder="选择插件（名称、包名或 ID）" :clearable="false" :search="pluginSearch"
+            :selected="chosen ? pluginItem(chosen) : null" empty="暂无插件" @update:model-value="(id) => choose(String(id))" />
           <RouterLink v-if="chosen" class="ms-auto" :to="`/plugins/${encodeURIComponent(chosen.id)}/notes`">在插件详情中查看</RouterLink>
         </div>
       </div>

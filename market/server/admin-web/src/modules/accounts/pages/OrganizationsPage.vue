@@ -15,6 +15,9 @@ import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
+import { positiveId } from '@/core/form'
+import { confirmAction } from '@/core/confirm'
 import GrantsDialog from '@/components/GrantsDialog.vue'
 import OrganizationPlugins from '../components/OrganizationPlugins.vue'
 
@@ -125,13 +128,21 @@ async function sync() {
 }
 
 // ── Register / edit ────────────────────────────────────────────────────────
-const form = reactive({ open: false, editing: null as Organization | null, id: '' as string | number, name: '', enabled: true, pending: false, error: '' })
+const form = reactive({ open: false, editing: null as Organization | null, id: '' as string | number, name: '', enabled: true, pending: false, error: '', baseline: '' })
+const formDraft = () => JSON.stringify([String(form.id).trim(), form.name.trim(), form.enabled])
+const formDirty = computed(() => form.open && formDraft() !== form.baseline)
 function edit(org: Organization | null = null) {
   Object.assign(form, { open: true, editing: org, id: org?.id ?? '', name: org?.name ?? '', enabled: org?.enabled ?? true, pending: false, error: '' })
+  form.baseline = formDraft()
 }
 async function save() {
   const id = Number(form.id)
   const name = form.name.trim()
+  // Switching an organization off stops all its grants and signs its administrators out: asked first.
+  if (form.editing?.enabled && !form.enabled && !(await confirmAction({
+    title: `停用组织「${name}」？`, ok: '停用组织',
+    text: '停用后该组织的组织授权全部暂停，其管理员立即退出且无法登录；单独 Key 授权和用户授权不受影响。可以随时重新启用。',
+  }))) return
   form.pending = true
   form.error = ''
   const ok = await runAction(() => request(`/api/v1/organizations/${id}`, { name, enabled: form.enabled }), {
@@ -206,16 +217,14 @@ async function save() {
     </div>
   </div>
 
-  <FormDialog :open="form.open" id="org-dialog" :title="form.editing ? '编辑组织' : '登记组织'" close-label="关闭组织编辑" submit-label="保存组织" :pending="form.pending" :error="form.error" @submit="save" @close="form.open = false">
-    <div class="mb-3">
-      <label class="form-label" for="organization-id">TokensAPI 组织 ID</label>
-      <ElInput id="organization-id" v-model="form.id" type="number" min="1" max="9007199254740991" step="1" required :readonly="!!form.editing" />
-      <div class="form-hint">组织 ID 保存后不可修改。</div>
-    </div>
-    <div class="mb-3">
-      <label class="form-label" for="organization-name">组织名称</label>
-      <ElInput id="organization-name" v-model="form.name" maxlength="200" required />
-    </div>
+  <FormDialog :open="form.open" id="org-dialog" :title="form.editing ? '编辑组织' : '登记组织'" close-label="关闭组织编辑" submit-label="保存组织" :pending="form.pending" :error="form.error"
+    :dirty="formDirty" @submit="save" @close="form.open = false">
+    <FormField label="TokensAPI 组织 ID" for="organization-id" :value="form.id" required :check="positiveId('组织 ID')" hint="组织 ID 保存后不可修改。">
+      <ElInput id="organization-id" v-model="form.id" inputmode="numeric" maxlength="16" :readonly="!!form.editing" />
+    </FormField>
+    <FormField label="组织名称" for="organization-name" :value="form.name" required :max="200">
+      <ElInput id="organization-name" v-model="form.name" maxlength="200" />
+    </FormField>
     <ElCheckbox v-model="form.enabled">启用此组织</ElCheckbox>
     <div class="form-hint">停用后该组织的组织授权全部暂停、其管理员无法登录；单独 Key 授权不受影响。</div>
   </FormDialog>

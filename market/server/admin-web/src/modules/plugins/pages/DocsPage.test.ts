@@ -48,8 +48,12 @@ describe('the plugin documentation page', () => {
   it('offers the market plugins and lists the chosen one\'s pages', async () => {
     market([{ id: 1, title: '快速开始', body: '# 快速开始', position: 0, updatedAt: 1 }])
     const page = await mountPage()
-    const picker = page.findAllComponents(ElSelect).find((select) => select.props('id') === 'docs-plugin')!
-    expect(picker.findAllComponents(ElOption).map((option) => option.props('label'))).toEqual(['媒体生成（media-gen）'])
+    // The picker names the plugin the page opened on, and searches the market plugins once opened.
+    const picker = page.findAllComponents(ElSelect).find((select) => select.attributes('id') === 'docs-plugin' || select.props('id') === 'docs-plugin')!
+    expect(picker.findAllComponents(ElOption).map((option) => option.props('label'))).toEqual(['媒体生成'])
+    picker.vm.$emit('visible-change', true)
+    await settle()
+    expect(picker.findAll('.remote-option').map((option) => option.text().replace(/\s+/gu, ' '))).toEqual(['媒体生成@example/media-gen'])
     expect(page.findAll('tbody tr td').slice(0, 3).map((cell) => cell.text())).toEqual(['快速开始', '0', '6 字'])
   })
 

@@ -14,6 +14,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import GrantsDialog from '@/components/GrantsDialog.vue'
 import AccessDialog from '../components/AccessDialog.vue'
+import FoldedNames from '@/components/FoldedNames.vue'
 
 /**
  * 插件 → 授权 (#plugin-grants): who may use which restricted plugin, read four ways from the same
@@ -41,7 +42,6 @@ const tab = ref<'plugins' | 'organizations' | 'users' | 'keys'>('plugins')
 const query = ref('')
 const matches = (text: string) => text.toLowerCase().includes(query.value.trim().toLowerCase())
 const holding = (test: (plugin: MarketPlugin) => boolean) => restricted.value.filter(test).map((plugin) => plugin.displayName || plugin.id)
-const names = (list: string[]) => (list.length ? list.join('、') : '—')
 
 const pluginRows = computed(() => restricted.value.filter((plugin) => matches(`${plugin.displayName} ${plugin.package} ${plugin.id}`)))
 const organizationRows = computed(() =>
@@ -120,13 +120,13 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </template>
           </ElTableColumn>
           <ElTableColumn label="组织" min-width="200">
-            <template #default="{ row }">{{ names((row.access?.organizations ?? []).map((id: number) => organizationLabel(organizations, id))) }}</template>
+            <template #default="{ row }"><FoldedNames :names="(row.access?.organizations ?? []).map((id: number) => organizationLabel(organizations, id))" /></template>
           </ElTableColumn>
           <ElTableColumn label="用户" min-width="180">
-            <template #default="{ row }">{{ names((row.access?.users ?? []).map((id: number) => userLabel(users, id))) }}</template>
+            <template #default="{ row }"><FoldedNames :names="(row.access?.users ?? []).map((id: number) => userLabel(users, id))" /></template>
           </ElTableColumn>
           <ElTableColumn label="Key" min-width="160">
-            <template #default="{ row }">{{ names((row.access?.keys ?? []).map((fingerprint: string) => keyLabel(keys, fingerprint))) }}</template>
+            <template #default="{ row }"><FoldedNames :names="(row.access?.keys ?? []).map((fingerprint: string) => keyLabel(keys, fingerprint))" /></template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="120">
             <template #default="{ row }">
@@ -151,7 +151,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </template>
           </ElTableColumn>
           <ElTableColumn label="组织授权的受限插件" min-width="300">
-            <template #default="{ row }">{{ names(row.holds) }}</template>
+            <template #default="{ row }"><FoldedNames :names="row.holds" /></template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="120">
             <template #default="{ row }">
@@ -171,7 +171,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             </template>
           </ElTableColumn>
           <ElTableColumn label="单独授权的受限插件" min-width="300">
-            <template #default="{ row }">{{ names(row.holds) }}</template>
+            <template #default="{ row }"><FoldedNames :names="row.holds" /></template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="120">
             <template #default="{ row }">
@@ -190,7 +190,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
             <template #default="{ row }"><span :class="row.label ? 'fw-medium' : 'text-secondary'">{{ keyLabel(keys, row.fingerprint) }}</span></template>
           </ElTableColumn>
           <ElTableColumn label="单独授权的受限插件" min-width="300">
-            <template #default="{ row }">{{ names(row.holds) }}</template>
+            <template #default="{ row }"><FoldedNames :names="row.holds" /></template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="120">
             <template #default="{ row }">

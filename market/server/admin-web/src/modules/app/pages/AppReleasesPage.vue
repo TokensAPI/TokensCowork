@@ -18,6 +18,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
 import ReleaseStateCard, { type ReleaseAction } from '@/components/releases/ReleaseStateCard.vue'
 import ReleaseScopeCard from '@/components/releases/ReleaseScopeCard.vue'
 import ReleaseProgressCard from '@/components/releases/ReleaseProgressCard.vue'
@@ -83,6 +84,8 @@ const create = reactive({ open: false, pending: false, error: '', choice: '', ty
 const offeredChoices = computed(() => create.available.filter((item) => !releases.value.some((release) => release.version === item.version)))
 const typing = computed(() => !!create.listError || create.choice === MANUAL || (!create.listLoading && !offeredChoices.value.length))
 const createVersion = computed(() => (typing.value ? create.typed.trim() : create.choice))
+const createDirty = computed(() => create.open && (create.typed.trim() !== '' || create.note.trim() !== ''))
+const versionError = (value: string) => (STABLE_VERSION.test(value.replace(/^v/u, '')) ? '' : '版本号须为稳定版格式 x.y.z')
 const choiceLabel = (item: AvailableRelease) => `${item.version} · ${item.prerelease ? '预发布' : '正式版'}${item.publishedAt ? ` · ${day(item.publishedAt)}` : ''}`
 async function openCreate() {
   Object.assign(create, { open: true, pending: false, error: '', choice: '', typed: '', note: '', available: [], listError: '', listLoading: true })
@@ -423,23 +426,22 @@ onBeforeUnmount(() => {
     </div>
   </template>
 
-  <FormDialog :open="create.open" id="release-create" title="新建版本" close-label="关闭新建版本" :pending="create.pending" :error="create.error" @submit="saveCreate" @close="create.open = false">
-    <div class="mb-3">
-      <label class="form-label" :for="typing ? 'release-version' : 'release-choice'">版本号</label>
+  <FormDialog :open="create.open" id="release-create" title="新建版本" close-label="关闭新建版本" :pending="create.pending" :error="create.error" :dirty="createDirty"
+    @submit="saveCreate" @close="create.open = false">
+    <FormField label="版本号" :for="typing ? 'release-version' : 'release-choice'" :value="createVersion" required :check="versionError">
       <ElSelect v-if="!create.listError && !create.listLoading && offeredChoices.length" id="release-choice" v-model="create.choice" class="release-choice w-100 mb-2"
         :teleported="false" :popper-options="{ strategy: 'fixed' }">
         <ElOption v-for="item in offeredChoices" :key="item.version" :value="item.version" :label="choiceLabel(item)" />
         <ElOption :value="MANUAL" label="手动填写…" />
       </ElSelect>
-      <ElInput v-if="typing" id="release-version" v-model="create.typed" class="font-monospace" maxlength="20" placeholder="例如 0.8.0" autocomplete="off" spellcheck="false" required />
-      <div class="form-hint">
+      <ElInput v-if="typing" id="release-version" v-model="create.typed" class="font-monospace" maxlength="20" placeholder="例如 0.8.0" autocomplete="off" spellcheck="false" />
+      <template #hint>
         {{ create.listLoading ? '正在读取 GitHub 发布列表…' : create.listError ? `${create.listError}。` : offeredChoices.length ? '从 GitHub 发布列表选择，或手动填写稳定版 x.y.z。' : 'GitHub 发布列表里的版本都已添加，请手动填写稳定版 x.y.z。' }}
-      </div>
-    </div>
-    <div class="mb-3">
-      <label class="form-label" for="release-create-note">备注</label>
+      </template>
+    </FormField>
+    <FormField label="备注" for="release-create-note" :value="create.note" :max="200">
       <ElInput id="release-create-note" v-model="create.note" maxlength="200" placeholder="例如 先给内部组织试用" />
-    </div>
+    </FormField>
     <div class="form-hint">新建后是草稿，谁都收不到；接着设置先发、比例和暂缓，再开始发布。</div>
   </FormDialog>
 </template>

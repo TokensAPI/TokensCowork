@@ -390,6 +390,20 @@ test('the whole session downloads as JSON and JSON Lines, merged by seq, and eve
 // ── Console management: paging, filters, deletion, notes (T0072) ─────────────────────────────
 
 const sessionsOf = json => json.items.map(item => item.id)
+test('the filters\' search lists the models and tags the sessions carry, most used first, a page at a time', async t => {
+  const { upload, api, index } = await fixture(t)
+  await seedMany(upload, 5)
+  const set = (id, models, tags) => index.database.prepare('UPDATE session_log_sessions SET models=?,tags=? WHERE session_id=?').run(JSON.stringify(models), JSON.stringify(tags), id)
+  set('session-page-00', ['demo-large', 'demo-small'], ['卡顿'])
+  set('session-page-01', ['demo-large'], ['卡顿', '待跟进'])
+  set('session-page-02', ['other-model'], [])
+  const models = (await api('/session-logs/models')).json
+  assert.deepEqual(models, { items: [{ value: 'demo-large', sessions: 2 }, { value: 'demo-small', sessions: 1 }, { value: 'other-model', sessions: 1 }], total: 3, page: 1, pageSize: 20 })
+  assert.deepEqual((await api('/session-logs/models?keyword=DEMO&page=2&pageSize=1')).json.items, [{ value: 'demo-small', sessions: 1 }])
+  assert.deepEqual((await api('/session-logs/tags?keyword=' + encodeURIComponent('跟'))).json.items, [{ value: '待跟进', sessions: 1 }])
+  assert.equal((await api('/session-logs/tags?pageSize=51')).status, 400)
+})
+
 async function seedMany(upload, count) {
   for (let i = 0; i < count; i++) {
     const id = `session-page-${String(i).padStart(2, '0')}`

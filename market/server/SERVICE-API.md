@@ -105,6 +105,8 @@
 | GET | `/users/:userId/plugins` | ✗ |
 | GET | `/users/:userId/rollouts` | ✗ |
 | GET / DELETE | `/session-logs` | ✗ |
+| GET | `/session-logs/models?keyword=&page=&pageSize=` | ✗ |
+| GET | `/session-logs/tags?keyword=&page=&pageSize=` | ✗ |
 | GET / PUT | `/session-logs/settings` | ✗ |
 | GET / DELETE | `/session-logs/:sessionId/:formatVersion` | ✗ |
 | GET | `/session-logs/:sessionId/:formatVersion/raw?format=` | ✗ |
@@ -397,6 +399,8 @@ PUT /api/v1/users/102/grants
 | PATCH | `/session-logs/:sessionId/:formatVersion` | `{ note?, tags? }`：后台给会话加的备注（最多 2000 字，空串或 `null` 清除）和标签（最多 10 个，每个 1-32 字，不含逗号和换行，去首尾空白并去重），可只给其一 → `{ note, tags, annotatedAt }`。日志内容不变，之后的上传也不覆盖。写一条 `session-log.annotated`（记标签和是否有备注，不记备注原文） |
 | DELETE | `/session-logs/:sessionId/:formatVersion` | 删除一个会话（先删原文对象，再删索引，**硬删除**，不可恢复），写操作记录 |
 | DELETE | `/session-logs` | 两种请求体：`{ sessions: [{ id, formatVersion }] }` 删除勾选的 1-100 个会话 → `{ ok, count, missing }`（已不存在的计入 `missing`），每删一个写一条 `session-log.deleted`；`{ from?, to }` 删除创建时间落在 `[from, to)` 的全部会话，写一条记录（含 `from`、`to`）。后台对每种删除都先弹窗确认 |
+| GET | `/session-logs/models?keyword=&page=&pageSize=` | 只读：后台模型筛选用，索引里会话用过的模型去重 → `{ items: [{ value, sessions }], total, page, pageSize }`，按会话数从多到少、再按名称排序；`keyword` 为片段（不区分大小写，可省略，最多 100 字），`pageSize` 1-50（缺省 20） |
+| GET | `/session-logs/tags?keyword=&page=&pageSize=` | 只读：后台标签筛选用，会话上的标签去重，返回与参数同上 |
 | GET / PUT | `/session-logs/settings` | `{ retentionDays }`：`null` 为永久保留（默认），或 1-36500 天；服务每小时删除最近上传早于该天数的会话，并写 `session-log.purged` 记录 |
 
 会话摘要里 `missingEvents` = `maxSeq + 1 - eventCount`，即中间没收到的事件数（客户端不会回补缺口）。

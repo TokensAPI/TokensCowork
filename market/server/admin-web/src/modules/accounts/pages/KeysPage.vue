@@ -16,6 +16,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import FormField from '@/components/FormField.vue'
+import FoldedNames from '@/components/FoldedNames.vue'
 import GrantsDialog from '@/components/GrantsDialog.vue'
 
 /**
@@ -59,7 +61,7 @@ onMounted(load)
 
 // Keys are named by their note, else by their masked value; the full value is only ever copied.
 const label = (key: MarketKey) => keyLabel([key], key.fingerprint)
-const names = (key: MarketKey) => (key.plugins.length ? key.plugins.map((id) => pluginName(plugins.value, id)).join('、') : '—')
+const names = (key: MarketKey) => key.plugins.map((id) => pluginName(plugins.value, id))
 const note = computed(() =>
   displayReady.value
     ? `共 ${keys.value.length} 个 Key。单独授权只对这个 Key 生效，与组织、用户授权互不影响。`
@@ -68,6 +70,7 @@ const note = computed(() =>
 
 // ── 登记 / 改备注 ───────────────────────────────────────────────
 const form = reactive({ open: false, editing: null as MarketKey | null, value: '', label: '', pending: false, error: '' })
+const formDirty = computed(() => form.open && (form.value.trim() !== '' || form.label.trim() !== (form.editing?.label ?? '')))
 function edit(key: MarketKey | null = null) {
   Object.assign(form, { open: true, editing: key, value: '', label: key?.label ?? '', pending: false, error: '' })
 }
@@ -166,7 +169,7 @@ const moreFor = (key: MarketKey) => [
             </template>
           </ElTableColumn>
           <ElTableColumn label="授权插件" min-width="200">
-            <template #default="{ row }">{{ names(row as MarketKey) }}</template>
+            <template #default="{ row }"><FoldedNames :names="names(row as MarketKey)" /></template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="200">
             <template #default="{ row }">
@@ -188,17 +191,16 @@ const moreFor = (key: MarketKey) => [
     close-label="关闭 Key 编辑"
     :pending="form.pending"
     :error="form.error"
+    :dirty="formDirty"
     @submit="saveForm"
     @close="closeForm"
   >
-    <div v-if="!form.editing" class="mb-3">
-      <label class="form-label" for="key-value">API Key</label>
-      <ElInput id="key-value" v-model="form.value" type="password" show-password autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-…" required />
-    </div>
-    <div class="mb-3">
-      <label class="form-label" for="key-label">备注</label>
+    <FormField v-if="!form.editing" label="API Key" for="key-value" :value="form.value" required :max="512" :pattern="/^sk-\S+$/u" pattern-message="API Key 应以 sk- 开头，不含空格">
+      <ElInput id="key-value" v-model="form.value" type="password" show-password autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-…" />
+    </FormField>
+    <FormField label="备注" for="key-label" :value="form.label" :max="120">
       <ElInput id="key-label" v-model="form.label" maxlength="120" placeholder="例如 某客户测试 Key" />
-    </div>
+    </FormField>
     <div class="form-hint text-break">{{ formNote }}</div>
   </FormDialog>
 

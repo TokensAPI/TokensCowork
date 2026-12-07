@@ -72,6 +72,11 @@ function togglePlugin(plugin: OrgPlugin) {
   busy.value = plugin.id
   void (async () => {
     try {
+      // Switching a plugin off hides it from every member at once: asked first.
+      if (plugin.enabled && !(await confirmAction({
+        title: `对本组织关闭「${plugin.displayName}」？`, ok: '关闭',
+        text: '关闭后本组织成员都看不到这个插件（有单独 Key 或用户授权的人除外）；可以随时重新开启。',
+      }))) return
       if (await runAction(() => request(pluginPath(plugin), { enabled: !plugin.enabled })))
         await reload(`${plugin.displayName} 已对本组织${plugin.enabled ? '关闭' : '开启'}。`)
     } finally {
@@ -95,6 +100,8 @@ const MEMBER_TABS: PickerTab[] = [{
   },
 }]
 const memberSelection = computed<PickerSelection>(() => ({ members: members.chosen }))
+const memberIds = (list: { id: number | string }[]) => list.map((item) => Number(item.id)).sort((a, b) => a - b).join()
+const membersDirty = computed(() => members.open && !!members.plugin && memberIds(members.chosen) !== memberIds(members.plugin.members))
 function editMembers(plugin: OrgPlugin) {
   Object.assign(members, { open: true, plugin, chosen: plugin.members.map(userItem), pending: false, error: '', serial: members.serial + 1 })
 }
@@ -164,7 +171,7 @@ async function saveMembers() {
     </ElTableColumn>
   </ListCard>
 
-  <FormDialog :open="members.open" id="members" kicker="指定成员" :title="members.plugin?.displayName ?? ''" close-label="关闭指定成员" scrollable :pending="members.pending" :error="members.error" @submit="saveMembers" @close="members.open = false">
+  <FormDialog :open="members.open" id="members" kicker="指定成员" :title="members.plugin?.displayName ?? ''" close-label="关闭指定成员" :dirty="membersDirty" :pending="members.pending" :error="members.error" @submit="saveMembers" @close="members.open = false">
     <div class="alert alert-info">不指定成员时本组织全员可见；指定后只有名单里的成员可见。清空名单即恢复全员可见。</div>
     <EntityPicker v-if="members.open" :key="members.serial" :selected="memberSelection" :tabs="MEMBER_TABS" :disabled="members.pending" @update:selected="(next) => (members.chosen = next.members ?? [])" />
     <template #footer>

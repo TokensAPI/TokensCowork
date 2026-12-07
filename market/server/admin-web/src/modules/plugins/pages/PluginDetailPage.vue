@@ -12,6 +12,7 @@ import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import PluginAvatar from '../components/PluginAvatar.vue'
 import CatalogDialog from '../components/CatalogDialog.vue'
 import AccessDialog from '../components/AccessDialog.vue'
+import FoldedList from '@/components/FoldedList.vue'
 import IconDialog from '../components/IconDialog.vue'
 import LifecycleDialog, { type Operation } from '../components/LifecycleDialog.vue'
 import PluginNotesList from '../components/PluginNotesList.vue'
@@ -207,21 +208,21 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           <div class="row g-3">
             <div class="col-md-4">
               <h4 class="scope-title">组织（{{ grantedOrganizations.length }}）</h4>
-              <ul v-if="grantedOrganizations.length" class="list-unstyled mb-0 grant-names">
-                <li v-for="org in grantedOrganizations" :key="org.id"><RouterLink :to="`/organizations/${org.id}`">{{ org.label }}</RouterLink><span v-if="!org.enabled" class="badge bg-secondary-lt ms-1">已停用</span></li>
-              </ul>
+              <FoldedList v-if="grantedOrganizations.length" :items="grantedOrganizations" class="list-unstyled mb-0 grant-names">
+                <template #default="{ item: org }"><RouterLink :to="`/organizations/${org.id}`">{{ org.label }}</RouterLink><span v-if="!org.enabled" class="badge bg-secondary-lt ms-1">已停用</span></template>
+              </FoldedList>
               <p v-else class="text-secondary mb-0">无</p>
             </div>
             <div class="col-md-4">
               <h4 class="scope-title">用户（{{ grantedUsers.length }}）</h4>
-              <ul v-if="grantedUsers.length" class="list-unstyled mb-0 grant-names">
-                <li v-for="user in grantedUsers" :key="user.id"><RouterLink :to="`/users/${user.id}`">{{ user.label }}</RouterLink></li>
-              </ul>
+              <FoldedList v-if="grantedUsers.length" :items="grantedUsers" class="list-unstyled mb-0 grant-names">
+                <template #default="{ item: user }"><RouterLink :to="`/users/${user.id}`">{{ user.label }}</RouterLink></template>
+              </FoldedList>
               <p v-else class="text-secondary mb-0">无</p>
             </div>
             <div class="col-md-4">
               <h4 class="scope-title">Key（{{ grantedKeys.length }}）</h4>
-              <ul v-if="grantedKeys.length" class="list-unstyled mb-0 grant-names"><li v-for="name in grantedKeys" :key="name">{{ name }}</li></ul>
+              <FoldedList v-if="grantedKeys.length" :items="grantedKeys" class="list-unstyled mb-0 grant-names"><template #default="{ item }">{{ item }}</template></FoldedList>
               <p v-else class="text-secondary mb-0">无</p>
             </div>
           </div>

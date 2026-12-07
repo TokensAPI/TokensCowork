@@ -5,7 +5,6 @@ import EntityPicker from '@/components/EntityPicker.vue'
 import { ElRadio, ElRadioGroup } from '@/core/ui'
 import { ApiError, request } from '@/core/api'
 import { runAction } from '@/core/feedback'
-import { confirmDiscard } from '@/core/confirm'
 import type { MarketPlugin } from '@/shared/plugins'
 import type { MarketKey, MarketUser, Organization } from '@/shared/directory'
 import { keyItem, organizationItem, searchDirectoryUsers, searchKeys, searchOrganizations, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
@@ -44,10 +43,9 @@ function open(plugin: MarketPlugin) {
   Object.assign(state, { open: true, plugin, visibility: plugin.visibility, selected, pending: false, error: '', serial: state.serial + 1 })
   state.baseline = draft()
 }
-async function close() {
-  if (state.pending) return
-  if (dirty() && !(await confirmDiscard())) return
-  state.open = false
+// FormDialog asks before a dialog with changes closes (`dirty`).
+function close() {
+  if (!state.pending) state.open = false
 }
 const summary = computed(() => {
   const [orgs, keys, users] = ['organizations', 'keys', 'users'].map((key) => ids(key).length)
@@ -82,7 +80,7 @@ defineExpose({ open, dirty })
     :subtitle="state.plugin?.package ?? ''"
     close-label="关闭访问范围"
     size="lg"
-    scrollable
+    :dirty="dirty()"
     :pending="state.pending"
     :error="state.error"
     @submit="save"

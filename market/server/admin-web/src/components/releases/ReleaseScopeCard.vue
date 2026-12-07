@@ -7,7 +7,8 @@ import { ICONS } from '@/components/icons'
 import AppIcon from '@/components/AppIcon.vue'
 import FormDialog from '@/components/FormDialog.vue'
 import EntityPicker from '@/components/EntityPicker.vue'
-import { organizationItem, searchOrganizations, searchTokensApiUsers, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
+import FoldedList from '@/components/FoldedList.vue'
+import { foldNames, organizationItem, searchOrganizations, searchTokensApiUsers, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 import { ElButton, ElInput, ElSlider } from '@/core/ui'
 
 /**
@@ -50,6 +51,8 @@ watch(() => props.release, (release, old) => {
 
 const orgList = (kind: Kind) => draft[kind]
 const userList = (kind: Kind) => (kind === 'early' ? draft.earlyUsers : draft.holdUsers)
+/** One list's organizations then users, as the card shows them (folded past 12). */
+const entries = (kind: Kind): { org?: number; user?: ReleaseUser }[] => [...orgList(kind).map((org) => ({ org })), ...userList(kind).map((user) => ({ user }))]
 function dropOrg(kind: Kind, id: number) {
   draft[kind] = draft[kind].filter((item) => item !== id)
 }
@@ -64,7 +67,7 @@ const SECTION: Record<Kind, { title: string; lead: string; empty: string }> = {
 
 /** The draft as three lines for a confirmation: 先发、其余的人、暂缓. */
 function planItems(full = props.release.status === 'full'): [string, string, string] {
-  const names = (ids: number[], users: ReleaseUser[]) => [...ids.map((id) => organizationLabel(props.organizations, id)), ...users.map(releaseUserLabel)].join('、') || '无'
+  const names = (ids: number[], users: ReleaseUser[]) => foldNames([...ids.map((id) => organizationLabel(props.organizations, id)), ...users.map(releaseUserLabel)])
   return [`先发：${names(draft.early, draft.earlyUsers)}`, `其余的人：${full ? '全部' : `${draft.percent}%`}`, `暂缓：${names(draft.hold, draft.holdUsers)}`]
 }
 /** After a save: the next copy from the server replaces the draft. */
@@ -128,18 +131,20 @@ function adderChoose(next: PickerSelection) {
               </div>
               <p class="text-secondary small mb-2">{{ SECTION[kind].lead }}</p>
               <p v-if="!orgList(kind).length && !userList(kind).length" class="text-secondary mb-0">{{ SECTION[kind].empty }}</p>
-              <ul v-else class="list-unstyled mb-0 scope-list">
-                <li v-for="id in orgList(kind)" :key="`o${id}`" class="scope-item">
-                  <span class="badge bg-secondary-lt">组织</span>
-                  <span class="text-break flex-fill">{{ organizationLabel(organizations, id) }}</span>
-                  <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${organizationLabel(organizations, id)}`" :disabled="busy" @click="dropOrg(kind, id)">移除</ElButton>
-                </li>
-                <li v-for="user in userList(kind)" :key="`u${user.id}`" class="scope-item">
-                  <span class="badge bg-azure-lt">用户</span>
-                  <span class="text-break flex-fill">{{ releaseUserLabel(user) }}<span v-if="user.organization?.name" class="text-secondary"> · {{ user.organization.name }}</span></span>
-                  <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${releaseUserLabel(user)}`" :disabled="busy" @click="dropUser(kind, user.id)">移除</ElButton>
-                </li>
-              </ul>
+              <FoldedList v-else :items="entries(kind)" class="list-unstyled mb-0 scope-list" item-class="scope-item">
+                <template #default="{ item }">
+                  <template v-if="item.org !== undefined">
+                    <span class="badge bg-secondary-lt">组织</span>
+                    <span class="text-break flex-fill">{{ organizationLabel(organizations, item.org) }}</span>
+                    <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${organizationLabel(organizations, item.org)}`" :disabled="busy" @click="dropOrg(kind, item.org)">移除</ElButton>
+                  </template>
+                  <template v-else-if="item.user">
+                    <span class="badge bg-azure-lt">用户</span>
+                    <span class="text-break flex-fill">{{ releaseUserLabel(item.user) }}<span v-if="item.user.organization?.name" class="text-secondary"> · {{ item.user.organization.name }}</span></span>
+                    <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${releaseUserLabel(item.user)}`" :disabled="busy" @click="dropUser(kind, item.user.id)">移除</ElButton>
+                  </template>
+                </template>
+              </FoldedList>
             </div>
           </div>
           <div v-else class="col-lg-4">

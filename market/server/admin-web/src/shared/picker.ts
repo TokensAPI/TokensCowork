@@ -92,3 +92,22 @@ export function localSearch(items: () => PickerItem[], text: (item: PickerItem) 
     return { items: matched.slice((at - 1) * PICKER_PAGE_SIZE, at * PICKER_PAGE_SIZE), total: matched.length }
   }
 }
+
+/** What the indexed session logs carry, for the list's filters (GET /session-logs/models | /tags). */
+const sessionValues = (column: 'models' | 'tags'): PickerSearch => async (keyword, at) => {
+  const result = await request<{ items: { value: string; sessions: number }[]; total: number }>(page(`/api/v1/session-logs/${column}`, keyword, at))
+  return { items: result.items.map((item) => ({ id: item.value, label: item.value, detail: `${item.sessions} 个会话` })), total: result.total }
+}
+export const searchSessionModels = sessionValues('models')
+export const searchSessionTags = sessionValues('tags')
+
+/** A plugin by its name, with its package as the second line. */
+export const pluginItem = (plugin: { id: string; displayName: string; package?: string; state?: string }): PickerItem => ({
+  id: plugin.id, label: plugin.displayName || plugin.id, detail: plugin.package ?? '', badge: plugin.state && plugin.state !== 'published' && plugin.state !== 'builtin' ? '未上架' : '',
+})
+
+/** Names run together for a sentence (a confirmation): the first `limit`, then 「等 N 个」. */
+export function foldNames(names: string[], limit = 12, none = '无') {
+  if (!names.length) return none
+  return names.length > limit ? `${names.slice(0, limit).join('、')} 等 ${names.length} 个` : names.join('、')
+}

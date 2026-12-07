@@ -132,7 +132,9 @@ describe('the 版本发布 list', () => {
     expect(dialog.find('.release-choice').exists()).toBe(false)
     await dialog.find('#release-version').setValue('0.8')
     await dialog.find('form').trigger('submit')
-    expect(dialog.find('output[role="alert"]').text()).toBe('版本号须为稳定版格式 x.y.z')
+    // The mistake shows under the field, and nothing is sent.
+    expect(dialog.find('.field-error').text()).toBe('版本号须为稳定版格式 x.y.z')
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([])
     await dialog.find('#release-version').setValue('v0.8.1')
     await dialog.find('form').trigger('submit')
     await settle()

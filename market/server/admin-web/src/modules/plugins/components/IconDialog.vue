@@ -120,6 +120,7 @@ defineExpose({ open })
     close-label="关闭插件图标"
     submit-label="保存图标"
     :submit-disabled="!state.chosen"
+    :dirty="!!state.chosen"
     :pending="state.pending"
     :error="state.error"
     @submit="save"

@@ -104,9 +104,9 @@ async function pick(next: string) {
   if (dirty() && !(await confirmDiscard())) return
   show(next)
 }
-async function close() {
+// FormDialog asks before a dialog with unsaved text closes (`dirty`).
+function close() {
   if (state.pending) return
-  if (dirty() && !(await confirmDiscard())) return
   state.open = false
   state.serial++
 }
@@ -171,7 +171,7 @@ defineExpose({ open, dirty })
     close-label="关闭更新说明"
     submit-label="保存这一版"
     size="lg"
-    scrollable
+    :dirty="dirty()"
     :submit-disabled="state.loading || !current || !dirty()"
     :pending="state.pending"
     :error="state.error"
@@ -188,7 +188,7 @@ defineExpose({ open, dirty })
       <template v-else>
         <div class="mb-3">
           <label class="form-label" for="notes-version">版本</label>
-          <ElSelect id="notes-version" :model-value="state.version" class="w-100" :disabled="state.pending" @update:model-value="pick">
+          <ElSelect id="notes-version" :model-value="state.version" class="w-100" filterable :disabled="state.pending" @update:model-value="pick">
             <ElOption v-for="(item, index) in state.list.items" :key="item.version" :value="item.version" :label="optionText(item, index)" />
           </ElSelect>
           <div class="form-hint">应用里显示后台填写的内容；没有填写时显示从安装包更新记录取出的内容。中文、英文分别判断。</div>
