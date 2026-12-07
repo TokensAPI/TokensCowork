@@ -3,6 +3,7 @@ import { bearer } from '../http/request.js'
 import { fingerprint } from '../security/key-fingerprint.js'
 import { openKey, sealKey } from '../security/key-vault.js'
 import { auditStatements } from './audit.js'
+import { cacheFor } from './session-log-cache.js'
 import { invalid } from './plugins.js'
 import { accountOrganizations, ORGANIZATION_FILTER_LIMIT } from './users.js'
 
@@ -168,6 +169,9 @@ async function store(env, { batch, id, formatVersion }, { keyFingerprint, sealed
     client: batch.client, account: batch.account, events: fresh,
   })))
   await env.MARKET_SESSION_LOG_STORE.put(key, object)
+  // put() replaces an object of the same name (a session deleted and uploaded again): the console
+  // must not answer from the copy it read before.
+  forgetObjects(env, key)
 
   const summary = summarize(fresh)
   let models = []
@@ -206,6 +210,8 @@ async function store(env, { batch, id, formatVersion }, { keyFingerprint, sealed
         max_seq=(SELECT COALESCE(MAX(seq),-1) FROM session_log_events WHERE session_id=?1 AND format_version=?2)
       WHERE session_id=?1 AND format_version=?2`).bind(id, formatVersion),
   ])
+  // The session may have gained a Key or a later use of one; the detail pages work it out again.
+  forgetSessionContext(env, id, formatVersion)
   return { stored: fresh.length, duplicates: batch.events.length - fresh.length }
 }
 
@@ -391,28 +397,88 @@ async function sessionRow(env, id, formatVersion) {
   return row
 }
 
-// One stored batch, parsed; null when the object is gone or unreadable.
-async function readObject(env, key) {
+// Parsed batches the console read recently, so paging through a session inflates and parses each
+// batch object once instead of once per page. Bounded by the inflated JSON size of what is kept
+// (OBJECT_CACHE_BYTES; parsed objects take roughly two to three times that in the heap), dropped
+// after OBJECT_CACHE_IDLE without a read, and told about every put and delete the service makes.
+// One cache per object store, so separate stores (tests, a reconfigured binding) never share one.
+const OBJECT_CACHE_BYTES = 32 * MiB
+const OBJECT_CACHE_IDLE = 5 * 60 * 1000
+const objectCaches = new WeakMap()
+const objectCache = env => cacheFor(objectCaches, env.MARKET_SESSION_LOG_STORE, { maxBytes: OBJECT_CACHE_BYTES, idleMs: OBJECT_CACHE_IDLE })
+function forgetObjects(env, keyOrPrefix, { prefix = false } = {}) {
+  const cache = objectCaches.get(env.MARKET_SESSION_LOG_STORE)
+  if (cache) prefix ? cache.forgetPrefix(keyOrPrefix) : cache.forget(keyOrPrefix)
+}
+
+// One stored batch as { events: Map(seq -> event), header }; null when the object is gone or
+// unreadable (a missing object is not cached, so it is looked for again next time). Only the
+// detail pages pass `cached`; the whole-session download always reads storage, so it stays the
+// authoritative copy and never flushes the session being paged through.
+async function readObject(env, key, { cached: useCache = false } = {}) {
+  const cache = objectCache(env)
+  const cached = useCache ? cache.get(key) : undefined
+  if (cached) return cached
+  const generation = cache.generation
   const bytes = await env.MARKET_SESSION_LOG_STORE.get(key)
   if (!bytes) return null
-  try { return JSON.parse(new TextDecoder().decode(await gunzip(bytes, 64 * MiB))) } catch { return null }
+  let object, size
+  try {
+    const json = await gunzip(bytes, 64 * MiB)
+    size = json.byteLength
+    object = JSON.parse(new TextDecoder().decode(json))
+  } catch { return null }
+  const parsed = {
+    events: new Map((Array.isArray(object?.events) ? object.events : []).map(event => [event.seq, event])),
+    header: object && typeof object === 'object' ? { version: object.version, sessionFormatVersion: object.sessionFormatVersion,
+      session: object.session, client: object.client, account: object.account } : null,
+  }
+  // Something was forgotten while this read ran (a delete or a re-upload): answer this request
+  // with what was read, but do not keep it.
+  if (useCache && cache.generation === generation) cache.set(key, parsed, size)
+  return parsed
 }
 // The index says which object holds each seq; an overlapping batch never stored a copy twice, so
 // taking each seq from its indexed object is the merge. Returns the events in seq order and the
 // header (version, session, client, account) of the object that holds the newest seq.
-async function readEvents(env, rows, headerKey) {
+async function readEvents(env, rows, headerKey, options) {
   const objects = new Map()
-  let header = null
-  for (const key of new Set([...rows.map(item => item.object_key), ...(headerKey ? [headerKey] : [])])) {
-    const object = await readObject(env, key)
-    objects.set(key, new Map((Array.isArray(object?.events) ? object.events : []).map(event => [event.seq, event])))
-    if (key === headerKey && object) header = { version: object.version, sessionFormatVersion: object.sessionFormatVersion,
-      session: object.session, client: object.client, account: object.account }
-  }
+  for (const key of new Set([...rows.map(item => item.object_key), ...(headerKey ? [headerKey] : [])]))
+    objects.set(key, await readObject(env, key, options))
   return {
-    header,
-    events: rows.map(item => objects.get(item.object_key).get(item.seq) ?? { seq: item.seq, time: item.time, type: item.type, unavailable: true }),
+    header: headerKey ? objects.get(headerKey)?.header ?? null : null,
+    events: rows.map(item => objects.get(item.object_key)?.events.get(item.seq) ?? { seq: item.seq, time: item.time, type: item.type, unavailable: true }),
   }
+}
+
+// What a detail page says about the session's Keys depends on the session, not on the page. The
+// first page (which is also the audited one) always works it out afresh and keeps it here; the
+// following pages reuse it for SESSION_CONTEXT_IDLE. An upload to the session or its deletion
+// drops it. Holds the opened Keys of at most SESSION_CONTEXT_LIMIT sessions -- the same Keys the
+// console was just shown.
+const SESSION_CONTEXT_IDLE = 5 * 60 * 1000
+const SESSION_CONTEXT_LIMIT = 64
+const contextCaches = new WeakMap()
+const contextCache = env => cacheFor(contextCaches, env.MARKET_SESSION_LOG_DB,
+  { maxBytes: Infinity, maxEntries: SESSION_CONTEXT_LIMIT, idleMs: SESSION_CONTEXT_IDLE })
+function forgetSessionContext(env, id, formatVersion) {
+  contextCaches.get(env.MARKET_SESSION_LOG_DB)?.forget(target(id, formatVersion))
+}
+async function sessionContext(env, row, fresh) {
+  const cache = contextCache(env)
+  const name = target(row.session_id, row.format_version)
+  const cached = fresh ? undefined : cache.get(name)
+  // The latest Key is on the row, which every page reads anew; a context that does not know it
+  // is out of date.
+  if (cached && cached.fingerprints.has(row.key_fingerprint ?? null)) return cached
+  const generation = cache.generation
+  const used = (await env.MARKET_SESSION_LOG_DB.prepare(
+    'SELECT key_fingerprint,first_used_at,last_used_at FROM session_log_keys WHERE session_id=? AND format_version=? ORDER BY first_used_at,key_fingerprint',
+  ).bind(row.session_id, row.format_version).all()).results
+  const keys = await describeKeys(env, [row.key_fingerprint, ...used.map(item => item.key_fingerprint)])
+  const context = { used, keys, fingerprints: new Set([row.key_fingerprint ?? null, ...used.map(item => item.key_fingerprint)]) }
+  if (cache.generation === generation) cache.set(name, context)
+  return context
 }
 const newestObject = async (env, id, formatVersion) => (await env.MARKET_SESSION_LOG_DB.prepare(
   'SELECT object_key FROM session_log_events WHERE session_id=? AND format_version=? ORDER BY seq DESC LIMIT 1',
@@ -435,12 +501,9 @@ export async function sessionLogDetail(env, segments, url, actor) {
   const { results } = await env.MARKET_SESSION_LOG_DB.prepare(
     'SELECT seq,object_key,time,type FROM session_log_events WHERE session_id=? AND format_version=? AND seq>? ORDER BY seq LIMIT ?',
   ).bind(id, formatVersion, after, limit).all()
-  const { header, events } = await readEvents(env, results, opening ? await newestObject(env, id, formatVersion) : null)
+  const { header, events } = await readEvents(env, results, opening ? await newestObject(env, id, formatVersion) : null, { cached: true })
   if (opening) await env.MARKET_DB.batch(auditStatements(env, 'session-log.viewed', target(id, formatVersion), {}, actor))
-  const used = (await env.MARKET_SESSION_LOG_DB.prepare(
-    'SELECT key_fingerprint,first_used_at,last_used_at FROM session_log_keys WHERE session_id=? AND format_version=? ORDER BY first_used_at,key_fingerprint',
-  ).bind(id, formatVersion).all()).results
-  const keys = await describeKeys(env, [row.key_fingerprint, ...used.map(item => item.key_fingerprint)])
+  const { used, keys } = await sessionContext(env, row, opening)
   return {
     session: sessionView(row, keys),
     keys: used.map(item => ({ key: keys.text.get(item.key_fingerprint) ?? null, fingerprint: item.key_fingerprint,
@@ -486,8 +549,10 @@ export async function sessionLogRaw(env, segments, url, actor) {
 // Objects first: a failure then leaves an index row to retry the deletion from, never an orphan.
 async function removeSession(env, row) {
   for (const key of await env.MARKET_SESSION_LOG_STORE.list(row.object_prefix)) await env.MARKET_SESSION_LOG_STORE.delete(key)
+  forgetObjects(env, row.object_prefix, { prefix: true })
   await env.MARKET_SESSION_LOG_DB.prepare('DELETE FROM session_log_sessions WHERE session_id=? AND format_version=?')
     .bind(row.session_id, row.format_version).run()
+  forgetSessionContext(env, row.session_id, row.format_version)
 }
 
 export async function deleteSessionLog(env, segments, actor) {

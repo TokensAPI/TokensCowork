@@ -591,3 +591,97 @@ test('writes need a signed-in platform administrator: anonymous 401, organizatio
   assert.deepEqual(rows('SELECT note FROM session_log_sessions'), [{ note: null }])
   assert.equal((await api(`/session-logs/${SESSION_ID}/4`, { method: 'PATCH', data: { note: 'ok' }, cookie })).status, 200)
 })
+
+// T0121: paging through a session inflates each batch object once.
+function countReads(env) {
+  const store = env.MARKET_SESSION_LOG_STORE, get = store.get.bind(store), reads = []
+  store.get = async key => { reads.push(key); return get(key) }
+  return reads
+}
+async function pageThrough(api, id, limit) {
+  const pages = []
+  for (let after = -1; after !== null;) {
+    const page = (await api(`/session-logs/${id}/4?after=${after}&limit=${limit}`)).json
+    pages.push(page)
+    after = page.next
+  }
+  return pages
+}
+
+test('paging reads each batch object once and answers exactly as the uncached read; only the first page is audited', async t => {
+  const { upload, api, env } = await fixture(t)
+  for (let b = 0; b < 3; b++) await upload(batch(Array.from({ length: 10 }, (_, i) => event(b * 10 + i)), { afterSeq: b * 10 - 1 }))
+  const reads = countReads(env)
+  const cold = await pageThrough(api, SESSION_ID, 4)
+  assert.equal(cold.length, 8)
+  // Three batches, each read once, though eight pages touched them.
+  assert.equal(reads.length, 3)
+  assert.equal(new Set(reads).size, 3)
+  const warm = await pageThrough(api, SESSION_ID, 4)
+  assert.equal(reads.length, 3)
+  assert.deepEqual(warm, cold)
+  assert.deepEqual(cold.flatMap(page => page.events.map(item => item.seq)), Array.from({ length: 30 }, (_, i) => i))
+  // The same events and header as the whole-session download.
+  const raw = JSON.parse(await (await worker.fetch(new Request(`${ORIGIN}/api/v1/session-logs/${SESSION_ID}/4/raw`,
+    { headers: { origin: ORIGIN, authorization: 'Bearer fixture-admin' } }), env, {})).text())
+  assert.deepEqual(cold.flatMap(page => page.events), raw.events)
+  assert.deepEqual(cold[0].header.session, raw.session)
+  for (const page of cold) {
+    assert.equal(page.keys.length, 1)
+    assert.equal(page.keys[0].key, KEY)
+    assert.equal(page.session.key, KEY)
+    assert.equal(page.session.eventCount, 30)
+  }
+  assert.ok('header' in cold[0] && cold.slice(1).every(page => !('header' in page)))
+  const viewed = (await api('/audit')).json.items.filter(item => item.action === 'session-log.viewed')
+  assert.equal(viewed.length, 2)
+})
+
+test('the same pages read through a cold cache and a warm one are identical to a fresh process', async t => {
+  const { upload, api, env, dir } = await fixture(t)
+  for (let b = 0; b < 2; b++) await upload(batch(Array.from({ length: 6 }, (_, i) => event(b * 6 + i)), { afterSeq: b * 6 - 1 }))
+  await pageThrough(api, SESSION_ID, 5)
+  const warm = await pageThrough(api, SESSION_ID, 5)
+  // A new store object over the same files has a cache of its own, so this reads storage again.
+  env.MARKET_SESSION_LOG_STORE = createLocalObjectStore(resolve(dir, 'objects'))
+  const reads = countReads(env)
+  const fresh = await pageThrough(api, SESSION_ID, 5)
+  assert.equal(reads.length, 2)
+  assert.equal(warm.length, 3)
+  assert.deepEqual(fresh, warm)
+})
+
+test('a later page sees an upload made while paging: new events and the new Key', async t => {
+  const { upload, api } = await fixture(t)
+  await upload(batch([event(0), event(1), event(2)]))
+  const first = (await api(`/session-logs/${SESSION_ID}/4?limit=2`)).json
+  assert.equal(first.keys.length, 1)
+  await upload(batch([event(3)], { afterSeq: 2 }), { key: OTHER_KEY })
+  const rest = (await api(`/session-logs/${SESSION_ID}/4?after=${first.next}&limit=10`)).json
+  assert.deepEqual(rest.events.map(item => item.seq), [2, 3])
+  assert.deepEqual(rest.keys.map(item => item.key).sort(), [KEY, OTHER_KEY].sort())
+  assert.equal(rest.session.key, OTHER_KEY)
+})
+
+test('a deleted session never comes back from the cache, even when the same object name is uploaded again', async t => {
+  const { upload, api, env } = await fixture(t)
+  const text = word => event(0, 'user/message', { content: [{ type: 'text', text: word }] })
+  await upload(batch([text('before')]))
+  assert.equal((await api(`/session-logs/${SESSION_ID}/4`)).json.events[0].data.content[0].text, 'before')
+  assert.equal((await api(`/session-logs/${SESSION_ID}/4`, { method: 'DELETE' })).status, 200)
+  assert.equal((await api(`/session-logs/${SESSION_ID}/4`)).status, 404)
+  assert.equal((await api(`/session-logs/${SESSION_ID}/4?after=-1&limit=5`)).status, 404)
+  // Same session, same seq range: the same object key as before, with other content.
+  await upload(batch([text('after')]))
+  const again = (await api(`/session-logs/${SESSION_ID}/4`)).json
+  assert.equal(again.events[0].data.content[0].text, 'after')
+  assert.equal(again.header.session.id, SESSION_ID)
+
+  // The retention job forgets what it removed as well.
+  await api(`/session-logs/${SESSION_ID}/4`)
+  await api('/session-logs/settings', { method: 'PUT', data: { retentionDays: 1 } })
+  env.MARKET_SESSION_LOG_DB.database.prepare('UPDATE session_log_sessions SET last_received_at=0').run()
+  assert.equal(await purgeExpiredSessionLogs(env), 1)
+  await upload(batch([text('third')]))
+  assert.equal((await api(`/session-logs/${SESSION_ID}/4`)).json.events[0].data.content[0].text, 'third')
+})
