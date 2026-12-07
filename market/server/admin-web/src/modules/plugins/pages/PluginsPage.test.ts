@@ -6,7 +6,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { state } from '@/core/session'
 import { ElOption, ElSelect } from '@/core/ui'
-import { answer, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
+import { answer, dialogOf, fakeMarket, isOpen, pickerOptions, settle, type Reply } from '@/core/test-support'
 
 const COUNTS = { all: 3, builtin: 1, market: 2, published: 1, draft: 1, archived: 0, deleted: 0 }
 const PLUGINS = [
@@ -25,6 +25,7 @@ function market(override: (path: string, init: RequestInit) => Reply | undefined
     if (path === '/api/v1/organizations') return { body: { items: ORGS, syncReady: true } }
     if (path === '/api/v1/keys') return { body: { items: [{ fingerprint: 'f'.repeat(64), label: '客户 Key', apiKey: null, plugins: [] }], displayReady: true } }
     if (path === '/api/v1/users') return { body: { items: [], searchReady: true } }
+    if (path.startsWith('/api/v1/organizations/lookup?')) return { body: { items: ORGS, total: 2, page: 1, pageSize: 20 } }
     return { body: { ok: true } }
   })
 }
@@ -77,7 +78,12 @@ describe('the plugin page', () => {
     const dialog = dialogOf(page, 'plugin')
     expect(isOpen(dialog)).toBe(true)
     expect(dialog.find('.access-summary').text()).toBe('受限 · 2 个组织 · 1 个 Key · 0 个用户')
-    await dialog.findAll('input[type="checkbox"]')[0]!.setValue(false)
+    // The tabs count what is chosen; the chosen organizations are chips, and marked in the results.
+    expect(dialog.findAll('.picker-tabs .el-tabs__item').map((tab) => tab.text())).toEqual(['组织2', 'Key1', '用户0'])
+    expect(dialog.findAll('.picker-chip').map((chip) => chip.text())).toEqual(['测试组织 #101×', '停用组织 #103×'])
+    expect(pickerOptions(dialog)).toEqual(['✓ 测试组织 #101 已选', '✓ 停用组织 #103 已停用 已选'])
+    await dialog.find('[aria-label="移除 测试组织 #101"]').trigger('click')
+    expect(dialog.find('.access-summary').text()).toBe('受限 · 1 个组织 · 1 个 Key · 0 个用户')
     // Closing with a change asks first; keeping on editing leaves the dialog open.
     await dialog.find('.btn-close').trigger('click')
     await settle()

@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
-import { ElButton, ElInput, ElTableColumn } from '@/core/ui'
+import { ElTableColumn } from '@/core/ui'
+import { userItem, type PickerItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 import type { Organization } from '@/shared/directory'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import EntityPicker from '@/components/EntityPicker.vue'
 
 /**
  * What one organization's members are offered (GET /api/v1/organizations/{id}/plugins): every plugin
@@ -79,35 +81,26 @@ function togglePlugin(plugin: OrgPlugin) {
 }
 
 // ── Members of one granted plugin ──────────────────────────────────────────
-interface Member {
-  id: number
-  name: string
-  username?: string
-}
-const members = reactive({
-  open: false, plugin: null as OrgPlugin | null, chosen: new Map<number, string>(), keyword: '', searching: false, found: null as Member[] | null, more: false, pending: false, error: '',
-})
+// Found through TokensAPI's search, answered for this organization only (a keyword is needed).
+const members = reactive({ open: false, plugin: null as OrgPlugin | null, chosen: [] as PickerItem[], pending: false, error: '', serial: 0 })
 const showError = (message: string, cause: unknown) => {
   if (!(cause instanceof ApiError && cause.status === 401)) members.error = message
 }
+const MEMBER_TABS: PickerTab[] = [{
+  key: 'members', title: '成员', placeholder: '用户名、显示名或用户 ID', needsKeyword: true,
+  search: async (keyword) => {
+    const found = await request<{ items: { id: number; name: string; username?: string }[]; more?: boolean }>(
+      `/api/v1/organizations/${props.organizationId}/members?keyword=${encodeURIComponent(keyword)}`)
+    return { items: found.items.map(userItem), more: !!found.more }
+  },
+}]
+const memberSelection = computed<PickerSelection>(() => ({ members: members.chosen }))
 function editMembers(plugin: OrgPlugin) {
-  Object.assign(members, { open: true, plugin, chosen: new Map(plugin.members.map((member) => [member.id, member.name])), keyword: '', searching: false, found: null, more: false, pending: false, error: '' })
-}
-async function searchMembers() {
-  const keyword = members.keyword.trim()
-  if (!keyword || members.searching) return
-  members.searching = true
-  members.error = ''
-  await runAction(async () => {
-    const found = await request<{ items: Member[]; more?: boolean }>(`/api/v1/organizations/${props.organizationId}/members?keyword=${encodeURIComponent(keyword)}`)
-    members.found = found.items
-    members.more = !!found.more
-  }, { onError: showError })
-  members.searching = false
+  Object.assign(members, { open: true, plugin, chosen: plugin.members.map(userItem), pending: false, error: '', serial: members.serial + 1 })
 }
 async function saveMembers() {
   const plugin = members.plugin!
-  const ids = [...members.chosen.keys()]
+  const ids = members.chosen.map((item) => Number(item.id))
   if (!ids.length && plugin.members.length && !(await confirmAction({
     title: `清空「${plugin.displayName}」的可见成员？`, ok: '清空并保存',
     text: `清空后 ${plugin.displayName} 对本组织全员可见，不再只限名单上的 ${plugin.members.length} 位成员；只影响本组织。`,
@@ -173,24 +166,9 @@ async function saveMembers() {
 
   <FormDialog :open="members.open" id="members" kicker="指定成员" :title="members.plugin?.displayName ?? ''" close-label="关闭指定成员" scrollable :pending="members.pending" :error="members.error" @submit="saveMembers" @close="members.open = false">
     <div class="alert alert-info">不指定成员时本组织全员可见；指定后只有名单里的成员可见。清空名单即恢复全员可见。</div>
-    <label class="form-label" for="member-lookup">搜索本组织成员</label>
-    <div class="d-flex gap-2">
-      <ElInput id="member-lookup" v-model="members.keyword" type="search" maxlength="100" placeholder="用户名、显示名或用户 ID" @keydown.enter.prevent="searchMembers" />
-      <ElButton :loading="members.searching" @click="searchMembers">搜索</ElButton>
-    </div>
-    <div class="d-flex flex-wrap gap-2 mt-2 member-found">
-      <ElButton v-for="user in members.found ?? []" :key="user.id" size="small" @click="members.chosen.set(user.id, user.name)">
-        + {{ user.name }}{{ user.username && user.username !== user.name ? ' · ' + user.username : '' }} (#{{ user.id }})
-      </ElButton>
-      <p v-if="members.found && !members.found.length" class="text-secondary m-0">没有找到本组织的匹配成员。</p>
-      <p v-if="members.more" class="text-secondary m-0">匹配的人较多，只查了前 100 个，可换更具体的关键词。</p>
-    </div>
-    <div class="form-label mt-3">可见成员（点击移除）</div>
-    <div class="d-flex flex-wrap gap-2 member-chosen">
-      <ElButton v-for="[id, name] in [...members.chosen]" :key="id" size="small" :aria-label="`移除 ${name} (#${id})`" @click="members.chosen.delete(id)">{{ name }} (#{{ id }}) ✕</ElButton>
-    </div>
+    <EntityPicker v-if="members.open" :key="members.serial" :selected="memberSelection" :tabs="MEMBER_TABS" :disabled="members.pending" @update:selected="(next) => (members.chosen = next.members ?? [])" />
     <template #footer>
-      <span class="text-secondary members-summary">{{ members.chosen.size ? `只有这 ${members.chosen.size} 位成员可见` : '本组织全员可见' }}</span>
+      <span class="text-secondary members-summary">{{ members.chosen.length ? `只有这 ${members.chosen.length} 位成员可见` : '本组织全员可见' }}</span>
     </template>
   </FormDialog>
 </template>

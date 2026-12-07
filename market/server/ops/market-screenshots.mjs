@@ -50,6 +50,9 @@ const VARIANTS = ALL_VARIANTS.filter(variant => chosenVariants.size ? chosenVari
 const pageReady = title => `document.querySelector('main .page-title')?.textContent === ${JSON.stringify(title)}`
 const rowsReady = title => `${pageReady(title)} && document.querySelectorAll('main tbody tr').length > 0`
 const clickFirst = selector => `document.querySelector(${JSON.stringify(selector)}).click()`
+// Types into an input as a person would (the picker waits a moment, then searches), and waits for the answer.
+const typeInto = (selector, text) => `{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(text)}
+  input.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(done => setTimeout(done, 900)) }`
 // Clicks the visible button that reads `text`.
 const clickText = text => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)} && b.offsetParent).click()`
 const detailReady = `document.querySelectorAll('main .log-turn').length > 0`
@@ -62,6 +65,9 @@ function pages(origin, docs, rollout) {
   return [
     { name: 'plugins', url: `${admin}#plugins`, ready: rowsReady('插件列表') },
     { name: 'plugins-access', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('访问范围') },
+    // The same dialog on its Key tab: each Key by its note and masked value.
+    { name: 'plugins-access-keys', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${row('访问范围')}
+      await new Promise(done => setTimeout(done, 500)); document.querySelectorAll('[data-dialog=plugin] .picker-tabs .el-tabs__item')[1].click() })()` },
     { name: 'plugins-catalog', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('编辑资料') },
     { name: 'plugins-icon', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('图标') },
     { name: 'plugins-lifecycle', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('下架') },
@@ -82,6 +88,10 @@ function pages(origin, docs, rollout) {
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
     // 「按人看」: an organization and a user with their plugins, rollout lists and recent changes (the seeds put both on lists).
     { name: 'organization-detail', url: `${admin}#organizations/101`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
+    // 指定成员 of a plugin granted to the organization, searching its members.
+    { name: 'organization-members', url: `${admin}#organizations/101`, ready: `!!document.querySelector('main [aria-label$=" 指定成员"]')`, action: `(async () => {
+      ${clickFirst('main [aria-label$=" 指定成员"]')}; await new Promise(done => setTimeout(done, 400))
+      ${typeInto('[data-dialog=members] .picker-search input', '演示')} })()` },
     { name: 'user-detail', url: `${admin}#users/6001`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
     { name: 'users', url: `${admin}#users`, ready: rowsReady('用户') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
@@ -101,6 +111,10 @@ function pages(origin, docs, rollout) {
     { name: 'app-release-rolling', url: `${admin}#app-releases/0.8.0`, ready: releaseReady },
     { name: 'app-release-draft', url: `${admin}#app-releases/0.8.1`, ready: releaseReady },
     { name: 'app-release-add', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: clickFirst('.scope-hold button') },
+    // The same picker on its 用户 tab, searching the fictional TokensAPI crowd.
+    { name: 'app-release-add-users', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: `(async () => { ${clickFirst('.scope-early button')}
+      await new Promise(done => setTimeout(done, 400)); document.querySelectorAll('[data-dialog=release-adder] .picker-tabs .el-tabs__item')[1].click()
+      await new Promise(done => setTimeout(done, 200)); ${typeInto('[data-dialog=release-adder] .picker-search input', '演示成员')} })()` },
     { name: 'app-release-confirm', url: `${admin}#app-releases/0.8.1`, ready: releaseReady, action: clickText('开始发布') },
     { name: 'app-releases-create', url: `${admin}#app-releases`, ready: rowsReady('版本发布'), action: clickFirst('.page-header .page-primary') },
     // A plugin's 版本发布: its switch and versions, the two switch confirmations, a version rolling and one still a draft.
@@ -150,7 +164,7 @@ function samplePng(width = 640, height = 220) {
 /* ── The local QA server ─────────────────────────────── */
 async function startServer() {
   const child = spawn(process.execPath, ['ops/market-dev.mjs', '--offline'], {
-    cwd: root, env: { ...process.env, MARKET_DEV_PORT: '0', MARKET_DEV_ADMIN_TOKEN: TOKEN, MARKET_DEV_DATA_DIR: '', MARKET_DEV_PLUGIN_ROLLOUT_DEMO: '1' },
+    cwd: root, env: { ...process.env, MARKET_DEV_PORT: '0', MARKET_DEV_ADMIN_TOKEN: TOKEN, MARKET_DEV_DATA_DIR: '', MARKET_DEV_PLUGIN_ROLLOUT_DEMO: '1', MARKET_DEV_USER_CROWD_DEMO: '1' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   })
   let output = ''
@@ -233,13 +247,27 @@ async function seedNotes(origin) {
   if (version) await api(`/plugins/${plugin.id}/notes/${version}`, { method: 'PUT', body: JSON.stringify({ zh: '- 后台补写的说明（示例数据）\n- 新增 **批量导出**，旧版本也能看到' }) })
 }
 
-// Enough fictional organizations and Keys that their lists (and 授权's 按组织 / 按 Key) run past one
-// page, so the pager is on screen.
+// Enough fictional organizations, Keys and users that their lists (and 授权's 按组织 / 按 Key) run past
+// one page and the pickers page on: 64 organizations, 52 Keys, 210 users in the directory. The first
+// plugin on the plugin page is then restricted to many of each (its 访问范围 folds its chips), and the
+// first restricted plugin is granted to organization 101 with a few named members (指定成员).
 async function seedLongLists(origin) {
-  const api = (path, method, data) => fetch(origin + '/api/v1' + path, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
-  for (let i = 1; i <= 24; i++) {
-    await api(`/organizations/${9000 + i}`, 'PUT', { name: `演示组织 ${String(i).padStart(2, '0')}（虚构）`, enabled: i % 7 !== 0 })
-    await api('/keys', 'POST', { key: `sk-demo-${randomBytes(8).toString('hex')}`, label: `演示 Key ${String(i).padStart(2, '0')}` })
+  const api = (path, method, data) => fetch(origin + '/api/v1' + path, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }) }).then(response => response.json())
+  for (let i = 1; i <= 64; i++) await api(`/organizations/${9000 + i}`, 'PUT', { name: `演示组织 ${String(i).padStart(2, '0')}（虚构）`, enabled: i % 7 !== 0 })
+  const keys = []
+  for (let i = 1; i <= 52; i++) keys.push((await api('/keys', 'POST', { key: `sk-demo-${randomBytes(12).toString('hex')}`, label: i % 6 ? `演示 Key ${String(i).padStart(2, '0')}` : '' })).fingerprint)
+  for (let i = 1; i <= 210; i++) await api(`/users/${7000 + i}`, 'PUT', { name: `演示成员 ${String(i).padStart(3, '0')}（虚构）` })
+  const { items } = await api('/plugins?page=1&pageSize=20')
+  const first = items.find(item => item.category !== 'builtin')
+  if (first) await api(`/plugins/${first.id}/access`, 'PUT', { visibility: 'restricted', revision: first.revision,
+    organizations: [101, ...Array.from({ length: 17 }, (_, i) => 9001 + i * 3)], keys: keys.slice(0, 6), users: Array.from({ length: 24 }, (_, i) => 7001 + i * 5) })
+  const { items: index } = await api('/plugins?view=index')
+  const restricted = index.find(item => item.category !== 'builtin' && item.visibility === 'restricted' && item.state === 'published')
+  if (restricted) {
+    const held = (await api('/organizations/101/grants')).plugins ?? []
+    await api('/organizations/101/grants', 'PUT', { plugins: [...new Set([...held, restricted.id])] })
+    await api(`/organizations/101/plugins/${restricted.id}`, 'PUT', { members: [7001, 7002, 7004, 7005] })
   }
 }
 

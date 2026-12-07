@@ -86,6 +86,71 @@ tr[aria-busy="true"] {
   overflow-y: auto;
 }
 
+/* The picker (components/EntityPicker.vue): chosen chips above, a scrolling page of results below. */
+.picker-tabs .el-tabs__header {
+  margin-bottom: 0.75rem;
+}
+.picker-chosen {
+  margin-bottom: 0.75rem;
+}
+.picker-chips {
+  max-height: 9.5rem;
+  overflow-y: auto;
+}
+.picker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  background: var(--tblr-bg-surface-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.picker-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.picker-chip-remove {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--tblr-secondary);
+  line-height: 1;
+  cursor: pointer;
+}
+.picker-chip-remove:hover,
+.picker-chip-remove:focus-visible {
+  background: var(--tblr-border-color);
+  color: var(--tblr-body-color);
+}
+.picker-results {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.picker-option.is-chosen {
+  background: var(--tblr-primary-lt, rgba(32, 107, 196, 0.06));
+}
+.picker-mark {
+  flex: 0 0 1rem;
+  color: var(--tblr-primary);
+  font-weight: 700;
+}
+.picker-option.is-chosen .picker-state {
+  color: var(--tblr-primary);
+}
+.picker-option:not(.is-chosen) .picker-state {
+  color: var(--tblr-secondary);
+}
+
 /* 版本发布: one row per version in the install counts, and the small controls of its dialog. */
 .install-row {
   display: flex;

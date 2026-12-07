@@ -8,7 +8,7 @@ import ActivityPage from '@/modules/system/pages/ActivityPage.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { state, type Session } from '@/core/session'
-import { answer, dialogOf, fakeMarket, settle, type Reply } from '@/core/test-support'
+import { answer, dialogOf, fakeMarket, pickerOptions, searchPicker, settle, type Reply } from '@/core/test-support'
 
 const PLATFORM: Session = { authenticated: true, role: 'platform', organizationId: null, organizationName: null, userId: null }
 const TENANT: Session = { authenticated: true, role: 'organization', organizationId: 101, organizationName: '测试组织', userId: '5001' }
@@ -36,6 +36,7 @@ function market(override: (path: string, init: RequestInit) => Reply | undefined
     if (path === '/api/v1/organizations') return { body: { items: [{ id: 101, name: '测试组织', enabled: true, granted: 1, hidden: 0 }], syncReady: false } }
     if (path === '/api/v1/organizations/101') return { body: { id: 101, name: '测试组织', enabled: true } }
     if (path === '/api/v1/organizations/101/plugins') return { body: { items: ORG_PLUGINS } }
+    if (path.startsWith('/api/v1/organizations/101/members?')) return { body: { items: [{ id: 6002, name: '乙', username: 'user-b' }, { id: 6003, name: '丙', username: 'user-c' }], more: true } }
     if (path === '/api/v1/keys') return { body: { items: [{ fingerprint: 'f'.repeat(64), label: '客户 Key', apiKey: null, plugins: [] }], displayReady: true } }
     if (path === '/api/v1/audit')
       return { body: { items: [
@@ -99,7 +100,13 @@ describe('the organizations page', () => {
     await settle()
     const dialog = dialogOf(page, 'members')
     expect(dialog.find('.members-summary').text()).toBe('只有这 1 位成员可见')
-    await dialog.find('[aria-label="移除 乙 (#6002)"]').trigger('click')
+    // Nothing is searched until a keyword is typed; then the chosen member is marked, and a cut-short search says so.
+    expect(dialog.find('.picker-empty').text()).toBe('输入关键词搜索。')
+    await searchPicker(dialog, '用户')
+    expect(calls.at(-1)?.path).toBe('/api/v1/organizations/101/members?keyword=%E7%94%A8%E6%88%B7')
+    expect(pickerOptions(dialog)).toEqual(['✓ 乙 #6002 user-b 已选', '丙 #6003 user-c 添加'])
+    expect(dialog.find('.picker-count').text()).toBe('匹配较多，只列出前 2 个，请换更具体的关键词')
+    await dialog.find('[aria-label="移除 乙 #6002"]').trigger('click')
     expect(dialog.find('.members-summary').text()).toBe('本组织全员可见')
     await dialog.find('form').trigger('submit')
     await settle()

@@ -49,6 +49,9 @@ const LIVE_SITE = !process.argv.includes('--smoke') && !process.argv.includes('-
 // Registry serves every fixture package, and one fixture plugin has its staged-rollout switch on
 // with two versions published after its baseline. Never with the live sign-in or a real data directory.
 const ROLLOUT_DEMO = process.env.MARKET_DEV_PLUGIN_ROLLOUT_DEMO === '1' && !LIVE_SITE && !process.env.MARKET_DEV_DATA_DIR
+// The screenshots also ask the fictional TokensAPI for a crowd: 220 more fictional users (ids 7001-7220,
+// two in three in organization 101), so the pickers' user and member searches page and cut short.
+const CROWD_DEMO = process.env.MARKET_DEV_USER_CROWD_DEMO === '1' && !LIVE_SITE && !process.env.MARKET_DEV_DATA_DIR
 const FIXTURE_REGISTRY = 'https://registry.fixture.test/'
 let rolloutDemoId = null
 const SNAPSHOT = !LIVE_SITE ? ''
@@ -139,6 +142,8 @@ async function fixtureEnvironment() {
     { id: 6001, name: '测试用户甲', username: 'user-a', organizationId: null },
     { id: 6002, name: '测试用户乙', username: 'user-b', organizationId: 101 },
     { id: 6003, name: '测试用户丙', username: 'user-c', organizationId: 101 },
+    ...(CROWD_DEMO ? Array.from({ length: 220 }, (_, i) => ({ id: 7001 + i, name: `演示成员 ${String(i + 1).padStart(3, '0')}（虚构）`,
+      username: `demo-${i + 1}`, organizationId: i % 3 === 2 ? null : 101 })) : []),
   ]
   const keyOwners = { 'sk-test-personal': users[0], 'sk-test-org': users[1], 'sk-test-org-2': users[2] }
   const keyOrganization = key => ['sk-test-org', 'sk-test-org-2'].includes(key) ? organizations[0]
@@ -164,9 +169,9 @@ async function fixtureEnvironment() {
       resolveMyOrg: async credential => fixtureAccount(credential)?.organization ?? null,
       resolveOrganization: async key => keyOrganization(key),
       resolveIdentity: async key => ({ organization: keyOrganization(key), user: owner(key) }),
-      searchUsers: async keyword => {
+      searchUsers: async (keyword, page = 1, size = 100) => {
         const items = users.filter(user => user.name.includes(keyword) || user.username.includes(keyword) || String(user.id) === keyword)
-        return { items: items.map(user => ({ ...user })), total: items.length }
+        return { items: items.slice((page - 1) * size, page * size).map(user => ({ ...user })), total: items.length }
       },
       listOrganizations: async () => organizations.map(org => ({ ...org })),
     },

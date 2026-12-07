@@ -43,6 +43,17 @@ export const settle = async () => {
   for (let i = 0; i < 3; i++) await new Promise((done) => setTimeout(done, 0))
 }
 
+/** Types into the picker's search box (components/EntityPicker.vue), then waits out its pause and the answer. */
+export async function searchPicker(wrapper: { find: (selector: string) => DOMWrapper<Element> }, text: string) {
+  await wrapper.find('.picker-search input').setValue(text)
+  await new Promise((done) => setTimeout(done, 300))
+  await settle()
+}
+/** The picker's results, one line each: its mark, name, second line, badge and state, spaced apart. */
+export const pickerOptions = (wrapper: { findAll: (selector: string) => DOMWrapper<Element>[] }) =>
+  wrapper.findAll('.picker-option').map((node) => [...node.element.querySelectorAll('span')]
+    .filter((span) => !span.children.length).map((span) => span.textContent!.trim()).filter(Boolean).join(' '))
+
 /** An open-or-closed Element Plus dialog by the id its FormDialog was given (`confirm` for the confirmation). */
 export const dialogOf = (wrapper: { find: (selector: string) => DOMWrapper<Element> }, id: string): DOMWrapper<Element> => wrapper.find(`.el-dialog[data-dialog="${id}"]`)
 /** Whether that dialog is showing. */

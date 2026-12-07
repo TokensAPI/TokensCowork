@@ -6,7 +6,8 @@ import { confirmAction } from '@/core/confirm'
 import { shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
 import { ElButton, ElInput, ElTableColumn } from '@/core/ui'
-import type { MarketKey } from '@/shared/directory'
+import { keyLabel, type MarketKey } from '@/shared/directory'
+import { maskKey } from '@/lib/key-mask.js'
 import { loadPluginIndex, pluginName, type PluginIndexEntry } from '@/shared/plugins'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
@@ -56,8 +57,8 @@ useRefresh(async () => {
 })
 onMounted(load)
 
-// Keys are named by their note, else by their own value; the internal id is never shown.
-const label = (key: MarketKey) => key.label || key.apiKey || '未命名 Key'
+// Keys are named by their note, else by their masked value; the full value is only ever copied.
+const label = (key: MarketKey) => keyLabel([key], key.fingerprint)
 const names = (key: MarketKey) => (key.plugins.length ? key.plugins.map((id) => pluginName(plugins.value, id)).join('、') : '—')
 const note = computed(() =>
   displayReady.value
@@ -75,7 +76,7 @@ function closeForm() {
   form.open = false
 }
 const formNote = computed(() =>
-  form.editing ? form.editing.apiKey || '' : displayReady.value ? 'Key 原文加密保存' : '未配置加密密钥，原文不会保存',
+  form.editing ? maskKey(form.editing.apiKey) : displayReady.value ? 'Key 原文加密保存' : '未配置加密密钥，原文不会保存',
 )
 async function saveForm() {
   const editing = form.editing
@@ -160,7 +161,7 @@ const moreFor = (key: MarketKey) => [
           </ElTableColumn>
           <ElTableColumn label="API Key" min-width="220">
             <template #default="{ row }">
-              <span v-if="row.apiKey" class="font-monospace small text-break user-select-all">{{ row.apiKey }}</span>
+              <span v-if="row.apiKey" class="font-monospace small">{{ maskKey(row.apiKey) }}<ElButton text size="small" class="ms-1 key-copy" :aria-label="`复制 ${label(row as MarketKey)}`" @click="copy(row as MarketKey)">复制</ElButton></span>
               <span v-else class="text-secondary">原文未保存，需删除后重新登记</span>
             </template>
           </ElTableColumn>

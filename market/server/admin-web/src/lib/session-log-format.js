@@ -74,11 +74,6 @@ export function relativeTime(value, now = Date.now()) {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`
 }
 
-/** A Key shortened to its first 7 and last 4 characters; a short one is shown whole. */
-export function shortKey(key) {
-  return key && key.length > 14 ? `${key.slice(0, 7)}…${key.slice(-4)}` : key ?? ''
-}
-
 /** The operating system as people name it; an unknown value is shown as reported. */
 export function platformName(value) {
   return { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[value] ?? value ?? ''

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifySearch, sizeText, tokenText, relativeTime, shortKey, platformName, TIME_PRESETS } from '../admin-web/src/lib/session-log-format.js'
+import { classifySearch, sizeText, tokenText, relativeTime, platformName, TIME_PRESETS } from '../admin-web/src/lib/session-log-format.js'
 
 // The session-log list's wording (admin-web/src/lib/session-log-format.js).
 
@@ -14,11 +14,9 @@ test('one search box stands for an account, a session or a Key', () => {
   assert.deepEqual(classifySearch('alice@example'), { field: 'account', value: 'alice@example' })
 })
 
-test('sizes, token counts, Keys and platforms read the way the console writes them', () => {
+test('sizes, token counts and platforms read the way the console writes them', () => {
   assert.deepEqual([0, 10, 145 * 1024, 25 * 1024 ** 2, 3 * 1024 ** 3].map(sizeText), ['0 KB', '1 KB', '145 KB', '25.0 MB', '3.0 GB'])
   assert.deepEqual([0, undefined, 9876, 601234, 37012345, 123456789].map(tokenText), ['—', '—', '9,876', '60.1 万', '3701.2 万', '1.2 亿'])
-  assert.equal(shortKey('sk-mx9tQwertyuiopeAG7'), 'sk-mx9t…eAG7')
-  assert.equal(shortKey('sk-short'), 'sk-short')
   assert.deepEqual(['win32', 'darwin', 'linux', 'freebsd', undefined].map(platformName), ['Windows', 'macOS', 'Linux', 'freebsd', ''])
   assert.deepEqual(Object.keys(TIME_PRESETS), ['24h', '7d', '30d'])
 })

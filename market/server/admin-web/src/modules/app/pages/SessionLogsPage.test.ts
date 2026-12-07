@@ -65,7 +65,7 @@ describe('the session-log page', () => {
     const page = await start('#session-logs')
     const cells = page.findAll('.el-table__body tbody tr td').map((cell) => cell.text())
     expect(cells.slice(1, 10)).toEqual([
-      '整理 README0.7.8 · Windows', '测试用户甲ID 5001', '测试组织', 'sk-test…0001复制', 'demo-model+1', '5.7 万', '3 条 · 2 KB', '待跟进看一下', '刚刚',
+      '整理 README0.7.8 · Windows', '测试用户甲ID 5001', '测试组织', 'sk-test…t-0001复制', 'demo-model+1', '5.7 万', '3 条 · 2 KB', '待跟进看一下', '刚刚',
     ])
     expect(page.find('.page-header .log-settings').text()).toBe('设置 · 保留天数：30 天')
     expect(page.find('[aria-live="polite"] .log-summary').text()).toBe('共 1 个会话 · 2 KB')

@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
         >
           <template #toolbar>
             <div class="card-header flex-wrap gap-2 plugin-tabs-header">
-              <ElTabs :model-value="stage" class="plugin-stage-tabs flex-fill" aria-label="插件状态" @tab-change="onTab">
+              <ElTabs :model-value="stage" class="plugin-stage-tabs flex-fill min-w-0" aria-label="插件状态" @tab-change="onTab">
                 <ElTabPane v-for="[id, name] in STAGES" :key="id" :name="id">
                   <template #label>{{ name }}<span class="badge ms-2">{{ counts ? counts[id] : '—' }}</span></template>
                 </ElTabPane>

@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
-import { ElCheckbox, ElInput } from '@/core/ui'
+import EntityPicker from '@/components/EntityPicker.vue'
 import { request, ApiError } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import { grantable, type PluginIndexEntry } from '@/shared/plugins'
+import { localSearch, type PickerItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 
 /**
- * The per-subject grant dialog: every plugin one organization,
- * Key or user holds, ticked on one list and saved as a whole. `subject` is
- * /api/v1/{organizations|keys|users}/{id}; `who` titles the dialog and the success message. The
- * page opens it once the subject's grants are read (see open()) and reloads itself on `saved`.
+ * The per-subject grant dialog: every plugin one organization, Key or user holds, chosen in the
+ * picker and saved as a whole. `subject` is /api/v1/{organizations|keys|users}/{id}; `who` titles
+ * the dialog and the success message. The page opens it once the subject's grants are read (see
+ * show()) and reloads itself on `saved`. Only restricted plugins are offered; one the subject held
+ * before it turned public is kept, untouched, so it applies again if the plugin is restricted again.
  */
 const props = defineProps<{ plugins: PluginIndexEntry[] }>()
 const emit = defineEmits<{ saved: [message: string] }>()
@@ -18,24 +20,23 @@ const emit = defineEmits<{ saved: [message: string] }>()
 const open = ref(false)
 const pending = ref(false)
 const error = ref('')
-const search = ref('')
 const subject = ref('')
 const who = ref('')
 const chosen = ref(new Set<string>())
+const serial = ref(0)
 
-const options = computed(() => grantable(props.plugins))
-const visible = computed(() => {
-  const term = search.value.trim().toLowerCase()
-  return options.value.filter((plugin) => `${plugin.displayName} ${plugin.package} ${plugin.id}`.toLowerCase().includes(term))
-})
-const count = computed(() => options.value.filter((plugin) => chosen.value.has(plugin.id)).length)
-
-function toggle(id: string, on: boolean) {
-  const next = new Set(chosen.value)
-  if (on) next.add(id)
-  else next.delete(id)
-  chosen.value = next
+const pluginItem = (plugin: PluginIndexEntry): PickerItem => ({ id: plugin.id, label: plugin.displayName, detail: plugin.package, badge: plugin.state !== 'published' ? '未上架' : '' })
+const options = computed(() => grantable(props.plugins).map(pluginItem))
+const TABS: PickerTab[] = [{ key: 'plugins', title: '插件', placeholder: '搜索插件名称或包名', search: localSearch(() => options.value),
+  empty: '暂无受限插件；公开插件所有人都能用，无需授权。' }]
+const selected = computed<PickerSelection>(() => ({ plugins: options.value.filter((item) => chosen.value.has(String(item.id))) }))
+function choose(next: PickerSelection) {
+  const offered = new Set(options.value.map((item) => String(item.id)))
+  const picked = new Set((next.plugins ?? []).map((item) => String(item.id)))
+  // In the order held, then what was added; a plugin not offered here is kept as it was.
+  chosen.value = new Set([...[...chosen.value].filter((id) => !offered.has(id) || picked.has(id)), ...[...picked].filter((id) => !chosen.value.has(id))])
 }
+const count = computed(() => selected.value.plugins!.length)
 
 /** Reads what the subject holds, then opens. Resolves whether it opened. */
 async function show(subjectPath: string, title: string) {
@@ -44,8 +45,8 @@ async function show(subjectPath: string, title: string) {
     subject.value = subjectPath
     who.value = title
     chosen.value = new Set(current.plugins)
-    search.value = ''
     error.value = ''
+    serial.value++
     open.value = true
   })
 }
@@ -62,27 +63,13 @@ async function save() {
   open.value = false
   emit('saved', `${who.value} 的插件授权已保存。`)
 }
-watch(open, (value) => {
-  if (!value) chosen.value = new Set()
-})
 defineExpose({ show })
 </script>
 
 <template>
-  <FormDialog :open="open" id="grants" kicker="授权插件" :title="who" close-label="关闭授权插件" :pending="pending" :error="error" scrollable @submit="save" @close="open = false">
-    <div class="alert alert-info">勾选的受限插件对它可见。公开插件本来就所有人可见；插件的公开/受限在「插件」页设置。</div>
-    <ElInput v-model="search" class="mb-2" type="search" clearable placeholder="搜索插件名称或包名" aria-label="搜索可授权插件" />
-    <div class="list-group grant-list">
-      <div v-for="plugin in visible" :key="plugin.id" class="list-group-item d-flex align-items-center gap-2 grant-option">
-        <ElCheckbox :model-value="chosen.has(plugin.id)" @change="(on: string | number | boolean) => toggle(plugin.id, !!on)">
-          <span class="text-break">{{ plugin.displayName }}</span>
-        </ElCheckbox>
-        <span v-if="plugin.state !== 'published'" class="badge bg-secondary-lt ms-auto">未上架</span>
-      </div>
-      <div v-if="!visible.length" class="list-group-item text-secondary">
-        {{ options.length ? '没有匹配项，已选项仍保留。' : '暂无受限插件；公开插件所有人都能用，无需授权。' }}
-      </div>
-    </div>
+  <FormDialog :open="open" id="grants" kicker="授权插件" :title="who" close-label="关闭授权插件" :pending="pending" :error="error" size="lg" scrollable @submit="save" @close="open = false">
+    <div class="alert alert-info">选中的受限插件对它可见。公开插件本来就所有人可见；插件的公开/受限在「插件」页设置。</div>
+    <EntityPicker v-if="open" :key="serial" :selected="selected" :tabs="TABS" :disabled="pending" @update:selected="choose" />
     <template #footer>
       <span class="text-secondary grants-count">已选 {{ count }} 个插件</span>
     </template>

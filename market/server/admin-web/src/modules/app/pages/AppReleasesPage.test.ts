@@ -8,7 +8,7 @@ import { notify, toast } from '@/core/feedback'
 import { legacyHashHistory } from '@/core/history'
 import { createConsoleRouter } from '@/router'
 import { state } from '@/core/session'
-import { answer as reply, dialogOf as findDialog, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
+import { pickerOptions, searchPicker, answer as reply, dialogOf as findDialog, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
 import { scopeText, type AppRelease } from '@/modules/app/appReleases'
 
 const ORGS = [
@@ -41,7 +41,8 @@ function market(items: AppRelease[], override: (path: string, init: RequestInit)
     if (path === '/api/v1/app-releases/info') return { body: { items: BRIEFS } }
     if (path === '/api/v1/app-releases/0.8.0/info') return { body: INFO }
     if (path.endsWith('/info')) return { status: 404, body: { error: 'GitHub 发布列表里没有这个版本' } }
-    if (path.startsWith('/api/v1/users/search')) return { body: { items: [{ id: 5002, name: '林晚', username: 'linwan' }] } }
+    if (path.startsWith('/api/v1/users/search')) return { body: { items: [{ id: 5002, name: '林晚', username: 'linwan' }], total: 1 } }
+    if (path.startsWith('/api/v1/organizations/lookup?')) return { body: { items: ORGS, total: ORGS.length, page: 1, pageSize: 20 } }
     if (path === '/api/v1/app-releases/available') return { body: { items: BRIEFS.map(({ summary: _summary, ...rest }) => rest) } }
     return { body: { ok: true } }
   })
@@ -190,14 +191,17 @@ describe('one version', () => {
     const adder = dialogOf(page, 'release-adder')
     expect(isOpen(adder)).toBe(true)
     expect(adder.find('.modal-title').text()).toBe('添加到暂缓名单')
-    const orgButtons = adder.findAll('.list-group-item-action')
-    expect(orgButtons.map((node) => node.text().replace(/\s+/gu, ' '))).toEqual(['北辰研发 #101已在先发名单', '澄海设计 #102添加'])
+    expect(adder.findAll('.picker-tabs .el-tabs__item').map((tab) => tab.text())).toEqual(['组织0', '用户0'])
+    const orgButtons = adder.findAll('.picker-option')
+    expect(pickerOptions(adder)).toEqual(['北辰研发 #101 已在先发名单', '澄海设计 #102 添加'])
     expect((orgButtons[0]!.element as HTMLButtonElement).disabled).toBe(true)
     await orgButtons[1]!.trigger('click')
-    await adder.find('#adder-user').setValue('林')
-    await byText(adder as never, 'button', '搜索').trigger('click')
+    expect(adder.findAll('.picker-tabs .el-tabs__item').map((tab) => tab.text())).toEqual(['组织1', '用户0'])
+    await adder.findAll('.picker-tabs .el-tabs__item')[1]!.trigger('click')
     await settle()
-    await adder.findAll('.list-group-item-action').find((node) => node.text().includes('林晚'))!.trigger('click')
+    await searchPicker(adder, '林')
+    await adder.findAll('.picker-option').find((node) => node.text().includes('林晚'))!.trigger('click')
+    expect(adder.find('.adder-summary').text()).toBe('暂缓名单：1 个组织 · 1 个用户')
     await adder.find('form').trigger('submit')
     await page.find('#release-percent').setValue('15')
     expect(page.find('.card-footer').text()).toContain('有未保存的修改')

@@ -14,8 +14,9 @@ import FormDialog from '@/components/FormDialog.vue'
 import { ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import SessionLogDetail from '@/modules/app/components/sessionLogs/SessionLogDetail.vue'
 import {
-  TIME_PRESETS, classifySearch, sizeText, tokenText, relativeTime, shortKey, platformName, sessionRoute, parseSessionRoute,
+  TIME_PRESETS, classifySearch, sizeText, tokenText, relativeTime, platformName, sessionRoute, parseSessionRoute,
 } from '@/lib/session-log-format.js'
+import { maskKey } from '@/lib/key-mask.js'
 import {
   accountOf, copyText, downloadSessionLog, lookupNames, organizationText, sessionPath, titleOf,
   type SessionList, type SessionSummary,
@@ -557,11 +558,11 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
                 </ElTableColumn>
                 <ElTableColumn label="Key" min-width="130">
                   <template #default="{ row }">
-                    <span class="text-nowrap" :title="row.keyLabel && row.key ? shortKey(row.key) : undefined">
+                    <span class="text-nowrap" :title="row.keyLabel && row.key ? maskKey(row.key) : undefined">
                       <span v-if="!row.keyFingerprint" class="text-secondary">匿名</span>
                       <template v-else>
                         <span v-if="row.keyLabel" class="badge bg-secondary-lt">{{ row.keyLabel }}</span>
-                        <code v-else-if="row.key">{{ shortKey(row.key) }}</code>
+                        <code v-else-if="row.key">{{ maskKey(row.key) }}</code>
                         <code v-else class="text-secondary">指纹 {{ row.keyFingerprint.slice(0, 8) }}</code>
                         <button v-if="row.key" type="button" class="btn btn-link btn-sm p-0 ms-2" @click="copyKey(row.key)">复制</button>
                       </template>

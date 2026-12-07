@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import { request } from '@/core/api'
-import { runAction } from '@/core/feedback'
 import { formatTime } from '@/core/shell'
 import { organizationLabel, type Organization } from '@/shared/directory'
 import { releaseUserLabel, type ReleaseScope, type ReleaseUser } from '@/shared/rollout'
 import { ICONS } from '@/components/icons'
 import AppIcon from '@/components/AppIcon.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import EntityPicker from '@/components/EntityPicker.vue'
+import { organizationItem, searchOrganizations, searchTokensApiUsers, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 import { ElButton, ElInput, ElSlider } from '@/core/ui'
 
 /**
@@ -74,45 +74,38 @@ function reset() {
 defineExpose({ draft, dirty, percentValid, discard, reset, planItems })
 
 // ── 添加组织或用户 ─────────────────────────────────────────────
-interface Found { id: number; name: string; username?: string }
-const adder = reactive({ open: false, kind: 'early' as Kind, orgTerm: '', keyword: '', searching: false, found: null as Found[] | null, userId: '', error: '' })
+// The picker edits the list the dialog was opened for; the other list's members are marked and
+// cannot be added (a subject is on one list at most). Users are anyone TokensAPI knows, found by
+// search or added by number.
+const adder = reactive({ open: false, kind: 'early' as Kind, serial: 0 })
 function openAdder(kind: Kind) {
-  Object.assign(adder, { open: true, kind, orgTerm: '', keyword: '', searching: false, found: null, userId: '', error: '' })
+  Object.assign(adder, { open: true, kind, serial: adder.serial + 1 })
 }
-const orgTaken = (id: number) => (draft.early.includes(id) ? 'early' : draft.hold.includes(id) ? 'hold' : null)
-const userTaken = (id: number) => (draft.earlyUsers.some((user) => user.id === id) ? 'early' : draft.holdUsers.some((user) => user.id === id) ? 'hold' : null)
-const adderOrgs = computed(() => {
-  const term = adder.orgTerm.trim().toLowerCase()
-  return props.organizations.filter((org) => `${org.name} ${org.id}`.toLowerCase().includes(term))
+const other = (kind: Kind): Kind => (kind === 'early' ? 'hold' : 'early')
+const adderTabs = computed<PickerTab[]>(() => {
+  const away = other(adder.kind)
+  const elsewhere = `已在${SECTION[away].title}名单`
+  return [
+    { key: 'organizations', title: '组织', placeholder: '搜索组织名称或组织号', search: searchOrganizations, empty: '还没有登记组织，先到「组织」页同步。',
+      blocked: (item) => (draft[away].includes(Number(item.id)) ? elsewhere : '') },
+    { key: 'users', title: '用户', placeholder: props.searchReady ? '用户名、显示名或 TokensAPI 用户 ID' : '填 TokensAPI 用户 ID',
+      ...(props.searchReady ? { search: searchTokensApiUsers, needsKeyword: true } : {}),
+      byId: (id) => userItem({ id, name: null }), hint: props.adderHint,
+      blocked: (item) => (userList(away).some((user) => user.id === Number(item.id)) ? elsewhere : '') },
+  ]
 })
-const takenText = (taken: Kind | null) => (taken === null ? '' : taken === adder.kind ? '已添加' : `已在${SECTION[taken].title}名单`)
-function addOrg(id: number) {
-  if (!orgTaken(id)) draft[adder.kind] = [...draft[adder.kind], id]
-}
-function addUser(user: ReleaseUser) {
-  if (userTaken(user.id)) return
-  if (adder.kind === 'early') draft.earlyUsers = [...draft.earlyUsers, user]
-  else draft.holdUsers = [...draft.holdUsers, user]
-}
-async function searchUsers() {
-  const keyword = adder.keyword.trim()
-  if (!keyword || adder.searching) return
-  adder.searching = true
-  adder.error = ''
-  await runAction(async () => {
-    adder.found = (await request<{ items: Found[] }>(`/api/v1/users/search?keyword=${encodeURIComponent(keyword)}`)).items
-  }, { onError: (message) => (adder.error = message) })
-  adder.searching = false
-}
-function addUserById() {
-  const id = Number(adder.userId)
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    adder.error = '用户 ID 须为正整数'
-    return
-  }
-  adder.error = ''
-  addUser({ id, name: null })
-  adder.userId = ''
+const orgItemOf = (id: number) => organizationItem(props.organizations.find((org) => org.id === id) ?? { id, name: '组织' })
+const adderSelected = computed<PickerSelection>(() => ({
+  organizations: orgList(adder.kind).map(orgItemOf),
+  users: userList(adder.kind).map(userItem),
+}))
+function adderChoose(next: PickerSelection) {
+  const kind = adder.kind
+  draft[kind] = (next.organizations ?? []).map((item) => Number(item.id))
+  const kept = new Map(userList(kind).map((user) => [user.id, user]))
+  const users = (next.users ?? []).map((item) => kept.get(Number(item.id)) ?? { id: Number(item.id), name: item.name ?? null })
+  if (kind === 'early') draft.earlyUsers = users
+  else draft.holdUsers = users
 }
 </script>
 
@@ -185,39 +178,12 @@ function addUserById() {
     </div>
   </section>
 
-  <FormDialog :open="adder.open" id="release-adder" :kicker="release.version" :title="`添加到${SECTION[adder.kind].title}名单`" close-label="关闭添加" submit-label="完成" :error="adder.error" error-class="" scrollable
+  <FormDialog :open="adder.open" id="release-adder" :kicker="release.version" :title="`添加到${SECTION[adder.kind].title}名单`" close-label="关闭添加" submit-label="完成" size="lg" scrollable
     @submit="adder.open = false" @close="adder.open = false">
-    <p class="text-secondary small">{{ SECTION[adder.kind].lead }} 点一下就加入，保存范围后才生效。</p>
-    <div class="mb-3">
-      <label class="form-label" for="adder-org">组织</label>
-      <ElInput id="adder-org" v-model="adder.orgTerm" class="mb-2" type="search" clearable placeholder="搜索组织名称或组织号" />
-      <div class="list-group grant-list">
-        <button v-for="org in adderOrgs" :key="org.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!orgTaken(org.id)" @click="addOrg(org.id)">
-          <span class="text-break">{{ org.name }} <span class="text-secondary">#{{ org.id }}</span></span>
-          <span v-if="!org.enabled" class="badge bg-secondary-lt">已停用</span>
-          <span class="ms-auto text-secondary small text-nowrap">{{ takenText(orgTaken(org.id)) || '添加' }}</span>
-        </button>
-        <div v-if="!adderOrgs.length" class="list-group-item text-secondary">{{ organizations.length ? '没有匹配的组织。' : '还没有登记组织，先到「组织」页同步。' }}</div>
-      </div>
-    </div>
-    <div>
-      <label class="form-label" for="adder-user">用户</label>
-      <div v-if="searchReady" class="d-flex gap-2 mb-2">
-        <ElInput id="adder-user" v-model="adder.keyword" type="search" maxlength="100" placeholder="用户名或显示名" @keydown.enter.prevent="searchUsers" />
-        <ElButton :loading="adder.searching" @click="searchUsers">搜索</ElButton>
-      </div>
-      <div v-if="adder.found" class="list-group grant-list mb-2">
-        <button v-for="user in adder.found" :key="user.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!userTaken(user.id)" @click="addUser({ id: user.id, name: user.name })">
-          <span class="text-break">{{ user.name }}<template v-if="user.username && user.username !== user.name"> · {{ user.username }}</template> <span class="text-secondary">#{{ user.id }}</span></span>
-          <span class="ms-auto text-secondary small text-nowrap">{{ takenText(userTaken(user.id)) || '添加' }}</span>
-        </button>
-        <div v-if="!adder.found.length" class="list-group-item text-secondary">没有找到匹配的用户。</div>
-      </div>
-      <div class="d-flex gap-2">
-        <ElInput v-model="adder.userId" type="number" min="1" step="1" placeholder="或直接填 TokensAPI 用户 ID" aria-label="TokensAPI 用户 ID" @keydown.enter.prevent="addUserById" />
-        <ElButton @click="addUserById">按 ID 添加</ElButton>
-      </div>
-      <div class="form-hint">{{ adderHint }}</div>
-    </div>
+    <p class="text-secondary small">{{ SECTION[adder.kind].lead }} 点一下加入或移出，保存范围后才生效。</p>
+    <EntityPicker v-if="adder.open" :key="adder.serial" :selected="adderSelected" :tabs="adderTabs" @update:selected="adderChoose" />
+    <template #footer>
+      <span class="text-secondary me-auto adder-summary">{{ SECTION[adder.kind].title }}名单：{{ orgList(adder.kind).length }} 个组织 · {{ userList(adder.kind).length }} 个用户</span>
+    </template>
   </FormDialog>
 </template>

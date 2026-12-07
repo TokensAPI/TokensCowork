@@ -6,7 +6,7 @@ import type { MarketKey } from '@/shared/directory'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { notify, toast } from '@/core/feedback'
-import { answer, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
+import { answer, dialogOf, fakeMarket, isOpen, pickerOptions, searchPicker, settle, type Reply } from '@/core/test-support'
 
 const PLUGINS = [
   { id: 'media-gen', displayName: '媒体生成', package: '@example/media-gen', state: 'published', visibility: 'restricted', category: 'optional' },
@@ -50,7 +50,7 @@ describe('the Key page', () => {
     const page = mountPage()
     await settle()
     expect(rows(page)).toEqual([
-      ['客户测试', 'sk-test-a', '媒体生成、gone-plugin'],
+      ['客户测试', 'sk-te…复制', '媒体生成、gone-plugin'],
       ['未命名', '原文未保存，需删除后重新登记', '—'],
     ])
     expect(page.find('.card-footer').text()).toBe('共 2 个 Key。单独授权只对这个 Key 生效，与组织、用户授权互不影响。')
@@ -90,7 +90,7 @@ describe('the Key page', () => {
     await settle()
     expect(calls.filter((call) => call.method === 'POST')).toEqual([{ method: 'POST', path: '/api/v1/keys', body: { key: 'sk-new', label: '新 Key' } }])
     expect(isOpen(dialog)).toBe(false)
-    expect(rows(page)).toEqual([['新 Key', 'sk-new', '—']])
+    expect(rows(page)).toEqual([['新 Key', 'sk-ne…复制', '—']])
     expect(toast).toMatchObject({ kind: 'success', message: 'Key 已登记，可点「授权插件」或在插件的「访问范围」里勾选。' })
   })
 
@@ -119,7 +119,7 @@ describe('the Key page', () => {
     const dialog = dialogOf(page, 'key-dialog')
     expect(dialog.find('.modal-title').text()).toBe('修改备注')
     expect(dialog.find('#key-value').exists()).toBe(false)
-    expect(dialog.find('.form-hint').text()).toBe('sk-d')
+    expect(dialog.find('.form-hint').text()).toBe('sk-d…')
     await dialog.find('#key-label').setValue('新备注')
     await dialog.find('form').trigger('submit')
     await settle()
@@ -181,9 +181,12 @@ describe('the Key page', () => {
     const dialog = dialogOf(page, 'grants')
     expect(isOpen(dialog)).toBe(true)
     expect(dialog.find('.modal-title').text()).toBe('客户')
-    expect(dialog.findAll('.grant-option').map((item) => item.text())).toEqual(['媒体生成', '草稿工具未上架'])
+    expect(pickerOptions(dialog)).toEqual(['✓ 媒体生成 @example/media-gen 已选', '草稿工具 @example/draft 未上架 添加'])
+    expect(dialog.findAll('.picker-chip').map((chip) => chip.text())).toEqual(['媒体生成×'])
     expect(dialog.find('.grants-count').text()).toBe('已选 1 个插件')
-    await dialog.findAll('input[type="checkbox"]')[1]!.setValue(true)
+    await searchPicker(dialog, 'draft')
+    expect(pickerOptions(dialog)).toEqual(['草稿工具 @example/draft 未上架 添加'])
+    await dialog.find('.picker-option').trigger('click')
     expect(dialog.find('.grants-count').text()).toBe('已选 2 个插件')
     await dialog.find('form').trigger('submit')
     await settle()

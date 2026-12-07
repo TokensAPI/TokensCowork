@@ -1,9 +1,10 @@
 import { request } from '@/core/api'
+import { maskKey } from '@/lib/key-mask.js'
 
 /**
  * The market's directories as the console reads them, and how each subject is named on screen --
  * worded as the console always has (an organization 「名称 (#7)」, a user 「名称 (#102)」, a Key by its
- * note, else its value). A page reads the directories it needs itself; nothing here is cached.
+ * note, else its masked value). A page reads the directories it needs itself; nothing here is cached.
  */
 export interface Organization {
   id: number
@@ -41,9 +42,9 @@ export function userLabel(list: MarketUser[], id: number | string) {
   const user = list.find((item) => item.id === Number(id))
   return user ? `${user.name} (#${id})` : `用户 #${id}`
 }
-/** A Key by its note, else its own value; the internal id is never shown. */
+/** A Key by its note, else its masked value; the internal id and the full value are never shown. */
 export function keyLabel(list: MarketKey[], fingerprint: string) {
   const key = list.find((item) => item.fingerprint === fingerprint)
   if (!key) return 'Key（已删除）'
-  return key.label || key.apiKey || '未命名 Key'
+  return key.label || maskKey(key.apiKey) || '未命名 Key'
 }
