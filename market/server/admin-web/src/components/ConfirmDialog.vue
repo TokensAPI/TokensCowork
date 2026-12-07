@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import ModalDialog from './ModalDialog.vue'
-import { pendingConfirm, settleConfirm } from '../confirm'
+import ModalDialog from '@/components/ModalDialog.vue'
+import { pendingConfirm, settleConfirm } from '@/core/confirm'
 
 const cancel = ref<HTMLButtonElement>()
 const keep = ref<HTMLButtonElement>()

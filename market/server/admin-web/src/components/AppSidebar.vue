@@ -2,28 +2,33 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from './AppIcon.vue'
-import { allowedViews, isPlatform } from '../session'
-import { shell } from '../shell'
-import { ICONS, VIEWS } from '../views'
+import { isPlatform } from '@/core/session'
+import { shell } from '@/core/shell'
+import { navigation } from '@/modules'
 
 /**
- * The sidebar: the pages this account may open, then the API reference. The directories carry
- * their counts (「—」 until known). On a narrow screen it is a collapsed menu; picking a page closes it.
+ * The sidebar: each module's group (插件、应用、组织与用户、系统) with the entries this account may
+ * open, straight under its heading. The directories carry their counts (「—」 until known); a link
+ * out of the console (the API reference) is marked as such. On a narrow screen it is a collapsed
+ * menu; picking a page closes it.
  */
-const COUNTED = ['plugins', 'organizations', 'users', 'keys']
 const route = useRoute()
 const expanded = ref(false)
 watch(() => route.fullPath, () => (expanded.value = false))
 
-const entries = computed(() =>
-  VIEWS.filter((view) => allowedViews.value.includes(view.id)).map((view) => ({
-    ...view,
-    title: view.id === 'organizations' && !isPlatform.value ? '我的组织' : view.title,
-    // An organization administrator has exactly one organization; a count means nothing there.
-    count: !COUNTED.includes(view.id) || !isPlatform.value ? undefined : String(shell.counts[view.id] ?? '—'),
-    active: String(route.meta.view || '') === view.id,
+const groups = computed(() =>
+  navigation.value.map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({
+      ...item,
+      // An organization administrator has exactly one organization; a count means nothing there.
+      count: item.counted && isPlatform.value ? String(shell.counts[item.id] ?? '—') : undefined,
+      active: !item.href && String(route.meta.view || '') === item.id,
+    })),
   })),
 )
+// An organization administrator has one page; a heading over it says nothing.
+const headed = computed(() => groups.value.length > 1)
 </script>
 
 <template>
@@ -33,25 +38,26 @@ const entries = computed(() =>
         <span class="navbar-toggler-icon"></span>
       </button>
       <RouterLink class="navbar-brand" to="/"><img src="/admin/assets/logo-mark.svg" alt="" class="navbar-brand-image" /><span class="brand-name">TokensCowork</span></RouterLink>
-      <div id="sidebar-menu" :class="['collapse', 'navbar-collapse', expanded && 'show']">
-        <ul class="navbar-nav pt-lg-3" aria-label="后台导航">
-          <li v-for="entry in entries" :key="entry.id" class="nav-item">
-            <RouterLink :to="{ name: entry.id }" :class="['nav-link', entry.active && 'active']" :aria-current="entry.active ? 'page' : undefined">
-              <span class="nav-link-icon"><AppIcon :paths="entry.icon" /></span>
-              <span class="nav-link-title">{{ entry.title }}</span>
-              <span v-if="entry.count !== undefined" class="badge badge-sm ms-auto">{{ entry.count }}</span>
-            </RouterLink>
-          </li>
-        </ul>
-        <ul class="navbar-nav mt-lg-auto pb-lg-3">
-          <li class="nav-item">
-            <a class="nav-link" href="/admin/api-docs.html">
-              <span class="nav-link-icon"><AppIcon :paths="ICONS.api" /></span>
-              <span class="nav-link-title">API 文档</span>
-            </a>
-          </li>
-        </ul>
-      </div>
+      <nav id="sidebar-menu" :class="['collapse', 'navbar-collapse', expanded && 'show']" aria-label="后台导航">
+        <div class="pt-lg-2 w-100">
+          <section v-for="group in groups" :key="group.id" class="nav-group" :aria-labelledby="headed ? `nav-group-${group.id}` : undefined">
+            <h2 v-if="headed" :id="`nav-group-${group.id}`" class="nav-group-title">{{ group.title }}</h2>
+            <ul class="navbar-nav">
+              <li v-for="item in group.items" :key="item.id" class="nav-item">
+                <a v-if="item.href" class="nav-link" :href="item.href">
+                  <span class="nav-link-icon"><AppIcon :paths="item.icon" /></span>
+                  <span class="nav-link-title">{{ item.title }}</span>
+                </a>
+                <RouterLink v-else :to="{ name: item.id }" :class="['nav-link', item.active && 'active']" :aria-current="item.active ? 'page' : undefined">
+                  <span class="nav-link-icon"><AppIcon :paths="item.icon" /></span>
+                  <span class="nav-link-title">{{ item.title }}</span>
+                  <span v-if="item.count !== undefined" class="badge badge-sm ms-auto">{{ item.count }}</span>
+                </RouterLink>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </nav>
     </div>
   </aside>
 </template>

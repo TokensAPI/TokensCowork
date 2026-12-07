@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ModalDialog from './ModalDialog.vue'
+import ModalDialog from '@/components/ModalDialog.vue'
 
 /**
  * A dialog that edits something and saves it, in Tabler's markup: the header (title, with a kicker

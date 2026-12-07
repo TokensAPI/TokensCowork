@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import type { Router } from 'vue-router'
-import { hashFromRoute, legacyHashHistory, routeFromHash } from './history'
-import { createConsoleRouter } from './router'
-import { allowedViews, restore, state } from './session'
-import AppSidebar from './components/AppSidebar.vue'
-import { fakeMarket, settle } from './test-support'
+import { hashFromRoute, legacyHashHistory, routeFromHash } from '@/core/history'
+import { createConsoleRouter } from '@/router'
+import { restore, state } from '@/core/session'
+import { allowedViews } from '@/modules'
+import AppSidebar from '@/components/AppSidebar.vue'
+import { fakeMarket, settle } from '@/core/test-support'
 
 const PLATFORM = { authenticated: true, role: 'platform', organizationId: null, organizationName: null, userId: null, environment: { name: 'production' } }
 const ORGANIZATION = { authenticated: true, role: 'organization', organizationId: 101, organizationName: '测试组织', userId: '5001' }
@@ -57,7 +58,7 @@ describe('who sees which page', () => {
   it('the platform administrator sees every page and lands on the first one drawn here', async () => {
     const router = start('')
     await signIn(PLATFORM)
-    expect(allowedViews.value).toEqual(['plugins', 'organizations', 'users', 'keys', 'docs', 'session-logs', 'app-releases', 'activity'])
+    expect(allowedViews.value).toEqual(['plugins', 'docs', 'app-releases', 'session-logs', 'organizations', 'users', 'keys', 'activity'])
     await router.isReady()
     expect(router.currentRoute.value.name).toBe('plugins')
     expect(location.hash).toBe('#plugins')
@@ -72,27 +73,30 @@ describe('who sees which page', () => {
     expect(router.currentRoute.value.name).toBe('organizations')
     const sidebar = mount(AppSidebar, { global: { plugins: [router] } })
     await settle()
-    // Its one page, named for it, with no count.
-    expect(sidebar.findAll('#sidebar-menu .navbar-nav:first-child .nav-link').map((link) => [link.text(), link.attributes('href')])).toEqual([['我的组织', '#organizations']])
+    // Its one page, named for it, with no count and no group heading over it.
+    expect(sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href')])).toEqual([['我的组织', '#organizations']])
+    expect(sidebar.findAll('.nav-group-title')).toHaveLength(0)
     sidebar.unmount()
   })
 
-  it('the sidebar links every page at its old address, the directories with their counts', async () => {
+  it('the sidebar groups every page by module, at its old address, the directories with their counts', async () => {
     const router = start('#keys')
     await signIn(PLATFORM)
     await router.isReady()
     const sidebar = mount(AppSidebar, { global: { plugins: [router] } })
     await settle()
-    const links = sidebar.findAll('#sidebar-menu .navbar-nav:first-child .nav-link').map((link) => [link.text(), link.attributes('href'), link.classes('active')])
+    expect(sidebar.findAll('.nav-group-title').map((title) => title.text())).toEqual(['插件', '应用', '组织与用户', '系统'])
+    const links = sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href'), link.classes('active')])
     expect(links).toEqual([
-      ['插件—', '#plugins', false],
+      ['插件列表—', '#plugins', false],
+      ['使用文档', '#docs', false],
+      ['版本发布', '#app-releases', false],
+      ['会话日志', '#session-logs', false],
       ['组织—', '#organizations', false],
       ['用户—', '#users', false],
       ['Key—', '#keys', true],
-      ['插件文档', '#docs', false],
-      ['会话日志', '#session-logs', false],
-      ['版本发布', '#app-releases', false],
       ['操作记录', '#activity', false],
+      ['API 文档', '/admin/api-docs.html', false],
     ])
     sidebar.unmount()
   })

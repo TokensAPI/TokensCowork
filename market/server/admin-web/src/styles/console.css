@@ -16,6 +16,19 @@
   font-family: var(--font-brand);
   font-weight: 700;
 }
+.nav-group + .nav-group {
+  margin-top: 0.75rem;
+}
+/* A sidebar group's heading: Tabler's small caps, dimmed, aligned with the links' text. */
+.nav-group-title {
+  margin: 0.5rem 0 0.25rem;
+  padding-inline: 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tblr-secondary);
+}
 .environment-badge {
   max-width: 16rem;
 }

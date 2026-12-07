@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { notify, runAction } from '../feedback'
-import { signInWithPassphrase, signInWithTokensApi, state } from '../session'
+import { notify, runAction } from '@/core/feedback'
+import { signInWithPassphrase, signInWithTokensApi, state } from '@/core/session'
 
 /**
  * Sign-in: by default with a TokensAPI organization administrator's account (the

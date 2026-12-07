@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { notify, toast } from '../feedback'
+import { notify, toast } from '@/core/feedback'
 
 /**
  * The toast, in the top layer (popover) so it shows above an open dialog, bottom right -- the same

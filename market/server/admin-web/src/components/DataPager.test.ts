@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import DataPager from './DataPager.vue'
+import DataPager from '@/components/DataPager.vue'
 
 describe('the pager', () => {
   it('reads as at /admin/: the range, the first and last page, two either side of the current one', async () => {

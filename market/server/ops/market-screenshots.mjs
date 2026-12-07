@@ -59,15 +59,15 @@ function pages(origin, docs, rollout) {
   const admin = `${origin}/admin/`
   const row = label => clickFirst(`main tbody button[aria-label$=" ${label}"]`)
   return [
-    { name: 'plugins', url: `${admin}#plugins`, ready: rowsReady('插件') },
-    { name: 'plugins-access', url: `${admin}#plugins`, ready: rowsReady('插件'), action: row('访问范围') },
-    { name: 'plugins-catalog', url: `${admin}#plugins`, ready: rowsReady('插件'), action: row('编辑资料') },
-    { name: 'plugins-icon', url: `${admin}#plugins`, ready: rowsReady('插件'), action: row('图标') },
-    { name: 'plugins-lifecycle', url: `${admin}#plugins`, ready: rowsReady('插件'), action: row('下架') },
-    { name: 'plugins-menu', url: `${admin}#plugins`, ready: rowsReady('插件'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
-    { name: 'plugins-notes', url: `${admin}#plugins`, ready: rowsReady('插件'), action: row('更新说明') },
+    { name: 'plugins', url: `${admin}#plugins`, ready: rowsReady('插件列表') },
+    { name: 'plugins-access', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('访问范围') },
+    { name: 'plugins-catalog', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('编辑资料') },
+    { name: 'plugins-icon', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('图标') },
+    { name: 'plugins-lifecycle', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('下架') },
+    { name: 'plugins-menu', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
+    { name: 'plugins-notes', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('更新说明') },
     // The same dialog on the version before the newest, which the seed gave the console's own Chinese text.
-    { name: 'plugins-notes-edit', url: `${admin}#plugins`, ready: rowsReady('插件'), action: `(async () => { ${row('更新说明')}
+    { name: 'plugins-notes-edit', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${row('更新说明')}
       for (let i = 0; i < 40 && !document.querySelector('#notes-version'); i++) await new Promise(done => setTimeout(done, 100))
       const select = document.querySelector('#notes-version'); select.value = select.options[1].value; select.dispatchEvent(new Event('change')) })()` },
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
@@ -77,7 +77,7 @@ function pages(origin, docs, rollout) {
     { name: 'keys-menu', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
     { name: 'keys-dialog', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('.page-header .btn-primary') },
     { name: 'keys-grants', url: `${admin}#keys`, ready: rowsReady('Key'), action: row('授权插件') },
-    { name: 'docs', url: `${admin}#docs`, ready: rowsReady('插件文档') },
+    { name: 'docs', url: `${admin}#docs`, ready: rowsReady('使用文档') },
     { name: 'session-logs', url: `${admin}#session-logs`, ready: rowsReady('会话日志') },
     { name: 'session-logs-menu', url: `${admin}#session-logs`, ready: rowsReady('会话日志'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
     { name: 'session-log-detail', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady },

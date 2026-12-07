@@ -1,11 +1,15 @@
 import { createApp } from 'vue'
-import App from './App.vue'
-import { createConsoleRouter } from './router'
-import { isPlatform, onSessionChange, restore } from './session'
-import { loadCounts } from './counts'
-import { shell } from './shell'
-import { startTheme } from './theme'
-import './styles/console.css'
+import App from '@/App.vue'
+import { createConsoleRouter } from '@/router'
+import { isPlatform, onSessionChange, restore } from '@/core/session'
+import { loadCounts } from '@/core/counts'
+import { shell } from '@/core/shell'
+import { startTheme } from '@/core/theme'
+// Element Plus's base variables and its dark set, then the console's tokens over them.
+import 'element-plus/theme-chalk/base.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
+import '@/styles/element.css'
+import '@/styles/console.css'
 
 startTheme()
 // Signing in reads the sidebar's counts; signing out forgets them with the rest of the account.

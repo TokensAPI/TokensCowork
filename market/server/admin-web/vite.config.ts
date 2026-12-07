@@ -26,6 +26,8 @@ export default defineConfig({
   base: '/admin/console/',
   // /admin/assets/... in a template is the shared console files at run time, not a module to bundle.
   plugins: [vue({ template: { transformAssetUrls: { includeAbsolute: false } } })],
+  // '@/…' is src/: a module's files import the common layer by one name wherever they sit.
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: fileURLToPath(new URL('../admin/console', import.meta.url)),
     emptyOutDir: true,

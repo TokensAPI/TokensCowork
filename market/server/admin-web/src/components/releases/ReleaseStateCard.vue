@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { STATUS, type ReleaseStatus } from '../../appReleases'
+import { STATUS, type ReleaseStatus } from '@/shared/rollout'
 
 /**
  * A rollout's first card on its detail page (app and plugin versions alike): its status, what that

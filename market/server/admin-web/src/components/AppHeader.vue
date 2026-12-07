@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import AppIcon from './AppIcon.vue'
-import { environmentLabel, isPlatform, signOut, state } from '../session'
-import { runAction } from '../feedback'
-import { shell } from '../shell'
-import { chooseTheme, themePreference } from '../theme'
-import { ICONS } from '../views'
+import AppIcon from '@/components/AppIcon.vue'
+import { environmentLabel, isPlatform, signOut, state } from '@/core/session'
+import { runAction } from '@/core/feedback'
+import { shell } from '@/core/shell'
+import { chooseTheme, themePreference } from '@/core/theme'
+import { ICONS } from '@/components/icons'
 
 /**
  * The top bar: the environment, 刷新 and 退出登录 once signed in, and the theme.

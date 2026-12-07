@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue'
-import { request } from '../../api'
-import { runAction } from '../../feedback'
-import { formatTime } from '../../shell'
-import { organizationLabel, type Organization } from '../../directory'
-import { releaseUserLabel, type ReleaseScope, type ReleaseUser } from '../../appReleases'
-import { ICONS } from '../../views'
-import AppIcon from '../AppIcon.vue'
-import FormDialog from '../FormDialog.vue'
+import { request } from '@/core/api'
+import { runAction } from '@/core/feedback'
+import { formatTime } from '@/core/shell'
+import { organizationLabel, type Organization } from '@/shared/directory'
+import { releaseUserLabel, type ReleaseScope, type ReleaseUser } from '@/shared/rollout'
+import { ICONS } from '@/components/icons'
+import AppIcon from '@/components/AppIcon.vue'
+import FormDialog from '@/components/FormDialog.vue'
 
 /**
  * 谁能收到, for one version in rollout (app and plugin versions alike): 先发 (always offered),
