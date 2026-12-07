@@ -105,7 +105,7 @@ function pages(origin, docs, rollout, lists) {
     { name: 'users-dialog', url: `${admin}#users`, ready: rowsReady('用户'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
       await new Promise(done => setTimeout(done, 500)); ${typeInto('[data-dialog=user-dialog] .user-lookup input', '演示成员')}
       await new Promise(done => setTimeout(done, 300)) })()` },
-    { name: 'organizations-dialog', url: `${admin}#organizations`, ready: rowsReady('组织'), action: clickFirst('.page-header .page-primary') },
+    { name: 'organizations-dialog', url: `${admin}#organizations`, ready: rowsReady('组织'), action: clickText('手动登记') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
     // The second page of a long list, through the pager.
     { name: 'keys-page-2', url: `${admin}#keys`, ready: `${rowsReady('Key')} && !!document.querySelector('.data-pager')`,

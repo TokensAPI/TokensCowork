@@ -767,3 +767,16 @@ tr[aria-busy="true"] {
 .remote-select-empty {
   padding: 0.5rem 0.75rem;
 }
+/* In the session-log filter bar the pickers keep the bar's own width, like its other selects. */
+.remote-select.log-filter-select {
+  width: 13rem;
+}
+@media (max-width: 575.98px) {
+  .remote-select.log-filter-select {
+    width: 100%;
+  }
+}
+/* 更新说明's plugin picker leaves room for the link beside it on a wide screen. */
+.remote-select.notes-plugin {
+  width: min(28rem, 100%);
+}
