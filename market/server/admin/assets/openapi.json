@@ -4364,6 +4364,33 @@
           }
         }
       }
+    },
+    "/plugin-releases": {
+      "get": {
+        "tags": [
+          "插件版本发布"
+        ],
+        "summary": "所有插件的版本发布汇总",
+        "description": "打开了灰度发布的每个插件：基线，以及基线之上有设置的版本（状态、比例、备注、先发 / 暂缓名单里的组织数和用户数、最近 7 天已提供的账号数），新的在前。只读市场自己的表，不访问 Registry；发布了但从没设置过的版本是草稿，只在该插件自己的 `GET /plugins/{pluginId}/releases` 里列出。只读，不改任何规则。",
+        "responses": {
+          "200": {
+            "description": "各插件的版本发布",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginReleaseSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6546,6 +6573,121 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ListCounts": {
+        "type": "object",
+        "required": [
+          "organizations",
+          "users"
+        ],
+        "properties": {
+          "organizations": {
+            "type": "integer"
+          },
+          "users": {
+            "type": "integer"
+          }
+        },
+        "description": "一份名单里的组织数和用户数。"
+      },
+      "PluginReleaseSummaryVersion": {
+        "type": "object",
+        "required": [
+          "version",
+          "status",
+          "percent",
+          "note",
+          "early",
+          "hold",
+          "offered",
+          "updatedAt"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AppReleaseStatus"
+          },
+          "percent": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string"
+          },
+          "early": {
+            "$ref": "#/components/schemas/ListCounts"
+          },
+          "hold": {
+            "$ref": "#/components/schemas/ListCounts"
+          },
+          "offered": {
+            "type": "integer",
+            "description": "最近 7 天市场最近一次告诉它「最新版本是这个」的账号数。"
+          },
+          "updatedAt": {
+            "type": "integer"
+          }
+        }
+      },
+      "PluginReleaseSummaryItem": {
+        "type": "object",
+        "required": [
+          "pluginId",
+          "displayName",
+          "package",
+          "baseline",
+          "enabledAt",
+          "offered",
+          "versions"
+        ],
+        "properties": {
+          "pluginId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string",
+            "description": "打开灰度发布时私有 Registry 的最新正式版；它及更早的版本都算全量。"
+          },
+          "enabledAt": {
+            "type": "integer"
+          },
+          "offered": {
+            "type": "integer",
+            "description": "最近 7 天读过这个插件的账号数（各版本之和）。"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginReleaseSummaryVersion"
+            },
+            "description": "基线之上有设置的版本，新的在前。"
+          }
+        }
+      },
+      "PluginReleaseSummary": {
+        "type": "object",
+        "required": [
+          "days",
+          "items"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginReleaseSummaryItem"
+            }
           }
         }
       }

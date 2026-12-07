@@ -57,7 +57,8 @@ const releaseReady = `!!document.querySelector(".scope-early") && !document.quer
 const switchReady = `!!document.querySelector("section[aria-labelledby=rollout-switch-title]")`
 function pages(origin, docs, rollout) {
   const admin = `${origin}/admin/`
-  const row = label => clickFirst(`main tbody button[aria-label$=" ${label}"]`)
+  // A row's action: its button, or the item of its 「更多」 menu (kept in the row; clicked directly).
+  const row = label => clickFirst(`main tbody [aria-label$=" ${label}"]`)
   return [
     { name: 'plugins', url: `${admin}#plugins`, ready: rowsReady('插件列表') },
     { name: 'plugins-access', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('访问范围') },
@@ -68,14 +69,22 @@ function pages(origin, docs, rollout) {
     { name: 'plugins-notes', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('更新说明') },
     // The same dialog on the version before the newest, which the seed gave the console's own Chinese text.
     { name: 'plugins-notes-edit', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${row('更新说明')}
-      for (let i = 0; i < 40 && !document.querySelector('#notes-version'); i++) await new Promise(done => setTimeout(done, 100))
-      const select = document.querySelector('#notes-version'); select.value = select.options[1].value; select.dispatchEvent(new Event('change')) })()` },
+      const wait = async test => { for (let i = 0; i < 40 && !test(); i++) await new Promise(done => setTimeout(done, 100)) }
+      await wait(() => document.querySelector('[data-dialog=notes] .el-select__wrapper'))
+      document.querySelector('[data-dialog=notes] .el-select__wrapper').click()
+      const options = () => [...document.querySelectorAll('.el-select-dropdown__item')].filter(item => item.offsetParent)
+      await wait(() => options().length > 1)
+      options()[1].click() })()` },
+    { name: 'plugin-releases-overview', url: `${admin}#plugin-releases`, ready: rowsReady('版本发布') },
+    { name: 'plugin-grants', url: `${admin}#plugin-grants`, ready: rowsReady('授权') },
+    { name: 'plugin-grants-organizations', url: `${admin}#plugin-grants`, ready: rowsReady('授权'), action: clickFirst('.grants-tabs #tab-organizations') },
+    { name: 'plugin-notes', url: `${admin}#plugin-notes`, ready: rowsReady('更新说明') },
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
     { name: 'organizations-detail', url: `${admin}#organizations`, ready: rowsReady('组织'), action: row('查看插件') },
     { name: 'users', url: `${admin}#users`, ready: rowsReady('用户') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
     { name: 'keys-menu', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
-    { name: 'keys-dialog', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('.page-header .btn-primary') },
+    { name: 'keys-dialog', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('.page-header .page-primary') },
     { name: 'keys-grants', url: `${admin}#keys`, ready: rowsReady('Key'), action: row('授权插件') },
     { name: 'docs', url: `${admin}#docs`, ready: rowsReady('使用文档') },
     { name: 'session-logs', url: `${admin}#session-logs`, ready: rowsReady('会话日志') },
@@ -88,7 +97,7 @@ function pages(origin, docs, rollout) {
     { name: 'app-release-draft', url: `${admin}#app-releases/0.8.1`, ready: releaseReady },
     { name: 'app-release-add', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: clickFirst('.scope-hold button') },
     { name: 'app-release-confirm', url: `${admin}#app-releases/0.8.1`, ready: releaseReady, action: clickText('开始发布') },
-    { name: 'app-releases-create', url: `${admin}#app-releases`, ready: rowsReady('版本发布'), action: clickFirst('.page-header .btn-primary') },
+    { name: 'app-releases-create', url: `${admin}#app-releases`, ready: rowsReady('版本发布'), action: clickFirst('.page-header .page-primary') },
     // A plugin's 版本发布: its switch and versions, the two switch confirmations, a version rolling and one still a draft.
     { name: 'plugin-releases', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1` },
     { name: 'plugin-releases-off', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1`, action: clickText('关闭灰度发布') },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElButton, ElInput, ElOption, ElSelect } from '@/core/ui'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmDiscard } from '@/core/confirm'
@@ -26,19 +27,22 @@ export interface PluginNote {
   extractedAt: number | null
   updatedAt: number | null
 }
-interface NoteList {
+export interface NoteList {
   pluginId: string
   source: 'npm' | 'tokenscowork' | 'github'
   package: string
   versionsAvailable: boolean
   items: PluginNote[]
 }
+/** What the dialog needs of a plugin: the plugin page's row and the plugin index's entry both are one. */
+type NotedPlugin = Pick<MarketPlugin, 'id' | 'displayName' | 'package'>
+const emit = defineEmits<{ saved: [version: string] }>()
 const MAX = 4000
 const LANGUAGES = [['zh', '中文'], ['en', 'English']] as const
 type Language = (typeof LANGUAGES)[number][0]
 
 const state = reactive({
-  open: false, plugin: null as MarketPlugin | null, list: null as NoteList | null, version: '', draft: { zh: '', en: '' } as Record<Language, string>,
+  open: false, plugin: null as NotedPlugin | null, list: null as NoteList | null, version: '', draft: { zh: '', en: '' } as Record<Language, string>,
   loading: false, reading: false, pending: false, error: '', serial: 0,
 })
 const current = computed(() => state.list?.items.find((item) => item.version === state.version) ?? null)
@@ -78,29 +82,26 @@ async function read(version: string) {
   }
 }
 
-/** Opens the dialog on one market plugin's newest version. */
-async function open(plugin: MarketPlugin) {
+/** Opens the dialog on one market plugin's newest version, or on the version named. */
+async function open(plugin: NotedPlugin, version?: string) {
   Object.assign(state, { open: true, plugin, list: null, version: '', draft: { zh: '', en: '' }, loading: true, reading: false, pending: false, error: '', serial: state.serial + 1 })
   const serial = state.serial
   try {
     const list = await request<NoteList>(path())
     if (serial !== state.serial) return
     state.list = list
-    if (list.items[0]) show(list.items[0].version)
+    const first = list.items.find((item) => item.version === version) ?? list.items[0]
+    if (first) show(first.version)
   } catch (error) {
     if (serial === state.serial) showError(error instanceof Error ? error.message : String(error), error)
   } finally {
     if (serial === state.serial) state.loading = false
   }
 }
-async function pick(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const next = select.value
+/** Another version picked: unsaved text is asked about first; kept, the picker stays where it was. */
+async function pick(next: string) {
   if (next === state.version) return
-  if (dirty() && !(await confirmDiscard())) {
-    select.value = state.version
-    return
-  }
+  if (dirty() && !(await confirmDiscard())) return
   show(next)
 }
 async function close() {
@@ -123,6 +124,7 @@ async function save() {
   if (!ok || !saved) return
   replace(saved)
   if (state.version === version) state.draft = baseline(saved)
+  emit('saved', version)
   notify(`${state.plugin?.displayName ?? ''} v${version} 的更新说明已保存。`)
 }
 
@@ -186,9 +188,9 @@ defineExpose({ open, dirty })
       <template v-else>
         <div class="mb-3">
           <label class="form-label" for="notes-version">版本</label>
-          <select id="notes-version" class="form-select" :value="state.version" :disabled="state.pending" @change="pick">
-            <option v-for="(item, index) in state.list.items" :key="item.version" :value="item.version">{{ optionText(item, index) }}</option>
-          </select>
+          <ElSelect id="notes-version" :model-value="state.version" class="w-100" :disabled="state.pending" @update:model-value="pick">
+            <ElOption v-for="(item, index) in state.list.items" :key="item.version" :value="item.version" :label="optionText(item, index)" />
+          </ElSelect>
           <div class="form-hint">应用里显示后台填写的内容；没有填写时显示从安装包更新记录取出的内容。中文、英文分别判断。</div>
         </div>
         <div v-if="current" class="row g-3" :aria-busy="state.reading || undefined">
@@ -200,19 +202,20 @@ defineExpose({ open, dirty })
             <div class="form-label">自动内容 <span class="text-secondary fw-normal">（只读）</span></div>
             <div :class="['notes-auto', !current.auto[lang] && 'text-secondary']">{{ current.auto[lang] || autoEmpty(current) }}</div>
             <div class="form-hint mb-3">{{ sourceText }}</div>
-            <div class="d-flex align-items-center gap-2">
-              <label class="form-label me-auto mb-1" :for="`notes-${lang}`">后台填写</label>
-              <button v-if="current.auto[lang] && !state.draft[lang].trim()" type="button" class="btn btn-sm btn-ghost-secondary mb-1" @click="useAuto(lang)">以自动内容为底稿</button>
-              <button v-if="state.draft[lang]" type="button" class="btn btn-sm btn-ghost-secondary mb-1" @click="state.draft[lang] = ''">清空</button>
+            <div class="d-flex align-items-center gap-2 mb-1">
+              <label class="form-label me-auto mb-0" :for="`notes-${lang}`">后台填写</label>
+              <ElButton v-if="current.auto[lang] && !state.draft[lang].trim()" size="small" text class="notes-use-auto" @click="useAuto(lang)">以自动内容为底稿</ElButton>
+              <ElButton v-if="state.draft[lang]" size="small" text class="notes-clear" @click="state.draft[lang] = ''">清空</ElButton>
             </div>
-            <textarea
+            <ElInput
               :id="`notes-${lang}`"
               v-model="state.draft[lang]"
-              class="form-control notes-input"
-              rows="7"
+              type="textarea"
+              class="notes-input"
+              :rows="7"
               :maxlength="MAX"
               :placeholder="lang === 'zh' ? '留空则显示上面的自动内容' : 'Leave empty to show the text above'"
-            ></textarea>
+            />
             <div class="form-hint d-flex">
               <span class="me-auto">纯文本，可用 - 列表、**加粗**、`代码`</span>
               <span>{{ state.draft[lang].length }} / {{ MAX }}</span>

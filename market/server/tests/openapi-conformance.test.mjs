@@ -153,7 +153,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 45)
+  assert.equal(paths.length, 46)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -167,7 +167,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 63)
+  assert.equal(checked, 64)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -241,6 +241,8 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/plugins/beta/releases/1.0.0', '/plugins/{pluginId}/releases/{pluginVersion}', 409],
     ['PATCH', '/plugins/beta/releases/1.1.0', '/plugins/{pluginId}/releases/{pluginVersion}', 409, { status: 'rolling' }],
     ['GET', '/plugins/beta/releases', '/plugins/{pluginId}/releases', 403, undefined, tenant],
+    ['GET', '/plugin-releases', '/plugin-releases', 200],
+    ['GET', '/plugin-releases', '/plugin-releases', 403, undefined, tenant],
     ['PUT', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 200, { contentType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' }],
     ['PUT', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 400, { contentType: 'image/svg+xml', data: 'PHN2Zz4=' }],
     ['DELETE', '/plugins/beta/icon', '/plugins/{pluginId}/icon', 200],

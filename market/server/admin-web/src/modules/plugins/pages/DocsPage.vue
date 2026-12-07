@@ -6,6 +6,7 @@ import { confirmAction } from '@/core/confirm'
 import { formatTime, shell, useRefresh } from '@/core/shell'
 import { loadPluginIndex, type PluginIndexEntry } from '@/shared/plugins'
 import { NAV } from '../module'
+import { ElButton, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
@@ -31,6 +32,8 @@ const MAX_LENGTH = 200_000
 const MAX_IMAGE_BYTES = 1000 * 1024
 const IMAGE_FILE = /\.(png|jpe?g|webp)$/iu
 const view = NAV.docs
+/** In a plugin's detail (its 文档 tab): that plugin only, no page header and no plugin picker. */
+const props = withDefaults(defineProps<{ plugin?: string }>(), { plugin: '' })
 
 const plugins = ref<PluginIndexEntry[]>([])
 const pluginId = ref('')
@@ -59,7 +62,8 @@ async function load() {
   loadError.value = ''
   try {
     plugins.value = await loadPluginIndex()
-    if (!documentable.value.some((plugin) => plugin.id === pluginId.value)) pluginId.value = documentable.value[0]?.id ?? ''
+    if (props.plugin) pluginId.value = documentable.value.some((plugin) => plugin.id === props.plugin) ? props.plugin : ''
+    else if (!documentable.value.some((plugin) => plugin.id === pluginId.value)) pluginId.value = documentable.value[0]?.id ?? ''
     await loadDocs()
     loaded.value = true
     shell.lastRefresh = Date.now()
@@ -70,7 +74,9 @@ async function load() {
     loading.value = false
   }
 }
-useRefresh(load)
+// In a plugin's detail the detail page's 刷新 reads this tab too (load is exposed).
+if (!props.plugin) useRefresh(load)
+defineExpose({ load })
 onMounted(() => void runAction(load))
 const choose = () => void runAction(loadDocs)
 
@@ -172,29 +178,43 @@ const openCenter = () => window.open(`/docs?admin#/${pluginId.value ? encodeURIC
 </script>
 
 <template>
-  <PageHeader :title="view.title" :description="view.description">
+  <PageHeader v-if="!plugin" :title="view.title" :description="view.description">
     <template #actions>
-      <button class="btn" type="button" @click="openCenter">打开文档中心</button>
-      <button :class="['btn', 'btn-primary', uploading && 'btn-loading']" type="button" :disabled="!pluginId || uploading" @click="pick({})">上传 Markdown</button>
+      <ElButton class="docs-center" @click="openCenter">打开文档中心</ElButton>
+      <ElButton type="primary" class="page-primary" :loading="uploading" :disabled="!pluginId" @click="pick({})">上传 Markdown</ElButton>
     </template>
   </PageHeader>
   <div class="page-body">
     <div class="container-fluid">
       <section aria-label="插件文档">
-        <ListCard :loading="loading" :ready="loaded" :error="loadError" :count="pluginId ? docs.length : 0" :empty-title="pluginId ? '这个插件还没有文档' : '没有可写文档的插件'" :empty-subtitle="pluginId ? '点右上角「上传 Markdown」添加。' : ''" @retry="() => runAction(load)">
+        <ListCard
+          :rows="pluginId ? docs : []"
+          row-key="id"
+          :loading="loading"
+          :ready="loaded"
+          :error="loadError"
+          :row-class="(doc) => (busy === doc.id ? 'is-busy' : '')"
+          :empty-title="pluginId ? '这个插件还没有文档' : '没有可写文档的插件'"
+          :empty-subtitle="pluginId ? (plugin ? '点「上传 Markdown」添加。' : '点右上角「上传 Markdown」添加。') : ''"
+          @retry="() => runAction(load)"
+        >
           <template #toolbar>
             <div class="card-body border-bottom py-3">
               <div class="row g-2 align-items-center">
-                <div class="col-12 col-md">
-                  <select v-model="pluginId" class="form-select" aria-label="选择插件" @change="choose">
-                    <option v-for="plugin in documentable" :key="plugin.id" :value="plugin.id">{{ plugin.displayName || plugin.id }}（{{ plugin.id }}）</option>
-                  </select>
+                <div v-if="!plugin" class="col-12 col-md">
+                  <ElSelect id="docs-plugin" v-model="pluginId" class="w-100" aria-label="选择插件" filterable @change="choose">
+                    <ElOption v-for="plugin in documentable" :key="plugin.id" :value="plugin.id" :label="`${plugin.displayName || plugin.id}（${plugin.id}）`" />
+                  </ElSelect>
                 </div>
                 <div class="col-auto">
                   <span class="avatar rounded" aria-hidden="true"><img v-if="iconSrc" v-show="iconShown" :src="iconSrc" alt="" @load="iconShown = true" @error="iconShown = false" /></span>
                 </div>
                 <div class="col">
-                  <button class="btn" type="button" :disabled="!pluginId" @click="editIcon">编辑图标</button>
+                  <ElButton class="docs-icon" :disabled="!pluginId" @click="editIcon">编辑图标</ElButton>
+                </div>
+                <div v-if="plugin" class="col-auto d-flex gap-2">
+                  <ElButton class="docs-center" @click="openCenter">打开文档中心</ElButton>
+                  <ElButton type="primary" class="docs-upload" :loading="uploading" :disabled="!pluginId" @click="pick({})">上传 Markdown</ElButton>
                 </div>
               </div>
               <input ref="file" type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" hidden @change="picked" />
@@ -206,22 +226,23 @@ const openCenter = () => window.open(`/docs?admin#/${pluginId.value ? encodeURIC
               </p>
             </div>
           </template>
-          <template #head>
-            <th scope="col">标题</th>
-            <th scope="col">排序</th>
-            <th scope="col">长度</th>
-            <th scope="col">更新于</th>
-            <th scope="col" class="w-1"><span class="visually-hidden">操作</span></th>
-          </template>
-          <tr v-for="doc in docs" :key="doc.id" :aria-busy="busy === doc.id || undefined">
-            <td class="fw-medium text-break">{{ doc.title }}</td>
-            <td>{{ doc.position }}</td>
-            <td>{{ doc.body.length }} 字</td>
-            <td class="text-secondary text-nowrap">{{ formatTime(doc.updatedAt) }}</td>
-            <td>
-              <RowActions :name="doc.title" :primary="{ label: '替换', run: () => pick({ replace: doc }) }" :more="[{ label: '删除', danger: true, run: () => void remove(doc) }]" :disabled="busy === doc.id || uploading" />
-            </td>
-          </tr>
+          <ElTableColumn label="标题" min-width="200">
+            <template #default="{ row: doc }"><span class="fw-medium text-break">{{ doc.title }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="排序" min-width="70">
+            <template #default="{ row: doc }">{{ doc.position }}</template>
+          </ElTableColumn>
+          <ElTableColumn label="长度" min-width="90">
+            <template #default="{ row: doc }">{{ doc.body.length }} 字</template>
+          </ElTableColumn>
+          <ElTableColumn label="更新于" min-width="170">
+            <template #default="{ row: doc }"><span class="text-secondary text-nowrap">{{ formatTime(doc.updatedAt) }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" align="right" min-width="170">
+            <template #default="{ row: doc }">
+              <RowActions :name="doc.title" :primary="{ label: '替换', run: () => pick({ replace: doc as PluginDoc }) }" :more="[{ label: '删除', danger: true, run: () => void remove(doc as PluginDoc) }]" :disabled="busy === doc.id || uploading" />
+            </template>
+          </ElTableColumn>
         </ListCard>
       </section>
     </div>

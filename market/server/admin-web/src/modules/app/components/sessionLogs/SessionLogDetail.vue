@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch }
 import FoldText from '@/modules/app/components/sessionLogs/FoldText.vue'
 import LogTurn from '@/modules/app/components/sessionLogs/LogTurn.vue'
 import KeyLines from '@/modules/app/components/sessionLogs/KeyLines.vue'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { ElButton, ElDialog } from '@/core/ui'
 import { groupConversation, rawDocument, type TurnGroup } from '@/modules/app/components/sessionLogs/replay'
 import { request } from '@/core/api'
 import { runAction } from '@/core/feedback'
@@ -335,15 +335,24 @@ defineExpose({
     </div>
     <div v-else-if="progress" class="card"><div class="card-body text-secondary">{{ progress }}</div></div>
 
-    <ModalDialog :open="json.open" labelledby="session-log-json-title" size="xl" scrollable @close="json.open = false">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2 id="session-log-json-title" class="modal-title">原始 JSON</h2>
+    <ElDialog
+      :model-value="json.open"
+      width="72rem"
+      data-dialog="session-log-json"
+      :show-close="false"
+      class="form-dialog is-scrollable"
+      :before-close="() => (json.open = false)"
+    >
+      <template #header="{ titleId }">
+        <div class="d-flex align-items-start gap-2">
+          <h2 :id="titleId" class="modal-title flex-fill">原始 JSON</h2>
           <button class="btn-close" type="button" aria-label="关闭原始 JSON" @click="json.open = false"></button>
         </div>
-        <div class="modal-body"><pre class="log-raw m-0">{{ json.text }}</pre></div>
-        <div class="modal-footer"><button type="button" class="btn" @click="copyJson">复制</button></div>
-      </div>
-    </ModalDialog>
+      </template>
+      <pre class="log-raw m-0">{{ json.text }}</pre>
+      <template #footer>
+        <div class="d-flex justify-content-end"><ElButton @click="copyJson">复制</ElButton></div>
+      </template>
+    </ElDialog>
   </div>
 </template>

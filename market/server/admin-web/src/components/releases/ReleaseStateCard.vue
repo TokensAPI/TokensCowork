@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { STATUS, type ReleaseStatus } from '@/shared/rollout'
+import { ElButton } from '@/core/ui'
 
 /**
  * A rollout's first card on its detail page (app and plugin versions alike): its status, what that
@@ -18,12 +19,12 @@ const emit = defineEmits<{ act: [name: ReleaseAction, status: ReleaseStatus]; re
           <h3 id="release-state-title" class="card-title mb-1">现在：{{ STATUS[status].name }}</h3>
           <p class="text-secondary mb-0">{{ meaning }}</p>
         </div>
-        <div class="btn-list">
-          <button v-if="status === 'draft'" class="btn btn-primary" type="button" :disabled="busy" @click="emit('act', 'start', 'rolling')">开始发布</button>
-          <button v-if="status === 'paused'" class="btn btn-primary" type="button" :disabled="busy" @click="emit('act', 'resume', 'rolling')">继续发布</button>
-          <button v-if="status === 'rolling' || status === 'paused'" class="btn" type="button" :disabled="busy" @click="emit('act', 'full', 'full')">改为全量</button>
-          <button v-if="status === 'rolling' || status === 'full'" class="btn btn-outline-danger" type="button" :disabled="busy" @click="emit('act', 'pause', 'paused')">暂停</button>
-          <button v-if="deletable && status === 'draft'" class="btn btn-ghost-danger" type="button" :disabled="busy" @click="emit('remove')">删除草稿</button>
+        <div class="release-actions">
+          <ElButton v-if="status === 'draft'" type="primary" :disabled="busy" @click="emit('act', 'start', 'rolling')">开始发布</ElButton>
+          <ElButton v-if="status === 'paused'" type="primary" :disabled="busy" @click="emit('act', 'resume', 'rolling')">继续发布</ElButton>
+          <ElButton v-if="status === 'rolling' || status === 'paused'" :disabled="busy" @click="emit('act', 'full', 'full')">改为全量</ElButton>
+          <ElButton v-if="status === 'rolling' || status === 'full'" type="danger" plain :disabled="busy" @click="emit('act', 'pause', 'paused')">暂停</ElButton>
+          <ElButton v-if="deletable && status === 'draft'" type="danger" text :disabled="busy" @click="emit('remove')">删除草稿</ElButton>
         </div>
       </div>
     </div>

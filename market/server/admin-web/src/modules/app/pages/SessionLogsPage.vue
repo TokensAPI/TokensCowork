@@ -11,6 +11,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import DataPager from '@/components/DataPager.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTable, ElTableColumn } from '@/core/ui'
 import SessionLogDetail from '@/modules/app/components/sessionLogs/SessionLogDetail.vue'
 import {
   TIME_PRESETS, classifySearch, sizeText, tokenText, relativeTime, shortKey, platformName, sessionRoute, parseSessionRoute,
@@ -190,9 +191,9 @@ function check(item: SessionSummary, on: boolean) {
 function checkAll(on: boolean) {
   for (const item of items.value) check(item, on)
 }
-function rowClick(event: MouseEvent, item: SessionSummary) {
+function rowClick(item: SessionSummary, _column: unknown, event: MouseEvent) {
   const target = event.target as HTMLElement
-  if (target.closest('input, button, a, label, .dropdown-menu') || getSelection()?.toString()) return
+  if (target.closest('input, button, a, label, .el-checkbox, .el-dropdown-menu, .row-actions') || getSelection()?.toString()) return
   showSession(item)
 }
 const rowBusy = reactive(new Set<string>())
@@ -299,6 +300,8 @@ async function saveSettings() {
 const detail = ref<InstanceType<typeof SessionLogDetail>>()
 const detailShown = ref(false)
 const table = ref<HTMLDivElement>()
+/** The table's own sideways-scrolling box (inside Element Plus's table). */
+const scroller = () => table.value?.querySelector<HTMLElement>('.el-table__body-wrapper .el-scrollbar__wrap') ?? null
 let detailTurn = 0
 // Where the list was scrolled when a session was opened from it.
 let returnTo: { y: number; x: number } | null = null
@@ -312,7 +315,7 @@ const showSession = (item: SessionSummary) => void read(() => openSession(item.i
 async function openSession(id: string, formatVersion: number, { push }: { push: boolean }) {
   const turn = ++detailTurn
   const fromList = !detailShown.value
-  const scroll = { y: window.scrollY, x: table.value?.scrollLeft ?? 0 }
+  const scroll = { y: window.scrollY, x: scroller()?.scrollLeft ?? 0 }
   if (!(await detail.value!.open(id, formatVersion, () => turn === detailTurn))) return
   if (fromList) returnTo = scroll
   shell.lastRefresh = Date.now()
@@ -334,7 +337,8 @@ async function back() {
     const target = returnTo
     await nextTick()
     window.scrollTo(0, target.y)
-    if (table.value) table.value.scrollLeft = target.x
+    const box = scroller()
+    if (box) box.scrollLeft = target.x
   }
 }
 // 「← 会话日志」 and Esc: through history when the sessions were opened here, so the back button stays
@@ -344,10 +348,15 @@ function leaveDetail() {
   if (depth > 0) return router.go(-depth)
   void router.replace('/session-logs')
 }
+/** A dialog or a menu is open: Esc is theirs. */
+function overlayOpen() {
+  const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].some((el) => el.style.display !== 'none' && el.getAttribute('aria-hidden') !== 'true')
+  return shown('.el-overlay') || shown('.el-dropdown__popper')
+}
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || !detailShown.value) return
   const target = event.target as HTMLElement | null
-  if (document.querySelector('dialog[open], .dropdown-menu.show') || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+  if (overlayOpen() || target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
   leaveDetail()
 }
 
@@ -402,7 +411,7 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
       >未脱敏 · 仅平台管理员</span>
     </template>
     <template #actions>
-      <button class="btn" type="button" @click="openSettings">{{ settingsLabel }}</button>
+      <ElButton class="log-settings" @click="openSettings">{{ settingsLabel }}</ElButton>
     </template>
   </PageHeader>
   <div class="page-body">
@@ -410,41 +419,57 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
       <section aria-label="会话日志">
         <div v-show="!detailShown">
           <div class="card">
-            <form class="card-body py-3" novalidate @submit.prevent="apply">
+            <form class="card-body py-3 log-filters" novalidate @submit.prevent="apply">
               <div class="d-flex flex-wrap align-items-center gap-2">
-                <div class="input-icon flex-grow-1 log-search">
-                  <span class="input-icon-addon"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg></span>
-                  <input v-model="form.search" class="form-control" type="search" maxlength="300" placeholder="搜索账号 ID、会话 ID（session-…）、Key（sk-… 或开头）" aria-label="按账号 ID、会话 ID 或 Key 搜索" @search="onSearch" />
-                </div>
-                <select v-model="form.organization" class="form-select w-auto" aria-label="按上报账号当前所属组织筛选" title="按上报账号当前所属组织筛选（未核验）" @change="apply">
-                  <option value="">全部组织</option>
-                  <option v-for="org in organizations" :key="org.id" :value="String(org.id)">{{ org.name }} (#{{ org.id }})</option>
-                </select>
-                <input v-model="form.model" class="form-select w-auto log-model-filter" list="session-log-models" maxlength="200" placeholder="全部模型" aria-label="按模型筛选" title="按模型筛选：可从列表选，也可输入完整模型名" @change="apply" />
-                <datalist id="session-log-models"><option v-for="model in modelList" :key="model" :value="model"></option></datalist>
-                <select v-model="form.time" class="form-select w-auto" aria-label="按会话创建时间筛选" @change="onTime">
-                  <option value="">全部时间</option>
-                  <option value="24h">近 24 小时</option>
-                  <option value="7d">近 7 天</option>
-                  <option value="30d">近 30 天</option>
-                  <option value="custom">自定义</option>
-                </select>
-                <button :class="['btn', moreOpen && 'active']" type="button" :aria-expanded="moreOpen ? 'true' : 'false'" aria-controls="session-log-more-filters" @click="moreOpen = !moreOpen">更多筛选</button>
-                <button type="button" class="btn btn-ghost-secondary" @click="reset">重置</button>
+                <ElInput
+                  v-model="form.search"
+                  class="flex-grow-1 log-search"
+                  type="search"
+                  clearable
+                  maxlength="300"
+                  placeholder="搜索账号 ID、会话 ID（session-…）、Key（sk-… 或开头）"
+                  aria-label="按账号 ID、会话 ID 或 Key 搜索"
+                  @clear="onSearch"
+                >
+                  <template #prefix><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" /><path d="M21 21l-6 -6" /></svg></template>
+                </ElInput>
+                <ElSelect v-model="form.organization" class="log-filter-select" aria-label="按上报账号当前所属组织筛选" placeholder="全部组织" title="按上报账号当前所属组织筛选（未核验）" filterable @change="apply">
+                  <ElOption value="" label="全部组织" />
+                  <ElOption v-for="org in organizations" :key="org.id" :value="String(org.id)" :label="`${org.name} (#${org.id})`" />
+                </ElSelect>
+                <ElSelect
+                  v-model="form.model"
+                  class="log-filter-select"
+                  filterable
+                  allow-create
+                  default-first-option
+                  clearable
+                  placeholder="全部模型"
+                  aria-label="按模型筛选"
+                  title="按模型筛选：可从列表选，也可输入完整模型名"
+                  @change="apply"
+                >
+                  <ElOption v-for="model in modelList" :key="model" :value="model" :label="model" />
+                </ElSelect>
+                <ElSelect v-model="form.time" class="log-filter-select" aria-label="按会话创建时间筛选" placeholder="全部时间" @change="onTime">
+                  <ElOption value="" label="全部时间" />
+                  <ElOption value="24h" label="近 24 小时" />
+                  <ElOption value="7d" label="近 7 天" />
+                  <ElOption value="30d" label="近 30 天" />
+                  <ElOption value="custom" label="自定义" />
+                </ElSelect>
+                <ElButton :type="moreOpen ? 'primary' : 'default'" :plain="moreOpen" :aria-expanded="moreOpen ? 'true' : 'false'" aria-controls="session-log-more-filters" @click="moreOpen = !moreOpen">更多筛选</ElButton>
+                <ElButton text @click="reset">重置</ElButton>
                 <button type="submit" class="visually-hidden" tabindex="-1">筛选</button>
               </div>
               <div v-show="moreOpen" id="session-log-more-filters" class="row g-2 mt-1">
-                <div class="col-12 col-sm-6 col-xl-3"><input v-model="form.version" class="form-control" type="search" placeholder="客户端版本，如 0.7.19" aria-label="按客户端版本筛选" /></div>
-                <div class="col-12 col-sm-6 col-xl-3"><input v-model="form.tag" class="form-control" type="search" placeholder="标签" aria-label="按标签筛选" maxlength="32" /></div>
+                <div class="col-12 col-sm-6 col-xl-3"><ElInput v-model="form.version" type="search" placeholder="客户端版本，如 0.7.19" aria-label="按客户端版本筛选" /></div>
+                <div class="col-12 col-sm-6 col-xl-3"><ElInput v-model="form.tag" type="search" placeholder="标签" aria-label="按标签筛选" maxlength="32" /></div>
                 <div class="col-12 col-sm-6 col-xl-3">
-                  <div class="input-group">
-                    <span class="input-group-text">创建于</span><input v-model="form.from" class="form-control" type="date" aria-label="会话创建时间起（含）" @change="onDate" />
-                  </div>
+                  <ElDatePicker v-model="form.from" class="log-date" type="date" value-format="YYYY-MM-DD" placeholder="创建于（起，含）" aria-label="会话创建时间起（含）" @change="onDate" />
                 </div>
                 <div class="col-12 col-sm-6 col-xl-3">
-                  <div class="input-group">
-                    <span class="input-group-text">至</span><input v-model="form.to" class="form-control" type="date" aria-label="会话创建时间止（含）" @change="onDate" />
-                  </div>
+                  <ElDatePicker v-model="form.to" class="log-date" type="date" value-format="YYYY-MM-DD" placeholder="至（止，含）" aria-label="会话创建时间止（含）" @change="onDate" />
                 </div>
               </div>
               <div v-if="chips.length" class="tags-list align-items-center mt-2">
@@ -456,97 +481,117 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
             </form>
             <div class="card-body border-top border-bottom py-2 d-flex flex-wrap align-items-center gap-2">
               <div class="me-auto" aria-live="polite">
-                <span class="fw-medium">{{ listLoaded ? summary : '' }}</span>
+                <span class="fw-medium log-summary">{{ listLoaded ? summary : '' }}</span>
                 <span class="text-secondary small ms-2">大小为压缩后实际写入的大小</span>
                 <span v-if="listLoaded && !keyDisplayReady" class="text-warning small ms-2">未配置 Key 加密（服务端缺 MARKET_KEY_ENCRYPTION_SECRET），只能看到 Key 指纹</span>
               </div>
               <span class="d-flex flex-wrap align-items-center gap-2">
                 <template v-if="selected.size">
                   <span class="text-secondary">已选 {{ selected.size }} 个</span>
-                  <button type="button" :class="['btn', 'btn-outline-danger', 'btn-sm', rowBusy.has('bulk') && 'btn-loading']" :disabled="rowBusy.has('bulk')" @click="removeSelected">删除所选</button>
+                  <ElButton type="danger" plain size="small" :loading="rowBusy.has('bulk')" @click="removeSelected">删除所选</ElButton>
                 </template>
                 <RowActions name="会话日志" compact :busy="rowBusy.has('range')" :more="[{ label: '按日期删除…', danger: true, run: () => void removeRange() }]" />
               </span>
             </div>
             <div v-if="listLoading" class="progress progress-sm rounded-0 log-loading" aria-hidden="true"><div class="progress-bar progress-bar-indeterminate"></div></div>
-            <div ref="table" class="table-responsive" :aria-busy="listLoading || undefined">
-              <table class="table card-table table-vcenter table-hover log-table">
-                <thead>
-                  <tr>
-                    <th scope="col" class="w-1">
-                      <input
-                        class="form-check-input m-0 align-middle"
-                        type="checkbox"
-                        aria-label="全选本页"
-                        title="勾选后可批量删除；翻页或改筛选会清空勾选"
-                        :checked="allChecked"
-                        :indeterminate="someChecked"
-                        :disabled="!items.length"
-                        @change="checkAll(($event.target as HTMLInputElement).checked)"
-                      />
-                    </th>
-                    <th scope="col">会话</th>
-                    <th scope="col" title="客户端上报的账号，未核验；名称按此 ID 查得">账号</th>
-                    <th scope="col" title="按上报账号查到的当前归属，不一定是上传时的，未核验">组织</th>
-                    <th scope="col">Key</th>
-                    <th scope="col">模型</th>
-                    <th scope="col" class="text-end">Token</th>
-                    <th scope="col" class="text-end">事件 · 大小</th>
-                    <th scope="col">标签</th>
-                    <th scope="col">最近上传</th>
-                    <th scope="col" class="w-1"><span class="visually-hidden">操作</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in items" :key="nameOf(item)" :class="['cursor-pointer', selected.has(nameOf(item)) && 'table-active']" @click="rowClick($event, item)">
-                    <td>
-                      <input class="form-check-input m-0 align-middle" type="checkbox" :aria-label="`选择 ${titleOf(item)}`" :checked="selected.has(nameOf(item))" @change="check(item, ($event.target as HTMLInputElement).checked)" />
-                    </td>
-                    <td class="log-session">
-                      <button type="button" class="btn btn-link p-0 text-reset fw-medium text-start text-break" @click="showSession(item)">{{ titleOf(item) }}</button>
-                      <div class="text-secondary small">{{ clientMeta(item) }}</div>
-                    </td>
-                    <td :title="accountTitle(item.accountId)">
-                      <span v-if="!item.accountId" class="text-secondary">—</span>
+            <div v-show="items.length" ref="table" class="table-host log-table" :aria-busy="listLoading || undefined">
+              <ElTable
+                :data="items"
+                :row-key="nameOf"
+                table-layout="auto"
+                :row-class-name="({ row }: { row: SessionSummary }) => (selected.has(nameOf(row as SessionSummary)) ? 'row-link is-selected' : 'row-link')"
+                @row-click="rowClick"
+              >
+                <ElTableColumn width="48">
+                  <template #header>
+                    <ElCheckbox
+                      :model-value="allChecked"
+                      :indeterminate="someChecked"
+                      :disabled="!items.length"
+                      aria-label="全选本页"
+                      title="勾选后可批量删除；翻页或改筛选会清空勾选"
+                      @change="(on: string | number | boolean) => checkAll(!!on)"
+                    />
+                  </template>
+                  <template #default="{ row }">
+                    <ElCheckbox :model-value="selected.has(nameOf(row as SessionSummary))" :aria-label="`选择 ${titleOf(row as SessionSummary)}`" @change="(on: string | number | boolean) => check(row as SessionSummary, !!on)" />
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="会话" min-width="200" class-name="log-session">
+                  <template #default="{ row }">
+                    <button type="button" class="btn btn-link p-0 text-reset fw-medium text-start text-break log-open" @click="showSession(row as SessionSummary)">{{ titleOf(row as SessionSummary) }}</button>
+                    <div class="text-secondary small">{{ clientMeta(row as SessionSummary) }}</div>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn min-width="120">
+                  <template #header><span title="客户端上报的账号，未核验；名称按此 ID 查得">账号</span></template>
+                  <template #default="{ row }">
+                    <div :title="accountTitle(row.accountId)">
+                      <span v-if="!row.accountId" class="text-secondary">—</span>
                       <template v-else>
-                        <div class="text-break">{{ accountOf(item.accountId)?.name ?? item.accountId }}</div>
-                        <div class="text-secondary small">{{ accountOf(item.accountId) ? `ID ${item.accountId}` : '' }}</div>
+                        <div class="text-break">{{ accountOf(row.accountId)?.name ?? row.accountId }}</div>
+                        <div class="text-secondary small">{{ accountOf(row.accountId) ? `ID ${row.accountId}` : '' }}</div>
                       </template>
-                    </td>
-                    <td
-                      :class="['text-break', !accountOf(item.accountId)?.organization && 'text-secondary']"
-                      :title="organizationText(accountOf(item.accountId)) ? '按上报账号查到的当前归属，不一定是上传时的，未核验' : undefined"
-                    >{{ organizationText(accountOf(item.accountId)) ?? '—' }}</td>
-                    <td class="text-nowrap" :title="item.keyLabel && item.key ? shortKey(item.key) : undefined">
-                      <span v-if="!item.keyFingerprint" class="text-secondary">匿名</span>
+                    </div>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn min-width="120">
+                  <template #header><span title="按上报账号查到的当前归属，不一定是上传时的，未核验">组织</span></template>
+                  <template #default="{ row }">
+                    <span
+                      :class="['text-break', !accountOf(row.accountId)?.organization && 'text-secondary']"
+                      :title="organizationText(accountOf(row.accountId)) ? '按上报账号查到的当前归属，不一定是上传时的，未核验' : undefined"
+                    >{{ organizationText(accountOf(row.accountId)) ?? '—' }}</span>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="Key" min-width="130">
+                  <template #default="{ row }">
+                    <span class="text-nowrap" :title="row.keyLabel && row.key ? shortKey(row.key) : undefined">
+                      <span v-if="!row.keyFingerprint" class="text-secondary">匿名</span>
                       <template v-else>
-                        <span v-if="item.keyLabel" class="badge bg-secondary-lt">{{ item.keyLabel }}</span>
-                        <code v-else-if="item.key">{{ shortKey(item.key) }}</code>
-                        <code v-else class="text-secondary">指纹 {{ item.keyFingerprint.slice(0, 8) }}</code>
-                        <button v-if="item.key" type="button" class="btn btn-link btn-sm p-0 ms-2" @click="copyKey(item.key)">复制</button>
+                        <span v-if="row.keyLabel" class="badge bg-secondary-lt">{{ row.keyLabel }}</span>
+                        <code v-else-if="row.key">{{ shortKey(row.key) }}</code>
+                        <code v-else class="text-secondary">指纹 {{ row.keyFingerprint.slice(0, 8) }}</code>
+                        <button v-if="row.key" type="button" class="btn btn-link btn-sm p-0 ms-2" @click="copyKey(row.key)">复制</button>
                       </template>
-                    </td>
-                    <td class="text-nowrap" :title="item.models.length > 1 ? item.models.join('、') : undefined">
-                      <span v-if="!item.models.length" class="text-secondary">—</span>
+                    </span>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="模型" min-width="150">
+                  <template #default="{ row }">
+                    <span class="text-nowrap" :title="row.models.length > 1 ? row.models.join('、') : undefined">
+                      <span v-if="!row.models.length" class="text-secondary">—</span>
                       <template v-else>
-                        <span>{{ item.models[0] }}</span><span v-if="item.models.length > 1" class="badge bg-secondary-lt ms-1">+{{ item.models.length - 1 }}</span>
+                        <span>{{ row.models[0] }}</span><span v-if="row.models.length > 1" class="badge bg-secondary-lt ms-1">+{{ row.models.length - 1 }}</span>
                       </template>
-                    </td>
-                    <td class="text-end text-nowrap">{{ tokenText(item.tokens.total) }}</td>
-                    <td class="text-end text-nowrap">
-                      <div>{{ item.eventCount }} 条 · {{ sizeText(item.storedBytes) }}</div>
-                      <div v-if="item.missingEvents" class="text-warning small">缺 {{ item.missingEvents }} 条</div>
-                    </td>
-                    <td class="log-annotation">
-                      <div v-if="item.tags.length" class="badges-list"><span v-for="tag in item.tags" :key="tag" class="badge bg-secondary-lt">{{ tag }}</span></div>
-                      <div v-if="item.note" class="text-secondary small text-truncate" :title="item.note">{{ item.note }}</div>
-                      <span v-if="!item.tags.length && !item.note" class="text-secondary">—</span>
-                    </td>
-                    <td class="text-nowrap" :title="`创建 ${time(item.createdAt ?? item.firstReceivedAt)} · 最近上传 ${time(item.lastReceivedAt)}`">{{ relativeTime(item.lastReceivedAt) }}</td>
-                    <td><RowActions :name="titleOf(item)" compact :busy="rowBusy.has(nameOf(item))" :more="rowMenu(item)" /></td>
-                  </tr>
-                </tbody>
-              </table>
+                    </span>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="Token" align="right" min-width="100">
+                  <template #default="{ row }"><span class="text-nowrap">{{ tokenText(row.tokens.total) }}</span></template>
+                </ElTableColumn>
+                <ElTableColumn label="事件 · 大小" align="right" min-width="110">
+                  <template #default="{ row }">
+                    <div class="text-nowrap">{{ row.eventCount }} 条 · {{ sizeText(row.storedBytes) }}</div>
+                    <div v-if="row.missingEvents" class="text-warning small">缺 {{ row.missingEvents }} 条</div>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="标签" min-width="120" class-name="log-annotation">
+                  <template #default="{ row }">
+                    <div v-if="row.tags.length" class="badges-list"><span v-for="tag in row.tags" :key="tag" class="badge bg-secondary-lt">{{ tag }}</span></div>
+                    <div v-if="row.note" class="text-secondary small text-truncate" :title="row.note">{{ row.note }}</div>
+                    <span v-if="!row.tags.length && !row.note" class="text-secondary">—</span>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="最近上传" min-width="120">
+                  <template #default="{ row }">
+                    <span class="text-nowrap" :title="`创建 ${time(row.createdAt ?? row.firstReceivedAt)} · 最近上传 ${time(row.lastReceivedAt)}`">{{ relativeTime(row.lastReceivedAt) }}</span>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="操作" align="right" width="72">
+                  <template #default="{ row }"><RowActions :name="titleOf(row as SessionSummary)" compact :busy="rowBusy.has(nameOf(row as SessionSummary))" :more="rowMenu(row as SessionSummary)" /></template>
+                </ElTableColumn>
+              </ElTable>
             </div>
             <div v-if="listLoaded && !items.length" class="empty"><p class="empty-title">{{ emptyTitle }}</p></div>
             <div v-else-if="!listLoaded && listLoading" class="empty" role="status"><p class="empty-title text-secondary">正在加载…</p></div>
@@ -561,18 +606,18 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
   <FormDialog :open="note.open" id="session-log-note" title="备注与标签" :subtitle="note.item ? `${titleOf(note.item)} · ${note.item.id}` : ''" close-label="关闭备注编辑" :pending="note.pending" :error="note.error" @submit="saveNote" @close="note.open = false">
     <div class="mb-3">
       <label class="form-label" for="session-log-note-text">备注</label>
-      <textarea id="session-log-note-text" v-model="note.text" class="form-control" rows="4" maxlength="2000" placeholder="只给后台看，不会改动日志内容"></textarea>
+      <ElInput id="session-log-note-text" v-model="note.text" type="textarea" :rows="4" maxlength="2000" placeholder="只给后台看，不会改动日志内容" />
     </div>
     <div>
       <label class="form-label" for="session-log-note-tags">标签</label>
-      <input id="session-log-note-tags" v-model="note.tags" class="form-control" maxlength="400" placeholder="用逗号分隔，例如：卡顿, 待跟进" />
+      <ElInput id="session-log-note-tags" v-model="note.tags" maxlength="400" placeholder="用逗号分隔，例如：卡顿, 待跟进" />
       <div class="form-hint">最多 10 个标签，每个不超过 32 字。</div>
     </div>
   </FormDialog>
 
   <FormDialog :open="settings.open" id="session-log-settings" title="会话日志设置" size="sm" close-label="关闭会话日志设置" :pending="settings.pending" :error="settings.error" @submit="saveSettings" @close="settings.open = false">
     <label class="form-label" for="session-log-retention">保留天数</label>
-    <input id="session-log-retention" v-model="settings.value" class="form-control" type="number" min="1" max="36500" step="1" placeholder="永久" aria-describedby="session-log-retention-note" />
+    <ElInput id="session-log-retention" v-model="settings.value" type="number" min="1" max="36500" step="1" placeholder="永久" aria-describedby="session-log-retention-note" />
     <div id="session-log-retention-note" class="form-hint">留空为永久保留；设置后每小时清理一次最近上传早于该天数的会话，删除后不可恢复。</div>
   </FormDialog>
 </template>

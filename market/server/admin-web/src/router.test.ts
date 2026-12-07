@@ -9,6 +9,22 @@ import { allowedViews } from '@/modules'
 import AppSidebar from '@/components/AppSidebar.vue'
 import { fakeMarket, settle } from '@/core/test-support'
 
+// Which page an address opens is the router's business; the pages themselves are tested on their
+// own, so here each is a blank stand-in (loading the real ones would only spend time).
+const blank = { default: { render: () => null } }
+vi.mock('@/modules/plugins/pages/PluginsPage.vue', () => blank)
+vi.mock('@/modules/plugins/pages/PluginReleasesOverviewPage.vue', () => blank)
+vi.mock('@/modules/plugins/pages/PluginGrantsPage.vue', () => blank)
+vi.mock('@/modules/plugins/pages/PluginNotesPage.vue', () => blank)
+vi.mock('@/modules/plugins/pages/PluginReleasesPage.vue', () => blank)
+vi.mock('@/modules/plugins/pages/DocsPage.vue', () => blank)
+vi.mock('@/modules/app/pages/AppReleasesPage.vue', () => blank)
+vi.mock('@/modules/app/pages/SessionLogsPage.vue', () => blank)
+vi.mock('@/modules/accounts/pages/OrganizationsPage.vue', () => blank)
+vi.mock('@/modules/accounts/pages/UsersPage.vue', () => blank)
+vi.mock('@/modules/accounts/pages/KeysPage.vue', () => blank)
+vi.mock('@/modules/system/pages/ActivityPage.vue', () => blank)
+
 const PLATFORM = { authenticated: true, role: 'platform', organizationId: null, organizationName: null, userId: null, environment: { name: 'production' } }
 const ORGANIZATION = { authenticated: true, role: 'organization', organizationId: 101, organizationName: '测试组织', userId: '5001' }
 
@@ -58,7 +74,7 @@ describe('who sees which page', () => {
   it('the platform administrator sees every page and lands on the first one drawn here', async () => {
     const router = start('')
     await signIn(PLATFORM)
-    expect(allowedViews.value).toEqual(['plugins', 'docs', 'app-releases', 'session-logs', 'organizations', 'users', 'keys', 'activity'])
+    expect(allowedViews.value).toEqual(['plugins', 'plugin-releases', 'plugin-grants', 'plugin-notes', 'docs', 'app-releases', 'session-logs', 'organizations', 'users', 'keys', 'activity'])
     await router.isReady()
     expect(router.currentRoute.value.name).toBe('plugins')
     expect(location.hash).toBe('#plugins')
@@ -89,6 +105,9 @@ describe('who sees which page', () => {
     const links = sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href'), link.classes('active')])
     expect(links).toEqual([
       ['插件列表—', '#plugins', false],
+      ['版本发布', '#plugin-releases', false],
+      ['授权', '#plugin-grants', false],
+      ['更新说明', '#plugin-notes', false],
       ['使用文档', '#docs', false],
       ['版本发布', '#app-releases', false],
       ['会话日志', '#session-logs', false],

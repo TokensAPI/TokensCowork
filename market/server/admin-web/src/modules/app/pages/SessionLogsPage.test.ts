@@ -7,7 +7,7 @@ import { legacyHashHistory } from '@/core/history'
 import { state } from '@/core/session'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
-import { fakeMarket, settle } from '@/core/test-support'
+import { answer, dialogOf, fakeMarket, isOpen, settle } from '@/core/test-support'
 
 const SESSION = {
   id: 'session-abc', formatVersion: 4, title: '整理 README', client: { version: '0.7.8', platform: 'win32' }, parentSession: null,
@@ -63,19 +63,19 @@ describe('the session-log page', () => {
   it('lists sessions with the names, organizations, Key, models and totals, and the retention in its button', async () => {
     market()
     const page = await start('#session-logs')
-    const cells = page.findAll('tbody tr td').map((cell) => cell.text())
+    const cells = page.findAll('.el-table__body tbody tr td').map((cell) => cell.text())
     expect(cells.slice(1, 10)).toEqual([
       '整理 README0.7.8 · Windows', '测试用户甲ID 5001', '测试组织', 'sk-test…0001复制', 'demo-model+1', '5.7 万', '3 条 · 2 KB', '待跟进看一下', '刚刚',
     ])
-    expect(page.find('.page-header .btn').text()).toBe('设置 · 保留天数：30 天')
-    expect(page.find('[aria-live="polite"] .fw-medium').text()).toBe('共 1 个会话 · 2 KB')
+    expect(page.find('.page-header .log-settings').text()).toBe('设置 · 保留天数：30 天')
+    expect(page.find('[aria-live="polite"] .log-summary').text()).toBe('共 1 个会话 · 2 KB')
   })
 
   it('an applied filter becomes a removable tag, and the list is asked for with it', async () => {
     const { calls } = market()
     const page = await start('#session-logs')
-    await page.find('input[type="search"]').setValue('sk-test')
-    await page.find('form').trigger('submit')
+    await page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').setValue('sk-test')
+    await page.find('form.log-filters').trigger('submit')
     await settle()
     expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?key=sk-test&page=1&pageSize=50')
     expect(page.find('.tags-list .tag').text()).toBe('Key：sk-test')
@@ -89,7 +89,7 @@ describe('the session-log page', () => {
     const { calls } = market()
     const page = await start('#session-logs')
     const listReads = () => calls.filter((call) => call.path.startsWith('/api/v1/session-logs?')).length
-    await page.find('tbody tr .btn-link').trigger('click')
+    await page.find('.el-table__body tbody tr .log-open').trigger('click')
     await settle()
     expect(location.hash).toBe('#session-logs/session-abc/4')
     expect(page.find('.card-title').text()).toBe('整理 README')
@@ -100,7 +100,7 @@ describe('the session-log page', () => {
     await new Promise((done) => setTimeout(done, 30))
     await settle()
     expect(location.hash).toBe('#session-logs')
-    expect(page.find('tbody tr').isVisible()).toBe(true)
+    expect(page.find('.el-table__body tbody tr').isVisible()).toBe(true)
     expect(listReads()).toBe(before)
   })
 
@@ -111,19 +111,19 @@ describe('the session-log page', () => {
     await page.find('button[title^="返回列表"]').trigger('click')
     await settle()
     expect(location.hash).toBe('#session-logs')
-    expect(page.findAll('tbody tr')).toHaveLength(1)
+    expect(page.findAll('.el-table__body tbody tr')).toHaveLength(1)
   })
 
   it('deletes a session only after the confirmation naming it', async () => {
     const { calls } = market()
     const page = await start('#session-logs')
-    await page.find('button[aria-label="整理 README 删除"]').trigger('click')
+    await page.find('[aria-label="整理 README 删除"]').trigger('click')
     await settle()
-    const confirm = page.find('dialog[aria-labelledby="confirm-title"]')
-    expect(confirm.find('#confirm-text').text()).toBe('删除这个会话的全部日志（3 条事件）？')
+    const confirm = dialogOf(page, 'confirm')
+    expect(isOpen(confirm)).toBe(true)
+    expect(confirm.find('.confirm-text').text()).toBe('删除这个会话的全部日志（3 条事件）？')
     expect(confirm.find('.log-confirm-list').text()).toBe('整理 README · session-abc')
-    ;(confirm.element as HTMLDialogElement).close('ok')
-    await settle()
+    await answer(page, true)
     expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual(['/api/v1/session-logs/session-abc/4'])
     expect(toast.message).toBe('会话日志已删除。')
     expect(page.find('.empty-title').text()).toBe('暂无会话日志')

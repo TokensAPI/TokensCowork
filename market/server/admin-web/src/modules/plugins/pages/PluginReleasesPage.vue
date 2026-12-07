@@ -6,6 +6,7 @@ import { notify, runAction } from '@/core/feedback'
 import { confirmAction, confirmDiscard } from '@/core/confirm'
 import { shell, useRefresh, formatTime } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
+import { ElButton, ElTableColumn } from '@/core/ui'
 import { loadOrganizations, loadUsers, type Organization } from '@/shared/directory'
 import { scopeText, STATUS, type ReleaseStatus } from '@/shared/rollout'
 import {
@@ -33,6 +34,8 @@ interface Page {
   organizations: Organization[]
   searchReady: boolean
 }
+/** In the plugin's detail (its 版本发布 tab): the detail draws the header above the list. */
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
 const router = useRouter()
 const pluginId = computed(() => String(route.params.plugin ?? ''))
@@ -54,6 +57,10 @@ const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '')
 const offeredOf = (version: string | null) => offers.value.versions.find((item) => item.version === version)?.count ?? 0
 // The list's wording takes an app release; a plugin version has the same lists and status.
 const scopeOf = (release: PluginRelease) => scopeText(release)
+// The table's rows: the versions above the baseline, then the baseline itself (everyone's).
+type Row = { kind: 'release'; release: PluginRelease } | { kind: 'baseline'; version: string }
+const rows = computed<Row[]>(() => [...releases.value.map((release) => ({ kind: 'release' as const, release })), { kind: 'baseline' as const, version: list.value?.baseline ?? '' }])
+const rowKey = (row: Row) => (row.kind === 'release' ? row.release.version : `baseline:${row.version}`)
 
 async function load() {
   const ok = await page.run()
@@ -64,9 +71,11 @@ async function reload(message: string) {
   if (await load()) notify(message)
   else notify(`${message} 但页面刷新失败：${page.error.value?.message ?? ''} 请刷新核对，无需重复保存。`, 'error')
 }
-useRefresh(async () => {
+// In the plugin's detail, its 刷新 reads this tab (load is exposed).
+const refresh = async () => {
   if (!(await load())) throw page.error.value ?? new Error('刷新失败')
-})
+}
+if (!props.embedded) useRefresh(refresh)
 watch(pluginId, (id, old) => {
   if (id && id !== old) void load()
 })
@@ -134,8 +143,10 @@ async function back() {
   }
   await router.push('/plugins')
 }
+// A dialog open on top takes Esc for itself.
+const dialogShown = () => [...document.querySelectorAll<HTMLElement>('.el-overlay')].some((overlay) => overlay.style.display !== 'none')
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || event.defaultPrevented || dialogShown()) return
   void back()
 }
 const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -227,14 +238,15 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey)
   window.removeEventListener('beforeunload', beforeUnload)
 })
+defineExpose({ load: refresh, dirty: () => dirty.value })
 </script>
 
 <template>
   <!-- 列表 -->
   <template v-if="!shownVersion">
-    <div class="page-header">
+    <div v-if="!embedded" class="page-header">
       <div class="container-fluid">
-        <button type="button" class="btn btn-ghost-primary btn-sm px-2 mb-2" title="返回插件（Esc）" @click="back">← 插件</button>
+        <ElButton type="primary" link class="mb-2 back-link" title="返回插件（Esc）" @click="back">← 插件</ElButton>
         <div class="page-pretitle">版本发布</div>
         <h2 class="page-title text-break">{{ name }}</h2>
         <div class="text-secondary mt-1">
@@ -246,7 +258,7 @@ onBeforeUnmount(() => {
     <div class="page-body">
       <div class="container-fluid">
         <div v-if="!page.data.value" class="card"><div class="empty" role="status"><p class="empty-title text-secondary">{{ page.error.value ? `加载失败：${page.error.value.message}` : '正在加载…' }}</p>
-          <div v-if="page.error.value" class="empty-action"><button class="btn" type="button" @click="load">重试</button></div></div></div>
+          <div v-if="page.error.value" class="empty-action"><ElButton @click="load">重试</ElButton></div></div></div>
         <template v-else-if="list">
           <section class="card mb-3" aria-labelledby="rollout-switch-title">
             <div class="card-body">
@@ -259,9 +271,9 @@ onBeforeUnmount(() => {
                   <p class="text-secondary mb-0">{{ switchText(list) }}</p>
                   <p v-if="list.enabled && list.enabledAt" class="text-secondary small mb-0 mt-1">打开于 {{ formatTime(list.enabledAt) }}</p>
                 </div>
-                <div class="btn-list">
-                  <button v-if="!list.enabled" class="btn btn-primary" type="button" :disabled="busy || !list.eligible" @click="toggle">打开灰度发布</button>
-                  <button v-else class="btn btn-outline-danger" type="button" :disabled="busy" @click="toggle">关闭灰度发布</button>
+                <div class="release-actions">
+                  <ElButton v-if="!list.enabled" type="primary" :disabled="busy || !list.eligible" @click="toggle">打开灰度发布</ElButton>
+                  <ElButton v-else type="danger" plain :disabled="busy" @click="toggle">关闭灰度发布</ElButton>
                 </div>
               </div>
             </div>
@@ -286,34 +298,37 @@ onBeforeUnmount(() => {
             </section>
 
             <section aria-label="版本">
-              <ListCard :loading="page.loading.value" :ready="true" :count="releases.length + 1" empty-title="">
-                <template #head>
-                  <th scope="col">版本</th>
-                  <th scope="col">谁能收到</th>
-                  <th scope="col" class="text-nowrap">已提供</th>
-                  <th scope="col" class="w-1"><span class="visually-hidden">操作</span></th>
-                </template>
-                <tr v-for="release in releases" :key="release.version" class="release-row" @click="open(release.version)">
-                  <td class="release-cell">
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                      <span class="fw-bold font-monospace">{{ release.version }}</span>
-                      <span v-if="day(release.publishedAt)" class="text-secondary small">{{ day(release.publishedAt) }}</span>
-                    </div>
-                    <div v-if="release.note" class="small text-break">备注：{{ release.note }}</div>
-                  </td>
-                  <td class="release-cell">
-                    <span :class="['badge', `bg-${STATUS[release.status].color}-lt`, 'me-2']">{{ STATUS[release.status].name }}</span>
-                    <span class="text-break">{{ scopeOf(release) }}</span>
-                  </td>
-                  <td class="text-nowrap">{{ release.offered }}</td>
-                  <td><button class="btn btn-sm" type="button" :aria-label="`${release.version} 查看与设置`" @click.stop="open(release.version)">查看与设置</button></td>
-                </tr>
-                <tr class="baseline-row">
-                  <td class="release-cell"><span class="fw-bold font-monospace">{{ list.baseline }}</span> <span class="text-secondary small">及更早</span></td>
-                  <td class="release-cell"><span class="badge bg-green-lt me-2">全量</span><span class="text-secondary">打开灰度发布时已发布，所有人可得</span></td>
-                  <td class="text-nowrap">{{ offeredOf(list.baseline) }}</td>
-                  <td></td>
-                </tr>
+              <ListCard :rows="rows" :row-key="rowKey" row-link :row-class="(row) => (row.kind === 'release' ? 'release-row' : 'baseline-row')" :loading="page.loading.value" :ready="true"
+                empty-title="" @open="(row) => row.kind === 'release' && open(row.release.version)">
+                <ElTableColumn label="版本" min-width="180">
+                  <template #default="{ row }">
+                    <template v-if="row.kind === 'release'">
+                      <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-bold font-monospace">{{ row.release.version }}</span>
+                        <span v-if="day(row.release.publishedAt)" class="text-secondary small">{{ day(row.release.publishedAt) }}</span>
+                      </div>
+                      <div v-if="row.release.note" class="small text-break">备注：{{ row.release.note }}</div>
+                    </template>
+                    <template v-else><span class="fw-bold font-monospace">{{ row.version }}</span> <span class="text-secondary small">及更早</span></template>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="谁能收到" min-width="260">
+                  <template #default="{ row }">
+                    <template v-if="row.kind === 'release'">
+                      <span :class="['badge', `bg-${STATUS[row.release.status as ReleaseStatus].color}-lt`, 'me-2']">{{ STATUS[row.release.status as ReleaseStatus].name }}</span>
+                      <span class="text-break">{{ scopeOf(row.release) }}</span>
+                    </template>
+                    <template v-else><span class="badge bg-green-lt me-2">全量</span><span class="text-secondary">打开灰度发布时已发布，所有人可得</span></template>
+                  </template>
+                </ElTableColumn>
+                <ElTableColumn label="已提供" min-width="90">
+                  <template #default="{ row }"><span class="text-nowrap">{{ row.kind === 'release' ? row.release.offered : offeredOf(row.version) }}</span></template>
+                </ElTableColumn>
+                <ElTableColumn label="操作" align="right" min-width="120">
+                  <template #default="{ row }">
+                    <ElButton v-if="row.kind === 'release'" size="small" :aria-label="`${row.release.version} 查看与设置`" @click.stop="open(row.release.version)">查看与设置</ElButton>
+                  </template>
+                </ElTableColumn>
                 <template #footer>
                   <div class="card-footer text-secondary">
                     <template v-if="!list.versionsAvailable">暂时读不到私有 Registry 的版本列表，只列出设置过的版本。</template>
@@ -334,7 +349,7 @@ onBeforeUnmount(() => {
   <template v-else>
     <div class="page-header">
       <div class="container-fluid">
-        <button type="button" class="btn btn-ghost-primary btn-sm px-2 mb-2" title="返回列表（Esc）" @click="back">← {{ name }} · 版本发布</button>
+        <ElButton type="primary" link class="mb-2 back-link" title="返回列表（Esc）" @click="back">← {{ name }} · 版本发布</ElButton>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <h2 class="page-title font-monospace mb-0">{{ shownVersion }}</h2>
           <span v-if="current" :class="['badge', `bg-${STATUS[current.status].color}-lt`]">{{ STATUS[current.status].name }}</span>
@@ -349,7 +364,7 @@ onBeforeUnmount(() => {
           <div class="empty">
             <p class="empty-title">没有 {{ shownVersion }} 这个版本可以设置</p>
             <p class="empty-subtitle text-secondary">{{ list?.enabled ? `只能设置 ${list?.baseline} 之后发布的版本。` : '这个插件没有打开灰度发布。' }}</p>
-            <div class="empty-action"><button class="btn" type="button" @click="back">返回版本发布</button></div>
+            <div class="empty-action"><ElButton @click="back">返回版本发布</ElButton></div>
           </div>
         </div>
         <template v-else>
@@ -366,7 +381,7 @@ onBeforeUnmount(() => {
             <div v-else-if="!info.data" class="card-body">
               <p class="mb-1">读不到这个版本的更新说明。</p>
               <p class="text-secondary small mb-2 text-break">{{ info.error }}　不影响上面的设置。</p>
-              <button class="btn btn-sm" type="button" @click="loadInfo(shownVersion)">重试</button>
+              <ElButton size="small" @click="loadInfo(shownVersion)">重试</ElButton>
             </div>
             <div v-else class="card-body">
               <div class="row g-3">

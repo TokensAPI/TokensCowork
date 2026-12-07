@@ -50,5 +50,9 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['src/**/*.test.ts'],
     restoreMocks: true,
+    // The first page a test opens compiles Element Plus's components on the way; that is not the page being slow.
+    testTimeout: 30000,
+    // Element Plus's per-component style imports are CSS files: run it through Vite, not Node.
+    server: { deps: { inline: ['element-plus'] } },
   },
 })

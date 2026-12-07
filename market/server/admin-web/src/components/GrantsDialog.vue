@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElCheckbox, ElInput } from '@/core/ui'
 import { request, ApiError } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import { grantable, type PluginIndexEntry } from '@/shared/plugins'
@@ -70,19 +71,20 @@ defineExpose({ show })
 <template>
   <FormDialog :open="open" id="grants" kicker="授权插件" :title="who" close-label="关闭授权插件" :pending="pending" :error="error" scrollable @submit="save" @close="open = false">
     <div class="alert alert-info">勾选的受限插件对它可见。公开插件本来就所有人可见；插件的公开/受限在「插件」页设置。</div>
-    <input v-model="search" class="form-control mb-2" type="search" placeholder="搜索插件名称或包名" aria-label="搜索可授权插件" />
+    <ElInput v-model="search" class="mb-2" type="search" clearable placeholder="搜索插件名称或包名" aria-label="搜索可授权插件" />
     <div class="list-group grant-list">
-      <label v-for="plugin in visible" :key="plugin.id" class="list-group-item d-flex align-items-center gap-2">
-        <input type="checkbox" class="form-check-input m-0" :checked="chosen.has(plugin.id)" @change="toggle(plugin.id, ($event.target as HTMLInputElement).checked)" />
-        <span class="text-break">{{ plugin.displayName }}</span>
+      <div v-for="plugin in visible" :key="plugin.id" class="list-group-item d-flex align-items-center gap-2 grant-option">
+        <ElCheckbox :model-value="chosen.has(plugin.id)" @change="(on: string | number | boolean) => toggle(plugin.id, !!on)">
+          <span class="text-break">{{ plugin.displayName }}</span>
+        </ElCheckbox>
         <span v-if="plugin.state !== 'published'" class="badge bg-secondary-lt ms-auto">未上架</span>
-      </label>
+      </div>
       <div v-if="!visible.length" class="list-group-item text-secondary">
         {{ options.length ? '没有匹配项，已选项仍保留。' : '暂无受限插件；公开插件所有人都能用，无需授权。' }}
       </div>
     </div>
     <template #footer>
-      <span class="me-auto text-secondary">已选 {{ count }} 个插件</span>
+      <span class="text-secondary grants-count">已选 {{ count }} 个插件</span>
     </template>
   </FormDialog>
 </template>

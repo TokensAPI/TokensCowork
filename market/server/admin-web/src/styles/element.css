@@ -100,6 +100,7 @@ html.dark:root {
 }
 .el-dialog__footer {
   padding: 0.75rem 1.25rem;
+  text-align: start;
   border-top: 1px solid var(--tblr-border-color);
 }
 .el-dialog .dialog-status {

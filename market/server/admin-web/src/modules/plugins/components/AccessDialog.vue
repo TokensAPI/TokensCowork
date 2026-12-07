@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElRadio, ElRadioGroup } from '@/core/ui'
 import CheckList from '@/modules/plugins/components/CheckList.vue'
 import { ApiError, request } from '@/core/api'
 import { runAction } from '@/core/feedback'
@@ -82,10 +83,10 @@ defineExpose({ open, dirty })
       公开插件所有人可见。受限插件只对下面勾选的组织（且该组织没有自行关闭）、勾选的 Key 或勾选的用户可见，任一命中即可。保存不会改变上架状态。
       访问范围控制本市场的展示与自建 Registry 下载；公开 npm / GitHub 包仍可从原地址下载。
     </div>
-    <div class="mb-4" role="radiogroup" aria-label="访问范围">
-      <label class="form-check"><input v-model="state.visibility" class="form-check-input" type="radio" name="plugin-visibility" value="public" /><span class="form-check-label">公开 · 所有人可见</span></label>
-      <label class="form-check"><input v-model="state.visibility" class="form-check-input" type="radio" name="plugin-visibility" value="restricted" /><span class="form-check-label">受限 · 仅下列组织、Key 或用户可见</span></label>
-    </div>
+    <ElRadioGroup v-model="state.visibility" class="mb-4 d-flex flex-column align-items-start access-visibility" aria-label="访问范围">
+      <ElRadio value="public">公开 · 所有人可见</ElRadio>
+      <ElRadio value="restricted">受限 · 仅下列组织、Key 或用户可见</ElRadio>
+    </ElRadioGroup>
     <div class="mb-4">
       <CheckList :key="state.serial" title="组织" :options="orgOptions" :chosen="state.orgs" placeholder="搜索组织名称或 ID" search-label="搜索可选组织" empty="暂无组织。请先同步组织名录。" />
     </div>
@@ -100,7 +101,7 @@ defineExpose({ open, dirty })
     <template #footer>
       <div class="me-auto min-w-0">
         <div class="text-secondary small">保存后的访问范围</div>
-        <div class="fw-medium">{{ summary }}</div>
+        <div class="fw-medium access-summary">{{ summary }}</div>
       </div>
     </template>
   </FormDialog>

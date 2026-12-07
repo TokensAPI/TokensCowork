@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import type { DOMWrapper } from '@vue/test-utils'
 
 /** One fake /api/v1 answer: a status and a JSON body. */
 export interface Reply {
@@ -40,4 +41,14 @@ export const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((done) => setTimeout(done, 0))
   await vi.dynamicImportSettled()
   for (let i = 0; i < 3; i++) await new Promise((done) => setTimeout(done, 0))
+}
+
+/** An open-or-closed Element Plus dialog by the id its FormDialog was given (`confirm` for the confirmation). */
+export const dialogOf = (wrapper: { find: (selector: string) => DOMWrapper<Element> }, id: string): DOMWrapper<Element> => wrapper.find(`.el-dialog[data-dialog="${id}"]`)
+/** Whether that dialog is showing. */
+export const isOpen = (dialog: { exists: () => boolean; isVisible: () => boolean }) => dialog.exists() && dialog.isVisible()
+/** Answers the confirmation: its confirm button, or 取消 / 继续编辑. */
+export async function answer(wrapper: { find: (selector: string) => DOMWrapper<Element> }, confirmed: boolean) {
+  await dialogOf(wrapper, 'confirm').find(confirmed ? '.confirm-ok' : '.confirm-cancel').trigger('click')
+  await settle()
 }

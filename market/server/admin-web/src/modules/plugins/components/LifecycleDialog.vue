@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElCheckbox, ElInput } from '@/core/ui'
 import { ApiError, request } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import type { MarketPlugin } from '@/shared/plugins'
@@ -68,19 +69,20 @@ defineExpose({ open })
     close-label="取消状态变更"
     :status="status"
     :submit-label="LABELS[state.operation]"
-    :submit-class="danger ? 'btn-danger' : 'btn-primary'"
+    :submit-class="danger ? 'danger' : 'primary'"
+    :submit-disabled="state.operation === 'publish' && state.isPublic && !state.confirmPublic"
     :pending="state.pending"
     :error="state.error"
     @submit="submit"
     @close="state.open = false"
   >
-    <p class="text-secondary">{{ description }}</p>
+    <p class="text-secondary lifecycle-text">{{ description }}</p>
     <div v-if="state.operation === 'publish' && state.isPublic">
-      <label class="form-check"><input v-model="state.confirmPublic" class="form-check-input" type="checkbox" required /><span class="form-check-label">确认向所有用户公开上架</span></label>
+      <ElCheckbox v-model="state.confirmPublic" class="confirm-public">确认向所有用户公开上架</ElCheckbox>
     </div>
     <div v-if="state.operation === 'purge'">
       <label class="form-label" for="purge-confirm-id">请输入插件 ID 确认：<code>{{ state.plugin?.id }}</code></label>
-      <input id="purge-confirm-id" v-model="state.confirmId" class="form-control" autocomplete="off" spellcheck="false" maxlength="80" required />
+      <ElInput id="purge-confirm-id" v-model="state.confirmId" autocomplete="off" spellcheck="false" maxlength="80" required />
     </div>
   </FormDialog>
 </template>

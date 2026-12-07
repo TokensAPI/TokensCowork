@@ -510,3 +510,127 @@ tr[aria-busy="true"] {
   min-height: 9rem;
   line-height: 1.6;
 }
+
+/* ── Element Plus in the console's pages ─────────────────────────────── */
+/* A row's actions: one button and 「更多」, kept on one line at the row's end. */
+.row-actions {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.row-actions .el-dropdown {
+  margin: 0;
+}
+.row-actions-caret {
+  margin-inline-start: 0.25rem;
+  font-size: 0.75em;
+}
+.el-dropdown-menu__item.is-danger {
+  color: var(--tblr-danger);
+}
+/* While a list reloads only the table dims; a row being changed dims on its own. */
+.table-host[aria-busy="true"] {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+.el-table tr.is-busy {
+  opacity: 0.55;
+}
+/* A page header's or dialog's button with an icon: the icon sits before the text. */
+.el-button .icon {
+  margin-inline-end: 0.25rem;
+  width: 1.1em;
+  height: 1.1em;
+}
+/* A dialog's fields: the fieldset only disables them while saving. */
+.dialog-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.form-dialog.is-scrollable .el-dialog__body {
+  max-height: calc(100vh - 14rem);
+  overflow-y: auto;
+}
+
+/* ── 版本发布 (app and plugin rollouts) on Element Plus ─────────────────── */
+.release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.release-actions .el-button + .el-button,
+.scope-item .el-button {
+  margin-left: 0;
+}
+.percent-input {
+  width: 6.5rem;
+  flex: none;
+}
+.percent-slider {
+  min-width: 6rem;
+}
+.back-link {
+  padding-inline: 0;
+}
+
+/* ── Session logs on Element Plus (T0120) ───────────────────────────── */
+/* The filter bar's pickers: wide enough for an organization's name or a model id. */
+.log-filter-select {
+  width: 13rem;
+}
+.log-date {
+  width: 100% !important;
+}
+/* A ticked session row stays marked. */
+.el-table tr.is-selected > td.el-table__cell {
+  background: var(--tblr-active-bg, var(--tblr-bg-surface-secondary));
+}
+
+/* ── 插件 module (plugin list, docs, plugin dialogs) on Element Plus ── */
+.filter-select {
+  width: 100%;
+}
+@media (min-width: 768px) {
+  .filter-select {
+    width: 12rem;
+  }
+}
+.plugin-link {
+  color: inherit;
+}
+.plugin-link:hover {
+  color: var(--tblr-primary);
+}
+.plugin-tabs-header {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+/* The status tabs sit on the card header's bottom line: their active bar is that line. */
+.plugin-stage-tabs .el-tabs__header {
+  margin: 0;
+}
+.plugin-stage-tabs .el-tabs__nav-wrap::after {
+  display: none;
+}
+.plugin-stage-tabs .el-tabs__item {
+  height: 3rem;
+}
+.plugin-stage-tabs .el-tabs__item .badge {
+  font-weight: 500;
+}
+.access-visibility .el-radio {
+  height: auto;
+  margin: 0 0 0.25rem;
+}
+.check-option .el-checkbox,
+.grant-option .el-checkbox {
+  height: auto;
+  white-space: normal;
+}
+
+.theme-select {
+  width: 7.5rem;
+}

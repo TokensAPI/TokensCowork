@@ -302,3 +302,23 @@ test('an organization administrator gets 403 and nobody 401', async t => {
   assert.equal((await admin('PUT', '/plugins/roll/releases', { enabled: true }, { Cookie: cookie })).status, 403)
   assert.equal((await admin('GET', '/plugins/roll/releases', undefined, {})).status, 401)
 })
+
+test('the console\'s summary lists every plugin with its switch on: baseline, set-up versions, list sizes and 已提供', async t => {
+  const { offered, enable, publish, change, admin } = fixture(t)
+  assert.deepEqual((await admin('GET', '/plugin-releases')).json, { days: 7, items: [] })
+  await enable()
+  publish(PACKAGE, '1.1.0')
+  publish(PACKAGE, '1.2.0')
+  await change('1.1.0', { status: 'rolling', percent: 20, note: '先给 7', early: [7], hold: [9], earlyUsers: [502] })
+  await offered('sk-seven')
+  const summary = (await admin('GET', '/plugin-releases')).json
+  assert.equal(summary.items.length, 1)
+  const [roll] = summary.items
+  assert.deepEqual({ ...roll, enabledAt: typeof roll.enabledAt, versions: roll.versions.map(({ updatedAt, ...rest }) => rest) }, {
+    pluginId: 'roll', displayName: 'Roll', package: PACKAGE, baseline: '1.0.0', enabledAt: 'number', offered: 1,
+    // 1.2.0 is published but never set up: a draft, listed on the plugin's own page only.
+    versions: [{ version: '1.1.0', status: 'rolling', percent: 20, note: '先给 7', early: { organizations: 1, users: 1 }, hold: { organizations: 1, users: 0 }, offered: 1 }],
+  })
+  // Read-only, and the platform administrator's alone.
+  assert.equal((await admin('PUT', '/plugin-releases', {})).status, 405)
+})

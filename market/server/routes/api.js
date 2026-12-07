@@ -17,7 +17,7 @@ import { DOC_BODY_LIMIT, listPluginDocs, createPluginDoc, updatePluginDoc, delet
 import { ICON_BODY_LIMIT, setPluginIcon, deletePluginIcon, iconVersions, iconPath } from '../services/icons.js'
 import { MAX_DOC_IMAGE_BYTES, listDocImages, uploadDocImage, deleteDocImage } from '../services/doc-images.js'
 import { NOTES_BODY_LIMIT, listPluginNotes, getPluginNote, savePluginNote } from '../services/plugin-notes.js'
-import { listPluginReleases, getPluginRelease, setPluginRollout, changePluginRelease } from '../services/plugin-releases.js'
+import { listPluginReleases, getPluginRelease, setPluginRollout, changePluginRelease, summarizePluginReleases } from '../services/plugin-releases.js'
 import { listAppReleases,getAppRelease, createAppRelease, changeAppRelease, deleteAppRelease, availableAppReleases, appReleaseInfos, appReleaseInfo } from '../services/app-releases.js'
 
 // The market's one management API, /api/v1. The console and TokensAPI's backend call the same
@@ -310,6 +310,13 @@ async function dispatch(request, env, url, principal) {
       methods(method, ['GET'])
       return sessionLogRaw(env, [second, third], url, actor)
     }
+  }
+
+  // Every plugin's staged rollout in one table (read-only; each plugin's own routes change it).
+  if (head === 'plugin-releases' && !second) {
+    onlyPlatform(principal)
+    methods(method, ['GET'])
+    return summarizePluginReleases(env)
   }
 
   // Staged rollout of desktop app versions; the app itself asks /v1/app/update.

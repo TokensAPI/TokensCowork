@@ -58,31 +58,48 @@ async function placements(env, table, column, id, pluginIds) {
 async function answers(request, env, entries) {
   const answered = new Map()
   if (!entries.length) return answered
-  const { results: settings } = await env.MARKET_DB.prepare('SELECT plugin_id,baseline FROM plugin_rollout_settings').all()
-  const baselines = new Map(settings.map(row => [row.plugin_id, row.baseline]))
-  const governed = entries.filter(entry => baselines.has(entry.id) && stableRelease(entry.latest) && stableRelease(baselines.get(entry.id)))
-  if (!governed.length) return answered
+  const ruled = await governed(env, entries)
+  if (!ruled.entries.length) return answered
   const who = await rolloutCaller(request, env)
   const accountId = validOrganizationId(who.accountId) ? who.accountId : null
-  const ids = governed.map(entry => entry.id)
+  // The organization's lists count for a caller whose account is known.
+  const picked = await pickPluginVersions(env, ruled, { accountId, organizationId: accountId ? who.organizationId : null })
+  if (accountId) await recordOffers(env, accountId, picked)
+  return picked
+}
+
+// The entries whose switch is on (with a stable latest and baseline), and the baselines.
+async function governed(env, entries) {
+  const { results: settings } = await env.MARKET_DB.prepare('SELECT plugin_id,baseline FROM plugin_rollout_settings').all()
+  const baselines = new Map(settings.map(row => [row.plugin_id, row.baseline]))
+  return { baselines, entries: entries.filter(entry => baselines.has(entry.id) && stableRelease(entry.latest) && stableRelease(baselines.get(entry.id))) }
+}
+
+/**
+ * The rule behind answers(), for a subject already named -- { accountId, organizationId }, either
+ * may be null; the organization's lists are read whenever an organization is given. `bucket`
+ * (version -> 0-99) defaults to the account's own; the console's 「按人看」 passes () => 0 to ask what
+ * a subject could get at most, and null for what it gets whatever its bucket.
+ */
+async function pickPluginVersions(env, { baselines, entries }, { accountId, organizationId }, bucket = accountId ? version => rolloutBucket(accountId, version) : null) {
+  const answered = new Map()
+  if (!entries.length) return answered
+  const ids = entries.map(entry => entry.id)
   const [{ results: rows }, users, orgs] = await Promise.all([
     env.MARKET_DB.prepare(`SELECT plugin_id,version,status,percent FROM plugin_release_rollouts WHERE status IN ('rolling','full') AND plugin_id IN (${ids.map(() => '?').join(',')})`)
       .bind(...ids).all(),
     accountId ? placements(env, TABLES.users, 'user_id', accountId, ids) : NONE,
-    accountId && validOrganizationId(who.organizationId) ? placements(env, TABLES.orgs, 'organization_id', who.organizationId, ids) : NONE,
+    validOrganizationId(organizationId) ? placements(env, TABLES.orgs, 'organization_id', organizationId, ids) : NONE,
   ])
-  for (const entry of governed) {
+  for (const entry of entries) {
     const baseline = baselines.get(entry.id)
     const has = entry.has ?? (() => true)
     const candidates = rows.filter(row => row.plugin_id === entry.id && RELEASE.test(row.version) && compareVersions(row.version, baseline) > 0
       && compareVersions(row.version, entry.latest) <= 0 && has(row.version)).sort(newestFirst)
-    const picked = await pickVersion(candidates, {
-      users: users.get(entry.id) ?? NONE, orgs: orgs.get(entry.id) ?? NONE, bucket: accountId ? version => rolloutBucket(accountId, version) : null,
-    })
+    const picked = await pickVersion(candidates, { users: users.get(entry.id) ?? NONE, orgs: orgs.get(entry.id) ?? NONE, bucket })
     // The Registry may have moved its latest below the baseline; nothing newer is held back then.
     answered.set(entry.id, picked ?? (compareVersions(baseline, entry.latest) < 0 ? baseline : entry.latest))
   }
-  if (accountId) await recordOffers(env, accountId, answered)
   return answered
 }
 
@@ -250,4 +267,40 @@ export async function changePluginRelease(env, pluginId, segment, data, actor) {
       .bind(pluginId, version, now, now))
   }
   return changeRollout(env, { ...TABLES, scope: { plugin_id: pluginId }, audit: 'plugin-release.updated', auditTarget: `${pluginId}:${version}` }, row, data, actor, before)
+}
+
+/**
+ * GET /api/v1/plugin-releases: the console's one table of every plugin's rollout -- each plugin
+ * whose switch is on, its baseline, and the versions above it that have settings (status, percent,
+ * note, how many organizations and users each list names, accounts offered it within OFFER_DAYS),
+ * newest first. Read from the market's own tables only, never the Registry: a version published but
+ * never set up is a draft, listed on the plugin's own page (/api/v1/plugins/{id}/releases).
+ */
+export async function summarizePluginReleases(env, now = Date.now()) {
+  const [{ results: settings }, { results: rows }, { results: orgs }, { results: users }, { results: offers }] = await Promise.all([
+    env.MARKET_DB.prepare(`SELECT s.plugin_id,s.baseline,s.enabled_at,p.metadata FROM plugin_rollout_settings s
+      LEFT JOIN market_plugins p ON p.id=s.plugin_id ORDER BY s.plugin_id`).all(),
+    env.MARKET_DB.prepare('SELECT plugin_id,version,status,percent,note,updated_at FROM plugin_release_rollouts').all(),
+    env.MARKET_DB.prepare('SELECT plugin_id,version,kind,COUNT(*) AS n FROM plugin_release_rollout_orgs GROUP BY plugin_id,version,kind').all(),
+    env.MARKET_DB.prepare('SELECT plugin_id,version,kind,COUNT(*) AS n FROM plugin_release_rollout_users GROUP BY plugin_id,version,kind').all(),
+    env.MARKET_DB.prepare('SELECT plugin_id,version,COUNT(*) AS n FROM plugin_release_offers WHERE last_seen_at>=? GROUP BY plugin_id,version')
+      .bind(now - OFFER_DAYS * DAY).all(),
+  ])
+  const count = (list, pluginId, version, kind) => list.find(row => row.plugin_id === pluginId && row.version === version && row.kind === kind)?.n ?? 0
+  const items = settings.map(setting => {
+    let metadata = {}
+    try { metadata = JSON.parse(setting.metadata ?? '{}') ?? {} } catch {}
+    const id = setting.plugin_id
+    const offered = offers.filter(row => row.plugin_id === id)
+    const versions = rows.filter(row => row.plugin_id === id && RELEASE.test(row.version) && stableRelease(setting.baseline)
+      && compareVersions(row.version, setting.baseline) > 0).map(row => ({
+      version: row.version, status: row.status, percent: row.percent, note: row.note,
+      early: { organizations: count(orgs, id, row.version, 'early'), users: count(users, id, row.version, 'early') },
+      hold: { organizations: count(orgs, id, row.version, 'hold'), users: count(users, id, row.version, 'hold') },
+      offered: offered.find(entry => entry.version === row.version)?.n ?? 0, updatedAt: row.updated_at,
+    })).sort(newestFirst)
+    return { pluginId: id, displayName: metadata.displayName ?? id, package: metadata.package ?? '', baseline: setting.baseline, enabledAt: setting.enabled_at,
+      offered: offered.reduce((sum, row) => sum + row.n, 0), versions }
+  })
+  return { days: OFFER_DAYS, items }
 }

@@ -74,3 +74,40 @@ export function switchText(list: Pick<PluginReleaseList, 'eligible' | 'enabled' 
   if (!list.eligible) return '这个插件不是从私有 Registry 安装的，不能灰度发布。'
   return '已关闭：新版本一发布，所有人都能在插件市场看到并更新。'
 }
+
+/** GET /api/v1/plugin-releases: every plugin with its switch on, and its versions that have settings. */
+export interface ListCounts {
+  organizations: number
+  users: number
+}
+export interface PluginReleaseSummaryVersion {
+  version: string
+  status: ReleaseStatus
+  percent: number
+  note: string
+  early: ListCounts
+  hold: ListCounts
+  offered: number
+  updatedAt: number
+}
+export interface PluginReleaseSummaryItem {
+  pluginId: string
+  displayName: string
+  package: string
+  baseline: string
+  enabledAt: number
+  offered: number
+  versions: PluginReleaseSummaryVersion[]
+}
+export const loadPluginReleaseSummary = () => request<{ days: number; items: PluginReleaseSummaryItem[] }>('/api/v1/plugin-releases')
+
+const counted = (counts: ListCounts) => [counts.organizations ? `${counts.organizations} 个组织` : '', counts.users ? `${counts.users} 个用户` : ''].filter(Boolean).join('、')
+/** A summarized version's reach in words, as the version lists word it (scopeText), from the list sizes. */
+export function summaryScope(version: Pick<PluginReleaseSummaryVersion, 'status' | 'percent' | 'early' | 'hold'>) {
+  if (version.status === 'draft') return '还没有人能收到'
+  if (version.status === 'paused') return '已暂停，不再提供给任何人'
+  const early = counted(version.early)
+  const hold = counted(version.hold)
+  if (version.status === 'full') return hold ? `所有人 · 暂缓：${hold}` : '所有人'
+  return [early ? `先发：${early}` : '', `其余 ${version.percent}%`, hold ? `暂缓：${hold}` : ''].filter(Boolean).join(' · ')
+}

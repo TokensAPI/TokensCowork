@@ -8,6 +8,7 @@ import { releaseUserLabel, type ReleaseScope, type ReleaseUser } from '@/shared/
 import { ICONS } from '@/components/icons'
 import AppIcon from '@/components/AppIcon.vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElButton, ElInput, ElSlider } from '@/core/ui'
 
 /**
  * 谁能收到, for one version in rollout (app and plugin versions alike): 先发 (always offered),
@@ -130,7 +131,7 @@ function addUserById() {
             <div :class="['scope-box', `scope-${kind}`]">
               <div class="d-flex align-items-center mb-1">
                 <h4 class="scope-title mb-0">{{ SECTION[kind].title }}</h4>
-                <button class="btn btn-sm ms-auto" type="button" :disabled="busy" @click="openAdder(kind)"><AppIcon :paths="ICONS.plus" />添加</button>
+                <ElButton size="small" class="ms-auto" :disabled="busy" @click="openAdder(kind)"><AppIcon :paths="ICONS.plus" />添加</ElButton>
               </div>
               <p class="text-secondary small mb-2">{{ SECTION[kind].lead }}</p>
               <p v-if="!orgList(kind).length && !userList(kind).length" class="text-secondary mb-0">{{ SECTION[kind].empty }}</p>
@@ -138,12 +139,12 @@ function addUserById() {
                 <li v-for="id in orgList(kind)" :key="`o${id}`" class="scope-item">
                   <span class="badge bg-secondary-lt">组织</span>
                   <span class="text-break flex-fill">{{ organizationLabel(organizations, id) }}</span>
-                  <button class="btn btn-sm btn-ghost-secondary px-2" type="button" :aria-label="`从${SECTION[kind].title}移除 ${organizationLabel(organizations, id)}`" :disabled="busy" @click="dropOrg(kind, id)">移除</button>
+                  <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${organizationLabel(organizations, id)}`" :disabled="busy" @click="dropOrg(kind, id)">移除</ElButton>
                 </li>
                 <li v-for="user in userList(kind)" :key="`u${user.id}`" class="scope-item">
                   <span class="badge bg-azure-lt">用户</span>
                   <span class="text-break flex-fill">{{ releaseUserLabel(user) }}<span v-if="user.organization?.name" class="text-secondary"> · {{ user.organization.name }}</span></span>
-                  <button class="btn btn-sm btn-ghost-secondary px-2" type="button" :aria-label="`从${SECTION[kind].title}移除 ${releaseUserLabel(user)}`" :disabled="busy" @click="dropUser(kind, user.id)">移除</button>
+                  <ElButton size="small" text :aria-label="`从${SECTION[kind].title}移除 ${releaseUserLabel(user)}`" :disabled="busy" @click="dropUser(kind, user.id)">移除</ElButton>
                 </li>
               </ul>
             </div>
@@ -152,11 +153,13 @@ function addUserById() {
             <div class="scope-box scope-rest">
               <h4 class="scope-title mb-1">其余的人：按比例</h4>
               <p class="text-secondary small mb-2">{{ restLead }}</p>
-              <div class="d-flex align-items-center gap-2">
-                <input v-model.number="draft.percent" class="form-range flex-fill" type="range" min="0" max="100" step="1" :disabled="busy || release.status === 'full'" aria-label="比例滑块" />
-                <input id="release-percent" :value="release.status === 'full' ? 100 : draft.percent" class="form-control percent-input" type="number" min="0" max="100" step="1" aria-label="比例（%）"
-                  :disabled="busy || release.status === 'full'" @input="draft.percent = Number(($event.target as HTMLInputElement).value)" />
-                <span>%</span>
+              <div class="d-flex align-items-center gap-3">
+                <ElSlider :model-value="release.status === 'full' ? 100 : percentValid ? draft.percent : 0" class="flex-fill percent-slider" :min="0" :max="100" :step="1"
+                  :disabled="busy || release.status === 'full'" :show-tooltip="false" aria-label="比例滑块" @update:model-value="(value: number | number[]) => (draft.percent = Number(value))" />
+                <ElInput id="release-percent" :model-value="String(release.status === 'full' ? 100 : draft.percent)" class="percent-input" type="number" min="0" max="100" step="1" aria-label="比例（%）"
+                  :disabled="busy || release.status === 'full'" @update:model-value="(value: string) => (draft.percent = Number(value))">
+                  <template #suffix>%</template>
+                </ElInput>
               </div>
               <p class="small mb-0 mt-2">
                 <template v-if="release.status === 'full'">全量：其余的人全部能收到。</template>
@@ -168,7 +171,7 @@ function addUserById() {
       </div>
       <div class="mt-3">
         <label class="form-label" for="release-note">备注</label>
-        <input id="release-note" v-model="draft.note" class="form-control" maxlength="200" placeholder="例如 先给内部组织试用一周" :disabled="busy" />
+        <ElInput id="release-note" v-model="draft.note" maxlength="200" placeholder="例如 先给内部组织试用一周" :disabled="busy" />
       </div>
     </div>
     <div class="card-footer d-flex flex-wrap align-items-center gap-2">
@@ -177,8 +180,8 @@ function addUserById() {
         <template v-else-if="release.updatedAt">上次修改 {{ formatTime(release.updatedAt) }}</template>
         <template v-else>还没有设置过。</template>
       </span>
-      <button class="btn" type="button" :disabled="!dirty || busy" @click="discard">撤销修改</button>
-      <button :class="['btn btn-primary', busy && 'btn-loading']" type="button" :disabled="!dirty || busy || !percentValid" @click="emit('save')">保存范围</button>
+      <ElButton :disabled="!dirty || busy" @click="discard">撤销修改</ElButton>
+      <ElButton type="primary" :loading="busy" :disabled="!dirty || busy || !percentValid" @click="emit('save')">保存范围</ElButton>
     </div>
   </section>
 
@@ -187,7 +190,7 @@ function addUserById() {
     <p class="text-secondary small">{{ SECTION[adder.kind].lead }} 点一下就加入，保存范围后才生效。</p>
     <div class="mb-3">
       <label class="form-label" for="adder-org">组织</label>
-      <input id="adder-org" v-model="adder.orgTerm" class="form-control mb-2" type="search" placeholder="搜索组织名称或组织号" />
+      <ElInput id="adder-org" v-model="adder.orgTerm" class="mb-2" type="search" clearable placeholder="搜索组织名称或组织号" />
       <div class="list-group grant-list">
         <button v-for="org in adderOrgs" :key="org.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!orgTaken(org.id)" @click="addOrg(org.id)">
           <span class="text-break">{{ org.name }} <span class="text-secondary">#{{ org.id }}</span></span>
@@ -199,9 +202,9 @@ function addUserById() {
     </div>
     <div>
       <label class="form-label" for="adder-user">用户</label>
-      <div v-if="searchReady" class="input-group mb-2">
-        <input id="adder-user" v-model="adder.keyword" class="form-control" type="search" maxlength="100" placeholder="用户名或显示名" @keydown.enter.prevent="searchUsers" />
-        <button :class="['btn', adder.searching && 'btn-loading']" type="button" :disabled="adder.searching" @click="searchUsers">搜索</button>
+      <div v-if="searchReady" class="d-flex gap-2 mb-2">
+        <ElInput id="adder-user" v-model="adder.keyword" type="search" maxlength="100" placeholder="用户名或显示名" @keydown.enter.prevent="searchUsers" />
+        <ElButton :loading="adder.searching" @click="searchUsers">搜索</ElButton>
       </div>
       <div v-if="adder.found" class="list-group grant-list mb-2">
         <button v-for="user in adder.found" :key="user.id" type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2" :disabled="!!userTaken(user.id)" @click="addUser({ id: user.id, name: user.name })">
@@ -210,9 +213,9 @@ function addUserById() {
         </button>
         <div v-if="!adder.found.length" class="list-group-item text-secondary">没有找到匹配的用户。</div>
       </div>
-      <div class="input-group">
-        <input v-model="adder.userId" class="form-control" type="number" min="1" step="1" placeholder="或直接填 TokensAPI 用户 ID" aria-label="TokensAPI 用户 ID" @keydown.enter.prevent="addUserById" />
-        <button class="btn" type="button" @click="addUserById">按 ID 添加</button>
+      <div class="d-flex gap-2">
+        <ElInput v-model="adder.userId" type="number" min="1" step="1" placeholder="或直接填 TokensAPI 用户 ID" aria-label="TokensAPI 用户 ID" @keydown.enter.prevent="addUserById" />
+        <ElButton @click="addUserById">按 ID 添加</ElButton>
       </div>
       <div class="form-hint">{{ adderHint }}</div>
     </div>

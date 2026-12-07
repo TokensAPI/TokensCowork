@@ -1,48 +1,50 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import ModalDialog from '@/components/ModalDialog.vue'
+import { ref } from 'vue'
+import { ElButton, ElDialog } from '@/core/ui'
 import { pendingConfirm, settleConfirm } from '@/core/confirm'
 
-const cancel = ref<HTMLButtonElement>()
-const keep = ref<HTMLButtonElement>()
-watch(
-  () => pendingConfirm.open,
-  async (open) => {
-    if (!open) return
-    await nextTick()
-    ;(pendingConfirm.discard ? keep : cancel).value?.focus()
-  },
-)
+/**
+ * The console's one confirmation (see core/confirm.ts), on Element Plus's dialog: mounted once by
+ * the app. Focus starts on 取消 (继续编辑 in the discard form), so Enter never confirms by accident;
+ * Esc and the X answer no. `.el-dialog[data-dialog=confirm]` is the dialog.
+ */
+const cancel = ref<InstanceType<typeof ElButton>>()
+const keep = ref<InstanceType<typeof ElButton>>()
+// Once the dialog has trapped the focus (it then puts it on the dialog itself, a tick later), the
+// safe button takes it.
+const focusSafe = () => setTimeout(() => (pendingConfirm.discard ? keep : cancel).value?.ref?.focus())
 </script>
 
 <template>
-  <ModalDialog :open="pendingConfirm.open" labelledby="confirm-title" describedby="confirm-text" :size="pendingConfirm.discard ? 'sm' : ''" @close="(value) => settleConfirm(value === 'ok')">
-    <form v-if="pendingConfirm.discard" method="dialog" class="modal-content">
-      <div class="modal-status bg-warning"></div>
-      <div class="modal-body">
-        <h2 id="confirm-title" class="h3">{{ pendingConfirm.title }}</h2>
-        <p id="confirm-text" class="text-secondary mb-0">{{ pendingConfirm.text }}</p>
+  <ElDialog
+    :model-value="pendingConfirm.open"
+    :width="pendingConfirm.discard ? '24rem' : '30rem'"
+    data-dialog="confirm"
+    :close-on-click-modal="false"
+    :show-close="false"
+    :before-close="() => settleConfirm(false)"
+    class="confirm-dialog"
+    @open-auto-focus="focusSafe"
+  >
+    <template #header="{ titleId }">
+      <div :class="['dialog-status', pendingConfirm.discard ? 'bg-warning' : pendingConfirm.danger ? 'bg-danger' : 'bg-primary']"></div>
+      <h2 :id="titleId" class="h3 m-0 text-break confirm-title">{{ pendingConfirm.title }}</h2>
+    </template>
+    <p :class="['text-secondary', 'text-break', 'confirm-text', !pendingConfirm.items.length && !pendingConfirm.note && 'mb-0']">{{ pendingConfirm.text }}</p>
+    <ul v-if="pendingConfirm.items.length" class="log-confirm-list">
+      <li v-for="(item, index) in pendingConfirm.items" :key="index">{{ item }}</li>
+      <li v-if="pendingConfirm.more" class="text-secondary">…以及另外 {{ pendingConfirm.more }} 个</li>
+    </ul>
+    <p v-if="pendingConfirm.note" class="text-secondary small mb-0">{{ pendingConfirm.note }}</p>
+    <template #footer>
+      <div v-if="pendingConfirm.discard" class="d-flex justify-content-end gap-2">
+        <ElButton type="danger" plain class="confirm-ok" @click="settleConfirm(true)">{{ pendingConfirm.ok }}</ElButton>
+        <ElButton ref="keep" type="primary" class="confirm-cancel" @click="settleConfirm(false)">继续编辑</ElButton>
       </div>
-      <div class="modal-footer">
-        <button value="ok" type="submit" class="btn btn-outline-danger">{{ pendingConfirm.ok }}</button>
-        <button ref="keep" value="cancel" type="submit" class="btn btn-primary">继续编辑</button>
+      <div v-else class="d-flex justify-content-end gap-2">
+        <ElButton ref="cancel" class="confirm-cancel" @click="settleConfirm(false)">取消</ElButton>
+        <ElButton :type="pendingConfirm.danger ? 'danger' : 'primary'" class="confirm-ok" @click="settleConfirm(true)">{{ pendingConfirm.ok }}</ElButton>
       </div>
-    </form>
-    <form v-else method="dialog" class="modal-content">
-      <div :class="['modal-status', pendingConfirm.danger ? 'bg-danger' : 'bg-primary']"></div>
-      <div class="modal-body">
-        <h2 id="confirm-title" class="h3 text-break">{{ pendingConfirm.title }}</h2>
-        <p id="confirm-text" :class="['text-secondary', 'text-break', !pendingConfirm.items.length && !pendingConfirm.note && 'mb-0']">{{ pendingConfirm.text }}</p>
-        <ul v-if="pendingConfirm.items.length" class="log-confirm-list">
-          <li v-for="(item, index) in pendingConfirm.items" :key="index">{{ item }}</li>
-          <li v-if="pendingConfirm.more" class="text-secondary">…以及另外 {{ pendingConfirm.more }} 个</li>
-        </ul>
-        <p v-if="pendingConfirm.note" class="text-secondary small mb-0">{{ pendingConfirm.note }}</p>
-      </div>
-      <div class="modal-footer">
-        <button ref="cancel" value="cancel" type="submit" class="btn">取消</button>
-        <button value="ok" type="submit" :class="['btn', pendingConfirm.danger ? 'btn-danger' : 'btn-primary']">{{ pendingConfirm.ok }}</button>
-      </div>
-    </form>
-  </ModalDialog>
+    </template>
+  </ElDialog>
 </template>

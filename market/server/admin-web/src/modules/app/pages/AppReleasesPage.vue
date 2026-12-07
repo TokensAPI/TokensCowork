@@ -6,6 +6,7 @@ import { notify, runAction } from '@/core/feedback'
 import { confirmAction, confirmDiscard } from '@/core/confirm'
 import { shell, useRefresh, formatTime } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
+import { ElButton, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import { loadOrganizations, loadUsers, type Organization } from '@/shared/directory'
 import {
   loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS,
@@ -126,8 +127,10 @@ async function back() {
   if ((history.state as { appReleaseOpened?: boolean } | null)?.appReleaseOpened) router.back()
   else await router.replace('/app-releases')
 }
+// A dialog open on top takes Esc for itself.
+const dialogShown = () => [...document.querySelectorAll<HTMLElement>('.el-overlay')].some((overlay) => overlay.style.display !== 'none')
 function onKey(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented || !shownVersion.value || document.querySelector('dialog[open]')) return
+  if (event.key !== 'Escape' || event.defaultPrevented || !shownVersion.value || dialogShown()) return
   void back()
 }
 const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -262,7 +265,7 @@ onBeforeUnmount(() => {
   <template v-if="!shownVersion">
     <PageHeader :title="view.title" :description="view.description">
       <template #actions>
-        <button class="btn btn-primary" type="button" @click="openCreate"><AppIcon :paths="ICONS.plus" />新建版本</button>
+        <ElButton type="primary" class="page-primary" @click="openCreate"><AppIcon :paths="ICONS.plus" />新建版本</ElButton>
       </template>
     </PageHeader>
     <div class="page-body">
@@ -286,22 +289,20 @@ onBeforeUnmount(() => {
 
         <section aria-label="版本">
           <ListCard
+            :rows="releases"
+            row-key="version"
+            row-link
+            :row-class="() => 'release-row'"
             :loading="page.loading.value"
             :ready="!!page.data.value"
             :error="page.error.value?.message"
-            :count="releases.length"
             empty-title="还没有要发布的版本"
             empty-subtitle="新版本构建成预发布后，点「新建版本」把它加进来，再决定先给谁。"
             @retry="load"
+            @open="(release) => open(release.version)"
           >
-            <template #head>
-              <th scope="col">版本</th>
-              <th scope="col">谁能收到</th>
-              <th scope="col" class="text-nowrap">已提供 / 已升级</th>
-              <th scope="col" class="w-1"><span class="visually-hidden">操作</span></th>
-            </template>
-            <tr v-for="release in releases" :key="release.version" class="release-row" @click="open(release.version)">
-              <td class="release-cell">
+            <ElTableColumn label="版本" min-width="260">
+              <template #default="{ row: release }">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                   <span class="fw-bold font-monospace">{{ release.version }}</span>
                   <span v-if="briefOf(release.version)" :class="['badge', briefOf(release.version)!.prerelease ? 'bg-yellow-lt' : 'bg-green-lt']">{{ briefOf(release.version)!.prerelease ? '预发布' : '正式版' }}</span>
@@ -309,14 +310,22 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="briefOf(release.version)?.summary" class="text-secondary small release-summary">{{ briefOf(release.version)!.summary }}</div>
                 <div v-if="release.note" class="small text-break">备注：{{ release.note }}</div>
-              </td>
-              <td class="release-cell">
-                <span :class="['badge', `bg-${STATUS[release.status].color}-lt`, 'me-2']">{{ STATUS[release.status].name }}</span>
-                <span class="text-break">{{ scopeText(release) }}</span>
-              </td>
-              <td class="text-nowrap">{{ release.offered }} / {{ release.upgraded }}</td>
-              <td><button class="btn btn-sm" type="button" :aria-label="`${release.version} 查看与设置`" @click.stop="open(release.version)">查看与设置</button></td>
-            </tr>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="谁能收到" min-width="260">
+              <template #default="{ row: release }">
+                <span :class="['badge', `bg-${STATUS[release.status as ReleaseStatus].color}-lt`, 'me-2']">{{ STATUS[release.status as ReleaseStatus].name }}</span>
+                <span class="text-break">{{ scopeText(release as AppRelease) }}</span>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="已提供 / 已升级" min-width="130">
+              <template #default="{ row: release }"><span class="text-nowrap">{{ release.offered }} / {{ release.upgraded }}</span></template>
+            </ElTableColumn>
+            <ElTableColumn label="操作" align="right" min-width="120">
+              <template #default="{ row: release }">
+                <ElButton size="small" :aria-label="`${release.version} 查看与设置`" @click.stop="open(release.version)">查看与设置</ElButton>
+              </template>
+            </ElTableColumn>
             <template #footer>
               <div v-if="page.data.value" class="card-footer text-secondary">
                 共 {{ releases.length }} 个版本，点一行查看版本信息并设置谁能收到。「已提供」= 正在运行该版本，或最近一次检查得到了它的安装；「已升级」= 正在运行它的安装；都只算最近 {{ installations.days }} 天检查过更新的。
@@ -332,7 +341,7 @@ onBeforeUnmount(() => {
   <template v-else>
     <div class="page-header">
       <div class="container-fluid">
-        <button type="button" class="btn btn-ghost-primary btn-sm px-2 mb-2" title="返回列表（Esc）" @click="back">← 版本发布</button>
+        <ElButton type="primary" link class="mb-2 back-link" title="返回列表（Esc）" @click="back">← 版本发布</ElButton>
         <div class="d-flex flex-wrap align-items-center gap-2">
           <h2 class="page-title font-monospace mb-0">{{ shownVersion }}</h2>
           <template v-if="current">
@@ -350,7 +359,7 @@ onBeforeUnmount(() => {
           <div class="empty">
             <p class="empty-title">没有 {{ shownVersion }} 这个发布</p>
             <p class="empty-subtitle text-secondary">它可能已被删除。</p>
-            <div class="empty-action"><button class="btn" type="button" @click="back">返回版本发布</button></div>
+            <div class="empty-action"><ElButton @click="back">返回版本发布</ElButton></div>
           </div>
         </div>
         <template v-else>
@@ -369,13 +378,13 @@ onBeforeUnmount(() => {
           <section class="card" aria-labelledby="release-info-title">
             <div class="card-header">
               <h3 id="release-info-title" class="card-title">版本信息</h3>
-              <div v-if="info.data?.url" class="card-actions"><a class="btn btn-sm" :href="info.data.url" target="_blank" rel="noopener noreferrer">在 GitHub 查看</a></div>
+              <div v-if="info.data?.url" class="card-actions"><ElButton tag="a" size="small" :href="info.data.url" target="_blank" rel="noopener noreferrer">在 GitHub 查看</ElButton></div>
             </div>
             <div v-if="info.loading" class="card-body text-secondary" role="status">正在读取版本信息…</div>
             <div v-else-if="!info.data" class="card-body">
               <p class="mb-1">读不到这个版本的信息。</p>
               <p class="text-secondary small mb-2 text-break">{{ info.error }}　不影响上面的设置。</p>
-              <button class="btn btn-sm" type="button" @click="loadInfo(shownVersion)">重试</button>
+              <ElButton size="small" @click="loadInfo(shownVersion)">重试</ElButton>
             </div>
             <div v-else class="card-body">
               <p class="text-secondary small mb-2">{{ info.data.prerelease ? '预发布' : '正式版' }}<template v-if="info.data.publishedAt"> · 发布于 {{ formatTime(Date.parse(info.data.publishedAt)) }}</template></p>
@@ -386,7 +395,7 @@ onBeforeUnmount(() => {
                   <div v-if="section.title" class="fw-medium">{{ section.title }}</div>
                   <ul class="mb-0 ps-3"><li v-for="item in section.items" :key="item" class="text-break">{{ item }}</li></ul>
                 </div>
-                <button v-if="pointCount > SHOWN_POINTS" class="btn btn-sm btn-ghost-primary px-2 mb-3" type="button" @click="allPoints = !allPoints">{{ allPoints ? '收起' : `展开全部 ${pointCount} 条` }}</button>
+                <ElButton v-if="pointCount > SHOWN_POINTS" type="primary" link class="mb-3" @click="allPoints = !allPoints">{{ allPoints ? '收起' : `展开全部 ${pointCount} 条` }}</ElButton>
               </template>
               <div class="row g-3 mt-0">
                 <div v-if="info.data.components.length" class="col-md-6">
@@ -417,18 +426,19 @@ onBeforeUnmount(() => {
   <FormDialog :open="create.open" id="release-create" title="新建版本" close-label="关闭新建版本" :pending="create.pending" :error="create.error" @submit="saveCreate" @close="create.open = false">
     <div class="mb-3">
       <label class="form-label" :for="typing ? 'release-version' : 'release-choice'">版本号</label>
-      <select v-if="!create.listError && !create.listLoading && offeredChoices.length" id="release-choice" v-model="create.choice" class="form-select mb-2">
-        <option v-for="item in offeredChoices" :key="item.version" :value="item.version">{{ choiceLabel(item) }}</option>
-        <option :value="MANUAL">手动填写…</option>
-      </select>
-      <input v-if="typing" id="release-version" v-model="create.typed" class="form-control font-monospace" maxlength="20" placeholder="例如 0.8.0" autocomplete="off" spellcheck="false" required />
+      <ElSelect v-if="!create.listError && !create.listLoading && offeredChoices.length" id="release-choice" v-model="create.choice" class="release-choice w-100 mb-2"
+        :teleported="false" :popper-options="{ strategy: 'fixed' }">
+        <ElOption v-for="item in offeredChoices" :key="item.version" :value="item.version" :label="choiceLabel(item)" />
+        <ElOption :value="MANUAL" label="手动填写…" />
+      </ElSelect>
+      <ElInput v-if="typing" id="release-version" v-model="create.typed" class="font-monospace" maxlength="20" placeholder="例如 0.8.0" autocomplete="off" spellcheck="false" required />
       <div class="form-hint">
         {{ create.listLoading ? '正在读取 GitHub 发布列表…' : create.listError ? `${create.listError}。` : offeredChoices.length ? '从 GitHub 发布列表选择，或手动填写稳定版 x.y.z。' : 'GitHub 发布列表里的版本都已添加，请手动填写稳定版 x.y.z。' }}
       </div>
     </div>
     <div class="mb-3">
       <label class="form-label" for="release-create-note">备注</label>
-      <input id="release-create-note" v-model="create.note" class="form-control" maxlength="200" placeholder="例如 先给内部组织试用" />
+      <ElInput id="release-create-note" v-model="create.note" maxlength="200" placeholder="例如 先给内部组织试用" />
     </div>
     <div class="form-hint">新建后是草稿，谁都收不到；接着设置先发、比例和暂缓，再开始发布。</div>
   </FormDialog>

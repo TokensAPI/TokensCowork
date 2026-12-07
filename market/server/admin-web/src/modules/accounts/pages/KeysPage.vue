@@ -5,6 +5,7 @@ import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
+import { ElButton, ElInput, ElTableColumn } from '@/core/ui'
 import type { MarketKey } from '@/shared/directory'
 import { loadPluginIndex, pluginName, type PluginIndexEntry } from '@/shared/plugins'
 import { ICONS } from '@/components/icons'
@@ -14,7 +15,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
-import GrantsDialog from '@/modules/accounts/components/GrantsDialog.vue'
+import GrantsDialog from '@/components/GrantsDialog.vue'
 
 /**
  * The Key page: the directory of `sk-` Keys the platform grants plugins to one by one, from here
@@ -136,36 +137,40 @@ const moreFor = (key: MarketKey) => [
 <template>
   <PageHeader :title="view.title" :description="view.description">
     <template #actions>
-      <button class="btn btn-primary" type="button" @click="edit()"><AppIcon :paths="ICONS.plus" />登记 Key</button>
+      <ElButton type="primary" class="page-primary" @click="edit()"><AppIcon :paths="ICONS.plus" />登记 Key</ElButton>
     </template>
   </PageHeader>
   <div class="page-body">
     <div class="container-fluid">
       <section aria-label="Key">
         <ListCard
+          :rows="keys"
+          row-key="fingerprint"
           :loading="directory.loading.value"
           :ready="!!directory.data.value"
           :error="directory.error.value?.message"
-          :count="keys.length"
+          :row-class="(key) => (busy === key.fingerprint ? 'is-busy' : '')"
           empty-title="暂无登记的 Key"
           empty-subtitle="登记后可在插件的「访问范围」里直接勾选。"
           @retry="load"
         >
-          <template #head>
-            <th scope="col">备注</th>
-            <th scope="col">API Key</th>
-            <th scope="col">授权插件</th>
-            <th scope="col" class="w-1"><span class="visually-hidden">操作</span></th>
-          </template>
-          <tr v-for="key in keys" :key="key.fingerprint" :aria-busy="busy === key.fingerprint || undefined">
-            <td :class="key.label ? 'fw-medium' : 'text-secondary'">{{ key.label || '未命名' }}</td>
-            <td v-if="key.apiKey" class="font-monospace small text-break user-select-all">{{ key.apiKey }}</td>
-            <td v-else class="text-secondary">原文未保存，需删除后重新登记</td>
-            <td class="text-break">{{ names(key) }}</td>
-            <td>
-              <RowActions :name="label(key)" :primary="{ label: '授权插件', run: () => openGrants(key) }" :more="moreFor(key)" :disabled="busy === key.fingerprint" />
-            </td>
-          </tr>
+          <ElTableColumn label="备注" min-width="140">
+            <template #default="{ row }"><span :class="row.label ? 'fw-medium' : 'text-secondary'">{{ row.label || '未命名' }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="API Key" min-width="220">
+            <template #default="{ row }">
+              <span v-if="row.apiKey" class="font-monospace small text-break user-select-all">{{ row.apiKey }}</span>
+              <span v-else class="text-secondary">原文未保存，需删除后重新登记</span>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="授权插件" min-width="200">
+            <template #default="{ row }">{{ names(row as MarketKey) }}</template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" align="right" min-width="200">
+            <template #default="{ row }">
+              <RowActions :name="label(row as MarketKey)" :primary="{ label: '授权插件', run: () => openGrants(row as MarketKey) }" :more="moreFor(row as MarketKey)" :disabled="busy === row.fingerprint" />
+            </template>
+          </ElTableColumn>
           <template #footer>
             <div v-if="directory.data.value" class="card-footer text-secondary">{{ note }}</div>
           </template>
@@ -186,11 +191,11 @@ const moreFor = (key: MarketKey) => [
   >
     <div v-if="!form.editing" class="mb-3">
       <label class="form-label" for="key-value">API Key</label>
-      <input id="key-value" v-model="form.value" class="form-control" type="password" autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-…" required />
+      <ElInput id="key-value" v-model="form.value" type="password" show-password autocomplete="off" spellcheck="false" maxlength="512" placeholder="sk-…" required />
     </div>
     <div class="mb-3">
       <label class="form-label" for="key-label">备注</label>
-      <input id="key-label" v-model="form.label" class="form-control" maxlength="120" placeholder="例如 某客户测试 Key" />
+      <ElInput id="key-label" v-model="form.label" maxlength="120" placeholder="例如 某客户测试 Key" />
     </div>
     <div class="form-hint text-break">{{ formNote }}</div>
   </FormDialog>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import { RouterView, type Router } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -8,7 +8,7 @@ import { notify, toast } from '@/core/feedback'
 import { legacyHashHistory } from '@/core/history'
 import { createConsoleRouter } from '@/router'
 import { state } from '@/core/session'
-import { fakeMarket, settle } from '@/core/test-support'
+import { answer as reply, dialogOf as findDialog, fakeMarket, isOpen, settle } from '@/core/test-support'
 import type { PluginRelease, PluginReleaseList } from '@/modules/plugins/pluginReleases'
 
 const ORGS = [{ id: 101, name: '北辰研发', enabled: true }]
@@ -45,11 +45,9 @@ async function start(hash: string) {
   return wrapper
 }
 const byText = (page: VueWrapper, selector: string, text: string) => page.findAll(selector).find((node) => node.text() === text)!
-const confirmDialog = (page: VueWrapper) => page.find('dialog[aria-labelledby="confirm-title"]')
-const answer = async (page: VueWrapper, value: 'ok' | '') => {
-  ;(confirmDialog(page).element as HTMLDialogElement).close(value)
-  await settle()
-}
+const dialogOf = (page: VueWrapper, id: string): DOMWrapper<Element> => findDialog(page, id)
+const confirmDialog = (page: VueWrapper) => dialogOf(page, 'confirm')
+const answer = (page: VueWrapper, value: 'ok' | '') => reply(page, value === 'ok')
 const writes = (calls: { method: string; path: string; body: unknown }[]) => calls.filter((call) => call.method !== 'GET')
 
 beforeEach(() => {
@@ -71,7 +69,7 @@ describe('a plugin\'s 版本发布', () => {
     expect(page.find('section[aria-labelledby="rollout-switch-title"]').text()).toContain('已关闭')
     await byText(page, 'button', '打开灰度发布').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('为「报告」打开灰度发布？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('为「报告」打开灰度发布？')
     expect(confirmDialog(page).text()).toContain('最新版 1.3.0及更早的版本都算全量')
     await answer(page, '')
     expect(writes(calls)).toEqual([])
@@ -130,7 +128,7 @@ describe('one plugin version', () => {
     const page = await start('#plugins/report/releases/1.3.0')
     await byText(page, 'button', '开始发布').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('开始发布 1.3.0？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('开始发布 1.3.0？')
     expect(confirmDialog(page).findAll('li').map((item) => item.text())).toEqual(['先发：北辰研发 (#101)', '其余的人：0%', '暂缓：无'])
     await answer(page, 'ok')
     expect(writes(calls)).toEqual([{ method: 'PATCH', path: '/api/v1/plugins/report/releases/1.3.0', body: { status: 'rolling' } }])

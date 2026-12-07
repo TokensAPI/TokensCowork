@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ElPagination } from '@/core/ui'
 
 /**
- * The pager every paged list shares): 「第 x-y 个 · 共 N 个」
- * on the left, then 「‹ 1 … 4 5 [6] 7 8 … 20 ›」 and the page size. Goes in a card's footer.
+ * The pager every paged list shares (Element Plus's pagination): 「第 x-y 个 · 共 N 个」 on the
+ * left, the pages and the page size on the right. Goes in a card's footer; the list asks the server
+ * for the page it is told (`go`, `size`).
  */
 const props = withDefaults(
   defineProps<{ page: number; pageSize: number; total: number; unit?: string; sizeUnit?: string; sizeLabel?: string; label: string; sizes?: number[]; disabled?: boolean }>(),
@@ -11,50 +13,36 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ go: [page: number]; size: [pageSize: number] }>()
 
-const pages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)))
 const info = computed(() => {
   const first = props.total ? (props.page - 1) * props.pageSize + 1 : 0
   return `第 ${first}-${Math.min(props.total, props.page * props.pageSize)} ${props.unit} · 共 ${props.total} ${props.unit}`
 })
-/** Page numbers with `null` for each gap: 1, the current page and two either side, the last. */
-const numbers = computed(() => {
-  const shown = new Set([1, pages.value])
-  for (let n = props.page - 2; n <= props.page + 2; n++) if (n >= 1 && n <= pages.value) shown.add(n)
-  const list: (number | null)[] = []
-  let last = 0
-  for (const n of [...shown].sort((a, b) => a - b)) {
-    if (n - last > 1) list.push(null)
-    list.push(n)
-    last = n
-  }
-  return list
-})
 const go = (page: number) => {
-  if (!props.disabled && page >= 1 && page <= pages.value && page !== props.page) emit('go', page)
+  if (!props.disabled && page !== props.page) emit('go', page)
+}
+const size = (pageSize: number) => {
+  if (!props.disabled && pageSize !== props.pageSize) emit('size', pageSize)
 }
 </script>
 
 <template>
   <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-    <p class="m-0 text-secondary">{{ info }}</p>
-    <ul class="pagination m-0 ms-auto" :aria-label="label">
-      <li :class="['page-item', page <= 1 && 'disabled']">
-        <button type="button" class="page-link" :disabled="disabled || page <= 1" aria-label="上一页" @click="go(page - 1)">‹</button>
-      </li>
-      <template v-for="(n, index) in numbers" :key="n ?? `gap-${index}`">
-        <li v-if="n === null" class="page-item disabled"><span class="page-link">…</span></li>
-        <li v-else :class="['page-item', n === page && 'active']">
-          <button type="button" class="page-link" :disabled="disabled" :aria-label="`第 ${n} 页`" :aria-current="n === page ? 'page' : undefined" @click="go(n)">{{ n }}</button>
-        </li>
-      </template>
-      <li :class="['page-item', page >= pages && 'disabled']">
-        <button type="button" class="page-link" :disabled="disabled || page >= pages" aria-label="下一页" @click="go(page + 1)">›</button>
-      </li>
-    </ul>
-    <label class="d-flex align-items-center gap-2 text-secondary text-nowrap">
-      每页<select class="form-select form-select-sm w-auto" :value="String(pageSize)" :disabled="disabled" :aria-label="sizeLabel || `每页${sizeUnit || unit}数`" @change="emit('size', Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="size in sizes" :key="size" :value="String(size)">{{ size }}</option>
-      </select>{{ sizeUnit || unit }}
-    </label>
+    <p class="m-0 text-secondary pager-info">{{ info }}</p>
+    <nav class="ms-auto" :aria-label="label">
+      <ElPagination
+        :current-page="page"
+        :page-size="pageSize"
+        :total="total"
+        :page-sizes="sizes"
+        :disabled="disabled"
+        :pager-count="7"
+        layout="prev, pager, next, sizes"
+        background
+        size="small"
+        :aria-label="sizeLabel || `每页${sizeUnit || unit}数`"
+        @current-change="go"
+        @size-change="size"
+      />
+    </nav>
   </div>
 </template>

@@ -3,6 +3,7 @@ import { computed, onMounted } from 'vue'
 import { request } from '@/core/api'
 import { formatTime, shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
+import { ElTableColumn } from '@/core/ui'
 import { keyLabel, loadKeys, loadOrganizations, loadUsers, organizationLabel, userLabel } from '@/shared/directory'
 import { loadPluginIndex, pluginName } from '@/shared/plugins'
 import { ACTIONS, actorText, factsText, targetText, type AuditEvent, type Names } from '@/modules/system/activity'
@@ -46,22 +47,20 @@ onMounted(load)
   <div class="page-body">
     <div class="container-fluid">
       <section aria-label="操作记录">
-        <ListCard :loading="log.loading.value" :ready="!!log.data.value" :error="log.error.value?.message" :count="rows.length" empty-title="暂无操作记录" @retry="load">
-          <template #head>
-            <th scope="col">操作</th>
-            <th scope="col">详情</th>
-            <th scope="col">操作人</th>
-            <th scope="col">时间</th>
-          </template>
-          <tr v-for="row in rows" :key="row.index">
-            <td>
+        <ListCard :rows="rows" row-key="index" :loading="log.loading.value" :ready="!!log.data.value" :error="log.error.value?.message" empty-title="暂无操作记录" @retry="load">
+          <ElTableColumn label="操作" min-width="180">
+            <template #default="{ row }">
               <div class="fw-medium">{{ row.title }}</div>
               <div v-if="row.target" class="text-secondary small text-break">{{ row.target }}</div>
-            </td>
-            <td class="text-break">{{ row.facts }}</td>
-            <td class="text-secondary">{{ row.actor }}</td>
-            <td class="text-secondary text-nowrap">{{ row.time }}</td>
-          </tr>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="详情" min-width="240" prop="facts" />
+          <ElTableColumn label="操作人" min-width="160">
+            <template #default="{ row }"><span class="text-secondary">{{ row.actor }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="时间" min-width="160">
+            <template #default="{ row }"><span class="text-secondary text-nowrap">{{ row.time }}</span></template>
+          </ElTableColumn>
           <template #footer>
             <div class="card-footer text-secondary">显示最近 100 条管理变更，服务端最多保留 5000 条，不记录 API Key 明文。</div>
           </template>

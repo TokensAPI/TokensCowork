@@ -5,7 +5,8 @@ import DocsPage from '@/modules/plugins/pages/DocsPage.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { state } from '@/core/session'
-import { fakeMarket, settle } from '@/core/test-support'
+import { ElOption, ElSelect } from '@/core/ui'
+import { answer, dialogOf, fakeMarket, settle } from '@/core/test-support'
 
 const PLUGINS = [
   { id: 'core', displayName: '内置', package: '@example/core', state: 'builtin', visibility: 'public', category: 'builtin' },
@@ -47,7 +48,8 @@ describe('the plugin documentation page', () => {
   it('offers the market plugins and lists the chosen one\'s pages', async () => {
     market([{ id: 1, title: '快速开始', body: '# 快速开始', position: 0, updatedAt: 1 }])
     const page = await mountPage()
-    expect(page.findAll('select option').map((option) => option.text())).toEqual(['媒体生成（media-gen）'])
+    const picker = page.findAllComponents(ElSelect).find((select) => select.props('id') === 'docs-plugin')!
+    expect(picker.findAllComponents(ElOption).map((option) => option.props('label'))).toEqual(['媒体生成（media-gen）'])
     expect(page.findAll('tbody tr td').slice(0, 3).map((cell) => cell.text())).toEqual(['快速开始', '0', '6 字'])
   })
 
@@ -64,10 +66,8 @@ describe('the plugin documentation page', () => {
     const { calls } = market()
     const page = await mountPage()
     await choose(page, [new File(['# 页\n![图](a.png)'], 'page.md')])
-    const confirm = page.find('dialog[aria-labelledby="confirm-title"]')
-    expect(confirm.find('#confirm-title').text()).toBe('正文引用的 1 张图片没有选')
-    ;(confirm.element as HTMLDialogElement).close('cancel')
-    await settle()
+    expect(dialogOf(page, 'confirm').find('.confirm-title').text()).toBe('正文引用的 1 张图片没有选')
+    await answer(page, false)
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
   })
 

@@ -31,3 +31,7 @@ export {
   ElButton, ElDialog, ElTable, ElTableColumn, ElPagination, ElTabs, ElTabPane, ElInput, ElInputNumber, ElSelect, ElOption, ElCheckbox,
   ElRadio, ElRadioGroup, ElSwitch, ElSlider, ElDropdown, ElDropdownMenu, ElDropdownItem, ElForm, ElFormItem, ElDatePicker,
 } from 'element-plus'
+
+// The plugin page's table / cards switch.
+import 'element-plus/es/components/button-group/style/css'
+export { ElButtonGroup } from 'element-plus'

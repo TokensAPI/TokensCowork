@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import FormDialog from '@/components/FormDialog.vue'
+import { ElButton } from '@/core/ui'
 import { ApiError, request } from '@/core/api'
 import { runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
@@ -147,8 +148,8 @@ defineExpose({ open })
     </div>
     <input ref="file" type="file" accept="image/*,.svg,.ico" hidden @change="picked" />
     <template #footer>
-      <button type="button" class="btn btn-ghost-danger me-auto" :disabled="!state.hasIcon || state.pending" @click="remove">移除图标</button>
-      <button type="button" class="btn" :disabled="state.pending" @click="pick">{{ state.chosen || state.hasIcon ? '换一张图片' : '选择图片' }}</button>
+      <ElButton type="danger" text class="icon-remove" :disabled="!state.hasIcon || state.pending" @click="remove">移除图标</ElButton>
+      <ElButton class="icon-pick" :disabled="state.pending" @click="pick">{{ state.chosen || state.hasIcon ? '换一张图片' : '选择图片' }}</ElButton>
     </template>
   </FormDialog>
 </template>

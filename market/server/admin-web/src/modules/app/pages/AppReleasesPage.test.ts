@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
+import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import { RouterView, type Router } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -8,7 +8,7 @@ import { notify, toast } from '@/core/feedback'
 import { legacyHashHistory } from '@/core/history'
 import { createConsoleRouter } from '@/router'
 import { state } from '@/core/session'
-import { fakeMarket, settle, type Reply } from '@/core/test-support'
+import { answer as reply, dialogOf as findDialog, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
 import { scopeText, type AppRelease } from '@/modules/app/appReleases'
 
 const ORGS = [
@@ -59,11 +59,9 @@ async function start(hash = '#app-releases') {
 }
 const rows = (page: VueWrapper) => page.findAll('tbody tr.release-row').map((row) => row.findAll('td').slice(0, 3).map((cell) => cell.text().replace(/\s+/gu, ' ')))
 const byText = (page: VueWrapper, selector: string, text: string) => page.findAll(selector).find((node) => node.text() === text)!
-const confirmDialog = (page: VueWrapper) => page.find('dialog[aria-labelledby="confirm-title"]')
-const answer = async (page: VueWrapper, value: 'ok' | '') => {
-  ;(confirmDialog(page).element as HTMLDialogElement).close(value)
-  await settle()
-}
+const dialogOf = (page: VueWrapper, id: string): DOMWrapper<Element> => findDialog(page, id)
+const confirmDialog = (page: VueWrapper) => dialogOf(page, 'confirm')
+const answer = (page: VueWrapper, value: 'ok' | '') => reply(page, value === 'ok')
 const patches = (calls: { method: string; path: string; body: unknown }[]) => calls.filter((call) => call.method === 'PATCH')
 
 beforeEach(() => {
@@ -112,10 +110,10 @@ describe('the 版本发布 list', () => {
   it('creates a draft from the GitHub release list and opens it', async () => {
     const { calls } = market([release({ version: '0.8.0' })])
     const page = await start()
-    await page.find('.page-header .btn-primary').trigger('click')
+    await page.find('.page-header .page-primary').trigger('click')
     await settle()
-    const dialog = page.find('dialog[aria-labelledby="release-create-title"]')
-    expect(dialog.findAll('#release-choice option').map((o) => o.text())).toEqual(['0.7.19 · 正式版 · 2026-11-21', '手动填写…'])
+    const dialog = dialogOf(page, 'release-create')
+    expect(dialog.findAll('.release-choice .el-select-dropdown__item').map((o) => o.text())).toEqual(['0.7.19 · 正式版 · 2026-11-21', '手动填写…'])
     await dialog.find('form').trigger('submit')
     await settle()
     expect(calls.filter((call) => call.method === 'POST')).toEqual([{ method: 'POST', path: '/api/v1/app-releases', body: { version: '0.7.19', note: '' } }])
@@ -127,10 +125,10 @@ describe('the 版本发布 list', () => {
     const { calls } = market([], (path) => (path === '/api/v1/app-releases/available' ? { status: 503, body: { error: 'GitHub 发布列表暂时读不到，请直接填写版本号' } } : undefined))
     const page = await start()
     expect(page.find('.empty-title').text()).toBe('还没有要发布的版本')
-    await page.find('.page-header .btn-primary').trigger('click')
+    await page.find('.page-header .page-primary').trigger('click')
     await settle()
-    const dialog = page.find('dialog[aria-labelledby="release-create-title"]')
-    expect(dialog.find('#release-choice').exists()).toBe(false)
+    const dialog = dialogOf(page, 'release-create')
+    expect(dialog.find('.release-choice').exists()).toBe(false)
     await dialog.find('#release-version').setValue('0.8')
     await dialog.find('form').trigger('submit')
     expect(dialog.find('output[role="alert"]').text()).toBe('版本号须为稳定版格式 x.y.z')
@@ -188,8 +186,10 @@ describe('one version', () => {
     const { calls } = market([release({ early: [101] })])
     const page = await start('#app-releases/0.8.0')
     await page.find('.scope-hold button').trigger('click')
-    const adder = page.find('dialog[aria-labelledby="release-adder-title"]')
-    expect(adder.find('#release-adder-title').text()).toBe('添加到暂缓名单')
+    await settle()
+    const adder = dialogOf(page, 'release-adder')
+    expect(isOpen(adder)).toBe(true)
+    expect(adder.find('.modal-title').text()).toBe('添加到暂缓名单')
     const orgButtons = adder.findAll('.list-group-item-action')
     expect(orgButtons.map((node) => node.text().replace(/\s+/gu, ' '))).toEqual(['北辰研发 #101已在先发名单', '澄海设计 #102添加'])
     expect((orgButtons[0]!.element as HTMLButtonElement).disabled).toBe(true)
@@ -203,7 +203,7 @@ describe('one version', () => {
     expect(page.find('.card-footer').text()).toContain('有未保存的修改')
     await byText(page, 'button', '保存范围').trigger('click')
     await settle()
-    expect(confirmDialog(page).element).toHaveProperty('open', false)
+    expect(isOpen(confirmDialog(page))).toBe(false)
     expect(patches(calls)).toEqual([{ method: 'PATCH', path: '/api/v1/app-releases/0.8.0',
       body: { percent: 15, note: '', early: [101], hold: [102], earlyUsers: [], holdUsers: [5002] } }])
   })
@@ -214,7 +214,7 @@ describe('one version', () => {
     await page.find('.scope-early button[aria-label="从先发移除 北辰研发 (#101)"]').trigger('click')
     await byText(page, 'button', '保存范围').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('保存 0.8.0 的范围？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('保存 0.8.0 的范围？')
     expect(confirmDialog(page).findAll('li').map((item) => item.text())).toEqual(['先发：沈一 (#5001)', '其余的人：20%', '暂缓：澄海设计 (#102)'])
     await answer(page, '')
     expect(patches(calls)).toEqual([])
@@ -229,7 +229,7 @@ describe('one version', () => {
     const page = await start('#app-releases/0.8.0')
     await byText(page, 'button', '开始发布').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('开始发布 0.8.0？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('开始发布 0.8.0？')
     expect(confirmDialog(page).findAll('li').map((item) => item.text())).toEqual(['先发：北辰研发 (#101)', '其余的人：5%', '暂缓：无'])
     await answer(page, '')
     expect(patches(calls)).toEqual([])
@@ -253,7 +253,7 @@ describe('one version', () => {
     await byText(page, 'button', '撤销修改').trigger('click')
     await byText(page, 'button', '暂停').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('暂停 0.8.0？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('暂停 0.8.0？')
     await answer(page, 'ok')
     expect(patches(calls).map((call) => call.body)).toEqual([{ status: 'paused' }])
   })
@@ -264,7 +264,7 @@ describe('one version', () => {
     await page.find('#release-note').setValue('改一下')
     await byText(page, 'button', '← 版本发布').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('放弃未保存的修改？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('放弃未保存的修改？')
     await answer(page, '')
     expect(router.currentRoute.value.path).toBe('/app-releases/0.8.0')
     await byText(page, 'button', '← 版本发布').trigger('click')
@@ -278,7 +278,7 @@ describe('one version', () => {
     const page = await start('#app-releases/0.8.0')
     await byText(page, 'button', '删除草稿').trigger('click')
     await settle()
-    expect(confirmDialog(page).find('#confirm-title').text()).toBe('删除草稿 0.8.0？')
+    expect(confirmDialog(page).find('.confirm-title').text()).toBe('删除草稿 0.8.0？')
     await answer(page, 'ok')
     expect(calls.filter((call) => call.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/v1/app-releases/0.8.0', body: undefined }])
     expect(router.currentRoute.value.path).toBe('/app-releases')
