@@ -9,10 +9,10 @@ import { STATES, type MarketPlugin, type PluginCounts } from '@/shared/plugins'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
 import type { MarketKey } from '@/shared/directory'
-import { ElButton, ElButtonGroup, ElInput, ElOption, ElSelect, ElTable, ElTableColumn, ElTabPane, ElTabs } from '@/core/ui'
+import { ElButton, ElButtonGroup, ElInput, ElOption, ElSelect, ElTableColumn, ElTabPane, ElTabs } from '@/core/ui'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
-import DataPager from '@/components/DataPager.vue'
+import ListCard from '@/components/ListCard.vue'
 import RowActions, { type RowAction } from '@/components/RowActions.vue'
 import IconDialog from '@/modules/plugins/components/IconDialog.vue'
 import PluginAvatar from '@/modules/plugins/components/PluginAvatar.vue'
@@ -208,102 +208,83 @@ onBeforeUnmount(() => {
   <div class="page-body">
     <div class="container-fluid">
       <section aria-label="插件">
-        <div class="card">
-          <div class="card-header flex-wrap gap-2 plugin-tabs-header">
-            <ElTabs :model-value="stage" class="plugin-stage-tabs flex-fill" aria-label="插件状态" @tab-change="onTab">
-              <ElTabPane v-for="[id, name] in STAGES" :key="id" :name="id">
-                <template #label>{{ name }}<span class="badge ms-2">{{ counts ? counts[id] : '—' }}</span></template>
-              </ElTabPane>
-            </ElTabs>
-            <ElButtonGroup class="card-actions" role="group" aria-label="列表视图">
-              <ElButton size="small" :type="layout === 'table' ? 'primary' : 'default'" :plain="layout === 'table'" :aria-pressed="layout === 'table'" @click="setLayout('table')"><AppIcon :paths="ICONS.table" />表格</ElButton>
-              <ElButton size="small" :type="layout === 'cards' ? 'primary' : 'default'" :plain="layout === 'cards'" :aria-pressed="layout === 'cards'" @click="setLayout('cards')"><AppIcon :paths="ICONS.cards" />卡片</ElButton>
-            </ElButtonGroup>
-          </div>
-          <div class="card-body border-bottom py-3">
-            <div class="row g-2 align-items-center">
-              <div class="col-12 col-md">
-                <ElInput v-model="search" type="search" clearable placeholder="搜索名称、包名、ID 或简介" aria-label="搜索插件" @input="onSearch" @clear="onSearch">
-                  <template #prefix><AppIcon :paths="ICONS.search" /></template>
-                </ElInput>
-              </div>
-              <div class="col-6 col-md-auto">
-                <ElSelect id="plugin-kind" v-model="kind" class="filter-select" aria-label="插件类型" @change="refilter">
-                  <ElOption value="all" :label="kindNames.all" />
-                  <ElOption value="market" :label="kindNames.market" />
-                  <ElOption value="builtin" :label="kindNames.builtin" />
-                </ElSelect>
-              </div>
-              <div class="col-6 col-md-auto">
-                <ElSelect id="plugin-visibility" v-model="visibility" class="filter-select" aria-label="访问范围" @change="refilter">
-                  <ElOption value="all" label="全部访问范围" />
-                  <ElOption value="public" label="公开" />
-                  <ElOption value="restricted" label="受限" />
-                </ElSelect>
-              </div>
-              <div class="col-12 col-md-auto">
-                <ElButton class="w-100 filter-reset" @click="reset">重置</ElButton>
+        <ListCard
+          :rows="items"
+          row-key="id"
+          :table="layout === 'table'"
+          :loading="loading"
+          :ready="loaded"
+          :server="{ page, pageSize, total }"
+          :page-sizes="[10, 20, 50, 100]"
+          unit="个"
+          pager-label="插件列表分页"
+          empty-title="没有匹配的插件"
+          empty-subtitle="换个关键词，或重置筛选条件。"
+          @go="go"
+          @size="setPageSize"
+        >
+          <template #toolbar>
+            <div class="card-header flex-wrap gap-2 plugin-tabs-header">
+              <ElTabs :model-value="stage" class="plugin-stage-tabs flex-fill" aria-label="插件状态" @tab-change="onTab">
+                <ElTabPane v-for="[id, name] in STAGES" :key="id" :name="id">
+                  <template #label>{{ name }}<span class="badge ms-2">{{ counts ? counts[id] : '—' }}</span></template>
+                </ElTabPane>
+              </ElTabs>
+              <ElButtonGroup class="card-actions" role="group" aria-label="列表视图">
+                <ElButton size="small" :type="layout === 'table' ? 'primary' : 'default'" :plain="layout === 'table'" :aria-pressed="layout === 'table'" @click="setLayout('table')"><AppIcon :paths="ICONS.table" />表格</ElButton>
+                <ElButton size="small" :type="layout === 'cards' ? 'primary' : 'default'" :plain="layout === 'cards'" :aria-pressed="layout === 'cards'" @click="setLayout('cards')"><AppIcon :paths="ICONS.cards" />卡片</ElButton>
+              </ElButtonGroup>
+            </div>
+            <div class="card-body border-bottom py-3">
+              <div class="row g-2 align-items-center">
+                <div class="col-12 col-md">
+                  <ElInput v-model="search" type="search" clearable placeholder="搜索名称、包名、ID 或简介" aria-label="搜索插件" @input="onSearch" @clear="onSearch">
+                    <template #prefix><AppIcon :paths="ICONS.search" /></template>
+                  </ElInput>
+                </div>
+                <div class="col-6 col-md-auto">
+                  <ElSelect id="plugin-kind" v-model="kind" class="filter-select" aria-label="插件类型" @change="refilter">
+                    <ElOption value="all" :label="kindNames.all" />
+                    <ElOption value="market" :label="kindNames.market" />
+                    <ElOption value="builtin" :label="kindNames.builtin" />
+                  </ElSelect>
+                </div>
+                <div class="col-6 col-md-auto">
+                  <ElSelect id="plugin-visibility" v-model="visibility" class="filter-select" aria-label="访问范围" @change="refilter">
+                    <ElOption value="all" label="全部访问范围" />
+                    <ElOption value="public" label="公开" />
+                    <ElOption value="restricted" label="受限" />
+                  </ElSelect>
+                </div>
+                <div class="col-12 col-md-auto">
+                  <ElButton class="w-100 filter-reset" @click="reset">重置</ElButton>
+                </div>
               </div>
             </div>
-          </div>
-          <div v-if="loading && loaded" class="progress progress-sm rounded-0 list-loading" aria-hidden="true"><div class="progress-bar progress-bar-indeterminate"></div></div>
-          <div v-if="layout === 'table' && items.length" class="table-host" :aria-busy="loading || undefined">
-            <ElTable :data="items" row-key="id" table-layout="auto">
-              <ElTableColumn label="插件" min-width="240">
-                <template #default="{ row: p }">
-                  <div class="d-flex align-items-center gap-2 min-w-0">
-                    <PluginAvatar :name="p.displayName" :icon="p.icon" />
-                    <div class="min-w-0">
-                      <RouterLink v-if="!builtin(p)" class="fw-medium text-break plugin-link" :to="detailPath(p)">{{ p.displayName }}</RouterLink>
-                      <div v-else class="fw-medium text-break">{{ p.displayName }}</div>
-                      <div class="text-secondary small text-break">{{ p.package }}</div>
-                    </div>
-                  </div>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="版本" min-width="150">
-                <template #default="{ row: p }">
-                  <div>{{ versionText(p) }}</div>
-                  <div class="text-secondary small">{{ versionNote(p) }}</div>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="状态" min-width="90">
-                <template #default="{ row: p }"><span :class="['badge', `bg-${stateOf(p)[1]}-lt`]">{{ stateOf(p)[0] }}</span></template>
-              </ElTableColumn>
-              <ElTableColumn label="访问范围" min-width="200">
-                <template #default="{ row: p }">
-                  <div :title="scopeTitle(p)">
-                    <template v-if="builtin(p)"><span class="badge bg-azure-lt">所有人</span><div class="text-secondary small">随应用安装，不可卸载</div></template>
-                    <template v-else-if="!restricted(p)"><span class="badge bg-green-lt">公开</span><div class="text-secondary small">{{ p.state === 'published' ? '所有人可见' : '上架后所有人可见' }}</div></template>
-                    <template v-else>
-                      <span class="badge bg-yellow-lt">受限</span>
-                      <div class="text-secondary small">{{ p.access?.organizations.length ?? 0 }} 个组织 · {{ p.access?.keys.length ?? 0 }} 个 Key · {{ p.access?.users.length ?? 0 }} 个用户</div>
-                      <div v-if="disabledOrgs(p)" class="text-warning small">{{ disabledOrgs(p) }} 个组织已停用</div>
-                    </template>
-                  </div>
-                </template>
-              </ElTableColumn>
-              <ElTableColumn label="操作" align="right" min-width="190">
-                <template #default="{ row: p }">
-                  <span v-if="builtin(p)" class="text-secondary small text-nowrap">由产品清单管理</span>
-                  <RowActions v-else :name="p.displayName" :primary="primaryFor(p)" :more="moreFor(p)" />
-                </template>
-              </ElTableColumn>
-            </ElTable>
-          </div>
-          <div v-if="layout === 'cards' && items.length" class="card-body plugin-cards">
-            <div v-for="p in items" :key="p.id" class="card card-sm">
-              <div class="card-body">
-                <div class="d-flex align-items-start gap-2 mb-2">
+          </template>
+            <ElTableColumn label="插件" min-width="240">
+              <template #default="{ row: p }">
+                <div class="d-flex align-items-center gap-2 min-w-0">
                   <PluginAvatar :name="p.displayName" :icon="p.icon" />
-                  <div class="min-w-0 flex-fill">
+                  <div class="min-w-0">
                     <RouterLink v-if="!builtin(p)" class="fw-medium text-break plugin-link" :to="detailPath(p)">{{ p.displayName }}</RouterLink>
                     <div v-else class="fw-medium text-break">{{ p.displayName }}</div>
                     <div class="text-secondary small text-break">{{ p.package }}</div>
                   </div>
-                  <span :class="['badge', `bg-${stateOf(p)[1]}-lt`]">{{ stateOf(p)[0] }}</span>
                 </div>
-                <p class="text-secondary small plugin-summary" :title="p.summary || undefined">{{ p.summary || '—' }}</p>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="版本" min-width="150">
+              <template #default="{ row: p }">
+                <div>{{ versionText(p) }}</div>
+                <div class="text-secondary small">{{ versionNote(p) }}</div>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="状态" min-width="90">
+              <template #default="{ row: p }"><span :class="['badge', `bg-${stateOf(p)[1]}-lt`]">{{ stateOf(p)[0] }}</span></template>
+            </ElTableColumn>
+            <ElTableColumn label="访问范围" min-width="200">
+              <template #default="{ row: p }">
                 <div :title="scopeTitle(p)">
                   <template v-if="builtin(p)"><span class="badge bg-azure-lt">所有人</span><div class="text-secondary small">随应用安装，不可卸载</div></template>
                   <template v-else-if="!restricted(p)"><span class="badge bg-green-lt">公开</span><div class="text-secondary small">{{ p.state === 'published' ? '所有人可见' : '上架后所有人可见' }}</div></template>
@@ -313,24 +294,50 @@ onBeforeUnmount(() => {
                     <div v-if="disabledOrgs(p)" class="text-warning small">{{ disabledOrgs(p) }} 个组织已停用</div>
                   </template>
                 </div>
-              </div>
-              <div class="card-footer d-flex align-items-center flex-wrap gap-2">
-                <div class="me-auto small">
-                  <div>{{ versionText(p) }}</div>
-                  <div class="text-secondary small">{{ versionNote(p) }}</div>
-                </div>
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="操作" align="right" min-width="190">
+              <template #default="{ row: p }">
                 <span v-if="builtin(p)" class="text-secondary small text-nowrap">由产品清单管理</span>
                 <RowActions v-else :name="p.displayName" :primary="primaryFor(p)" :more="moreFor(p)" />
+              </template>
+            </ElTableColumn>
+          <template #items="{ rows }">
+            <div class="card-body plugin-cards">
+              <div v-for="p in rows" :key="p.id" class="card card-sm">
+                <div class="card-body">
+                  <div class="d-flex align-items-start gap-2 mb-2">
+                    <PluginAvatar :name="p.displayName" :icon="p.icon" />
+                    <div class="min-w-0 flex-fill">
+                      <RouterLink v-if="!builtin(p)" class="fw-medium text-break plugin-link" :to="detailPath(p)">{{ p.displayName }}</RouterLink>
+                      <div v-else class="fw-medium text-break">{{ p.displayName }}</div>
+                      <div class="text-secondary small text-break">{{ p.package }}</div>
+                    </div>
+                    <span :class="['badge', `bg-${stateOf(p)[1]}-lt`]">{{ stateOf(p)[0] }}</span>
+                  </div>
+                  <p class="text-secondary small plugin-summary" :title="p.summary || undefined">{{ p.summary || '—' }}</p>
+                  <div :title="scopeTitle(p)">
+                    <template v-if="builtin(p)"><span class="badge bg-azure-lt">所有人</span><div class="text-secondary small">随应用安装，不可卸载</div></template>
+                    <template v-else-if="!restricted(p)"><span class="badge bg-green-lt">公开</span><div class="text-secondary small">{{ p.state === 'published' ? '所有人可见' : '上架后所有人可见' }}</div></template>
+                    <template v-else>
+                      <span class="badge bg-yellow-lt">受限</span>
+                      <div class="text-secondary small">{{ p.access?.organizations.length ?? 0 }} 个组织 · {{ p.access?.keys.length ?? 0 }} 个 Key · {{ p.access?.users.length ?? 0 }} 个用户</div>
+                      <div v-if="disabledOrgs(p)" class="text-warning small">{{ disabledOrgs(p) }} 个组织已停用</div>
+                    </template>
+                  </div>
+                </div>
+                <div class="card-footer d-flex align-items-center flex-wrap gap-2">
+                  <div class="me-auto small">
+                    <div>{{ versionText(p) }}</div>
+                    <div class="text-secondary small">{{ versionNote(p) }}</div>
+                  </div>
+                  <span v-if="builtin(p)" class="text-secondary small text-nowrap">由产品清单管理</span>
+                  <RowActions v-else :name="p.displayName" :primary="primaryFor(p)" :more="moreFor(p)" />
+                </div>
               </div>
             </div>
-          </div>
-          <div v-if="loaded && !items.length" class="empty">
-            <p class="empty-title">没有匹配的插件</p>
-            <p class="empty-subtitle text-secondary">换个关键词，或重置筛选条件。</p>
-          </div>
-          <div v-else-if="!loaded && loading" class="empty" role="status"><p class="empty-title text-secondary">正在加载…</p></div>
-          <DataPager :page="page" :page-size="pageSize" :total="total" label="插件列表分页" size-label="每页插件数" @go="go" @size="setPageSize" />
-        </div>
+          </template>
+        </ListCard>
       </section>
     </div>
   </div>

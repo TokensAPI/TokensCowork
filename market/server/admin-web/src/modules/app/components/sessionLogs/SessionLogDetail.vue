@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch }
 import FoldText from '@/modules/app/components/sessionLogs/FoldText.vue'
 import LogTurn from '@/modules/app/components/sessionLogs/LogTurn.vue'
 import KeyLines from '@/modules/app/components/sessionLogs/KeyLines.vue'
-import { ElButton, ElDialog, ElPagination } from '@/core/ui'
+import { ElButton, ElDialog } from '@/core/ui'
+import DataPager from '@/components/DataPager.vue'
 import { groupConversation, type TurnGroup } from '@/modules/app/components/sessionLogs/replay'
 import { request } from '@/core/api'
 import { runAction } from '@/core/feedback'
@@ -220,7 +221,6 @@ function remember(start: number, limit: number, result: SessionPage) {
   covered.push([start, reached])
 }
 const pageEventsOf = (from: number, to: number) => [...known.values()].filter((event) => event.seq >= from && event.seq < to).sort((a, b) => a.seq - b.seq)
-const lastPage = () => Math.max(1, Math.ceil((current.value?.eventCount ?? 0) / pageSize.value))
 
 let pageSerial = 0
 /** Shows one page, reading what it lacks; a later page asked for meanwhile wins. */
@@ -421,22 +421,21 @@ defineExpose({
             />
           </div>
           <div v-if="!shownGroups.length" class="empty"><p class="empty-title">{{ current.eventCount > pageSize ? '这一页没有可显示的事件' : '这个会话没有可显示的事件' }}</p></div>
-          <nav class="log-pager d-flex flex-wrap align-items-center gap-2 mt-3" aria-label="会话事件分页">
-            <ElButton size="small" class="log-page-first" :disabled="page <= 1 || pageLoading" @click="goPage(1)">第一页</ElButton>
-            <ElPagination
-              :current-page="page"
-              :page-size="pageSize"
-              :total="current.eventCount"
-              :page-sizes="PAGE_SIZES"
-              :disabled="pageLoading"
-              layout="total, sizes, prev, pager, next, jumper"
-              background
-              size="small"
-              @current-change="goPage"
-              @size-change="setPageSize"
-            />
-            <ElButton size="small" class="log-page-last" :disabled="page >= lastPage() || pageLoading" @click="goPage(lastPage())">最后一页</ElButton>
-          </nav>
+          <DataPager
+            class="log-pager mt-3"
+            bare
+            jumper
+            edges
+            :page="page"
+            :page-size="pageSize"
+            :total="current.eventCount"
+            :sizes="PAGE_SIZES"
+            :disabled="pageLoading"
+            unit="条"
+            label="会话事件分页"
+            @go="goPage"
+            @size="setPageSize"
+          />
         </div>
 
         <div v-show="tab === 'raw'" id="session-log-raw" role="tabpanel">

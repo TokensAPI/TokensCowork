@@ -35,6 +35,21 @@ async function load() {
 }
 useRefresh(load)
 const choose = (id: string) => void router.replace({ query: { plugin: id } })
+// The list's page and page size live in the address too, beside the plugin.
+const queryNumber = (name: string) => (typeof route.query[name] === 'string' && Number(route.query[name]) > 0 ? Number(route.query[name]) : undefined)
+const listPage = computed(() => queryNumber('page') ?? 1)
+const listSize = computed(() => queryNumber('size') ?? 20)
+// A new page size also moves the page: both changes go into one replace.
+let pendingQuery: Record<string, string> | null = null
+function setQuery(name: string, value: number) {
+  const first = !pendingQuery
+  pendingQuery = { ...(pendingQuery ?? {}), [name]: String(value) }
+  if (first) queueMicrotask(() => {
+    const change = pendingQuery
+    pendingQuery = null
+    void router.replace({ query: { ...route.query, ...change } })
+  })
+}
 
 function beforeUnload(event: BeforeUnloadEvent) {
   if (list.value?.dirty()) event.preventDefault()
@@ -60,7 +75,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
         </div>
       </div>
       <section aria-label="各版本的更新说明">
-        <PluginNotesList v-if="chosen" ref="list" :plugin="chosen" />
+        <PluginNotesList v-if="chosen" ref="list" :plugin="chosen" :page="listPage" :page-size="listSize" @update:page="setQuery('page', $event)" @update:page-size="setQuery('size', $event)" />
         <div v-else-if="loaded" class="card"><div class="empty"><p class="empty-title">没有可写更新说明的插件</p></div></div>
         <div v-else class="card"><div class="empty" role="status"><p class="empty-title text-secondary">正在加载…</p></div></div>
       </section>

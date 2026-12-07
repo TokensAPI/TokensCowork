@@ -145,6 +145,7 @@ const moreFor = (key: MarketKey) => [
       <section aria-label="Key">
         <ListCard
           :rows="keys"
+          unit="个 Key"
           row-key="fingerprint"
           :loading="directory.loading.value"
           :ready="!!directory.data.value"

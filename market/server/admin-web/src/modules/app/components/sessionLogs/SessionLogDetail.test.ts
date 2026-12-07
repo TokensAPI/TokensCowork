@@ -50,7 +50,7 @@ describe('a session\'s detail, a page at a time', () => {
     const page = await openDetail()
     expect(reads(calls)).toEqual(['?after=-1&limit=200'])
     expect(summary(page)).toContain('第 1-200 条 · 共 1,200 条')
-    expect(page.find('.log-pager .el-pagination__total').text()).toContain('1200')
+    expect(page.find('.log-pager .pager-info').text()).toBe('第 1-200 条 · 共 1200 条')
   })
 
   it('reads a page when it is shown, keeps it, and never reads the first page again', async () => {
@@ -59,7 +59,7 @@ describe('a session\'s detail, a page at a time', () => {
     await pagerNumber(page, 3).trigger('click')
     await settle()
     expect(summary(page)).toContain('第 401-600 条')
-    await page.find('.log-page-first').trigger('click')
+    await page.find('.pager-first').trigger('click')
     await settle()
     await pagerNumber(page, 3).trigger('click')
     await settle()
@@ -74,7 +74,7 @@ describe('a session\'s detail, a page at a time', () => {
     page.findComponent(ElPagination).vm.$emit('size-change', 500)
     await settle()
     expect(summary(page)).toContain('第 1-500 条')
-    await page.find('.log-page-last').trigger('click')
+    await page.find('.pager-last').trigger('click')
     await settle()
     expect(summary(page)).toContain('第 1,001-1,200 条')
     expect(reads(calls)).toEqual(['?after=-1&limit=200', '?after=199&limit=300', '?after=999&limit=500'])

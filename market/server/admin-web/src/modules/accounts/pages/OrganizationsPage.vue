@@ -160,6 +160,8 @@ async function save() {
         <ListCard
           v-else
           :rows="visible"
+          :reset-key="query"
+          unit="个组织"
           row-key="id"
           :loading="loading"
           :ready="loaded"

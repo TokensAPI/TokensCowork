@@ -8,10 +8,10 @@ import { formatTime, shell, useRefresh } from '@/core/shell'
 import { loadOrganizations, type Organization } from '@/shared/directory'
 import { NAV } from '../module'
 import PageHeader from '@/components/PageHeader.vue'
-import DataPager from '@/components/DataPager.vue'
+import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
-import { ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTable, ElTableColumn } from '@/core/ui'
+import { ElButton, ElCheckbox, ElDatePicker, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import SessionLogDetail from '@/modules/app/components/sessionLogs/SessionLogDetail.vue'
 import {
   TIME_PRESETS, classifySearch, sizeText, tokenText, relativeTime, shortKey, platformName, sessionRoute, parseSessionRoute,
@@ -191,7 +191,7 @@ function check(item: SessionSummary, on: boolean) {
 function checkAll(on: boolean) {
   for (const item of items.value) check(item, on)
 }
-function rowClick(item: SessionSummary, _column: unknown, event: MouseEvent) {
+function rowClick(item: SessionSummary, _column: unknown, event: Event) {
   const target = event.target as HTMLElement
   if (target.closest('input, button, a, label, .el-checkbox, .el-dropdown-menu, .row-actions') || getSelection()?.toString()) return
   showSession(item)
@@ -299,7 +299,8 @@ async function saveSettings() {
 // ── Detail ─────────────────────────────────────────────────────────────────
 const detail = ref<InstanceType<typeof SessionLogDetail>>()
 const detailShown = ref(false)
-const table = ref<HTMLDivElement>()
+const list = ref<{ host?: HTMLDivElement }>()
+const table = { get value() { return list.value?.host } }
 /** The table's own sideways-scrolling box (inside Element Plus's table). */
 const scroller = () => table.value?.querySelector<HTMLElement>('.el-table__body-wrapper .el-scrollbar__wrap') ?? null
 let detailTurn = 0
@@ -418,7 +419,25 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
     <div class="container-fluid">
       <section aria-label="会话日志">
         <div v-show="!detailShown">
-          <div class="card">
+          <ListCard
+            ref="list"
+            class="log-list"
+            :rows="items"
+            :row-key="nameOf"
+            :loading="listLoading"
+            :ready="listLoaded"
+            :empty-title="emptyTitle"
+            row-link
+            :row-class="(row: SessionSummary) => (selected.has(nameOf(row)) ? 'is-selected' : '')"
+            :server="{ page, pageSize, total }"
+            :page-sizes="[10, 20, 50, 100]"
+            unit="个会话"
+            pager-label="会话列表分页"
+            @row-click="rowClick"
+            @go="goTo"
+            @size="setPageSize"
+          >
+            <template #toolbar>
             <form class="card-body py-3 log-filters" novalidate @submit.prevent="apply">
               <div class="d-flex flex-wrap align-items-center gap-2">
                 <ElInput
@@ -493,15 +512,7 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
                 <RowActions name="会话日志" compact :busy="rowBusy.has('range')" :more="[{ label: '按日期删除…', danger: true, run: () => void removeRange() }]" />
               </span>
             </div>
-            <div v-if="listLoading" class="progress progress-sm rounded-0 log-loading" aria-hidden="true"><div class="progress-bar progress-bar-indeterminate"></div></div>
-            <div v-show="items.length" ref="table" class="table-host log-table" :aria-busy="listLoading || undefined">
-              <ElTable
-                :data="items"
-                :row-key="nameOf"
-                table-layout="auto"
-                :row-class-name="({ row }: { row: SessionSummary }) => (selected.has(nameOf(row as SessionSummary)) ? 'row-link is-selected' : 'row-link')"
-                @row-click="rowClick"
-              >
+            </template>
                 <ElTableColumn width="48">
                   <template #header>
                     <ElCheckbox
@@ -591,12 +602,7 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
                 <ElTableColumn label="操作" align="right" width="72">
                   <template #default="{ row }"><RowActions :name="titleOf(row as SessionSummary)" compact :busy="rowBusy.has(nameOf(row as SessionSummary))" :more="rowMenu(row as SessionSummary)" /></template>
                 </ElTableColumn>
-              </ElTable>
-            </div>
-            <div v-if="listLoaded && !items.length" class="empty"><p class="empty-title">{{ emptyTitle }}</p></div>
-            <div v-else-if="!listLoaded && listLoading" class="empty" role="status"><p class="empty-title text-secondary">正在加载…</p></div>
-            <DataPager :page="page" :page-size="pageSize" :total="total" unit="个会话" size-unit="条" size-label="每页条数" label="会话列表分页" @go="goTo" @size="setPageSize" />
-          </div>
+          </ListCard>
         </div>
         <SessionLogDetail v-show="detailShown" ref="detail" :open-session="(id, formatVersion) => openSession(id, formatVersion, { push: true })" @back="leaveDetail" />
       </section>

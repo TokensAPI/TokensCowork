@@ -19,10 +19,19 @@ describe('the pager', () => {
     expect(pager.emitted('size')).toEqual([[50]])
   })
 
-  it('an empty list is one page with nothing to step to', () => {
-    const pager = mount(DataPager, { props: { page: 1, pageSize: 20, total: 0, label: '列表分页' } })
-    expect(pager.find('.pager-info').text()).toBe('第 0-0 个 · 共 0 个')
-    expect(pager.find('button.btn-prev').attributes('disabled')).toBeDefined()
-    expect(pager.find('button.btn-next').attributes('disabled')).toBeDefined()
+  it('steps aside when everything fits on one page at any offered size', () => {
+    expect(mount(DataPager, { props: { page: 1, pageSize: 20, total: 0, label: '列表分页' } }).find('.data-pager').exists()).toBe(false)
+    expect(mount(DataPager, { props: { page: 1, pageSize: 50, total: 20, label: '列表分页' } }).find('.data-pager').exists()).toBe(false)
+    // 30 rows fit one page of 50, but not the smallest size: the sizes stay reachable.
+    expect(mount(DataPager, { props: { page: 1, pageSize: 50, total: 30, label: '列表分页' } }).find('.data-pager').exists()).toBe(true)
+  })
+
+  it('offers first / last and jump-to for long runs, outside a card footer when bare', async () => {
+    const pager = mount(DataPager, { props: { page: 2, pageSize: 200, total: 1200, sizes: [200, 500, 1000], unit: '条', label: '事件分页', jumper: true, edges: true, bare: true } })
+    expect(pager.find('.card-footer').exists()).toBe(false)
+    expect(pager.find('.el-pagination__jump').exists()).toBe(true)
+    await pager.find('.pager-last').trigger('click')
+    await pager.find('.pager-first').trigger('click')
+    expect(pager.emitted('go')).toEqual([[6], [1]])
   })
 })

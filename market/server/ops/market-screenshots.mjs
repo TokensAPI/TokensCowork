@@ -85,6 +85,9 @@ function pages(origin, docs, rollout) {
     { name: 'user-detail', url: `${admin}#users/6001`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
     { name: 'users', url: `${admin}#users`, ready: rowsReady('用户') },
     { name: 'keys', url: `${admin}#keys`, ready: rowsReady('Key') },
+    // The second page of a long list, through the pager.
+    { name: 'keys-page-2', url: `${admin}#keys`, ready: `${rowsReady('Key')} && !!document.querySelector('.data-pager')`,
+      action: `[...document.querySelectorAll('.data-pager .el-pager li.number')].find(item => item.textContent.trim() === '2').click()` },
     { name: 'keys-menu', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
     { name: 'keys-dialog', url: `${admin}#keys`, ready: rowsReady('Key'), action: clickFirst('.page-header .page-primary') },
     { name: 'keys-grants', url: `${admin}#keys`, ready: rowsReady('Key'), action: row('授权插件') },
@@ -230,6 +233,16 @@ async function seedNotes(origin) {
   if (version) await api(`/plugins/${plugin.id}/notes/${version}`, { method: 'PUT', body: JSON.stringify({ zh: '- 后台补写的说明（示例数据）\n- 新增 **批量导出**，旧版本也能看到' }) })
 }
 
+// Enough fictional organizations and Keys that their lists (and 授权's 按组织 / 按 Key) run past one
+// page, so the pager is on screen.
+async function seedLongLists(origin) {
+  const api = (path, method, data) => fetch(origin + '/api/v1' + path, { method, headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  for (let i = 1; i <= 24; i++) {
+    await api(`/organizations/${9000 + i}`, 'PUT', { name: `演示组织 ${String(i).padStart(2, '0')}（虚构）`, enabled: i % 7 !== 0 })
+    await api('/keys', 'POST', { key: `sk-demo-${randomBytes(8).toString('hex')}`, label: `演示 Key ${String(i).padStart(2, '0')}` })
+  }
+}
+
 /* ── The browser, over the DevTools protocol ─────────── */
 function browserPath() {
   const candidates = [process.env.MARKET_SCREENSHOT_BROWSER, 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -348,6 +361,7 @@ try {
   server = await startServer()
   const docs = await seedDocs(server.origin)
   await seedReleases(server.origin)
+  await seedLongLists(server.origin)
   await seedNotes(server.origin)
   const rollout = await seedPluginReleases(server.origin)
   browser = await startBrowser()

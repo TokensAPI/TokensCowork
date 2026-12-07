@@ -11,8 +11,8 @@ import NotesDialog, { type NoteList, type PluginNote } from './NotesDialog.vue'
  * 「更新说明」). Used by 插件 → 更新说明 and the plugin's own 更新说明 tab. Reads whenever `plugin`
  * changes and after a save.
  */
-const props = defineProps<{ plugin: { id: string; displayName: string; package: string } }>()
-const emit = defineEmits<{ loaded: [] }>()
+const props = withDefaults(defineProps<{ plugin: { id: string; displayName: string; package: string }; page?: number; pageSize?: number }>(), { page: undefined, pageSize: undefined })
+const emit = defineEmits<{ loaded: []; 'update:page': [page: number]; 'update:pageSize': [pageSize: number] }>()
 const list = ref<NoteList | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -54,7 +54,7 @@ const preview = (item: PluginNote) => (item.admin.zh ?? item.auto.zh ?? item.adm
 </script>
 
 <template>
-  <ListCard :rows="items" row-key="version" :loading="loading" :ready="!!list" :error="error" empty-title="还没有可以填写的版本" empty-subtitle="插件发布稳定版本后，这里会列出它的各个版本。" @retry="load">
+  <ListCard :rows="items" row-key="version" :reset-key="plugin.id" :page="page" :page-size="pageSize" unit="个版本" @update:page="emit('update:page', $event)" @update:page-size="emit('update:pageSize', $event)" :loading="loading" :ready="!!list" :error="error" empty-title="还没有可以填写的版本" empty-subtitle="插件发布稳定版本后，这里会列出它的各个版本。" @retry="load">
     <template #toolbar>
       <div v-if="list && !list.versionsAvailable" class="card-body border-bottom py-2"><div class="alert alert-warning mb-0">暂时读不到 Registry 的版本列表，下面只列出当前版本和已保存过说明的版本。</div></div>
     </template>

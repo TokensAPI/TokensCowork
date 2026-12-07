@@ -161,6 +161,8 @@ function showAccess() {
       <section aria-label="用户">
         <ListCard
           :rows="visible"
+          :reset-key="query"
+          unit="个用户"
           row-key="id"
           :loading="directory.loading.value"
           :ready="!!directory.data.value"

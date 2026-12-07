@@ -189,6 +189,8 @@ const openCenter = () => window.open(`/docs?admin#/${pluginId.value ? encodeURIC
       <section aria-label="插件文档">
         <ListCard
           :rows="pluginId ? docs : []"
+          :reset-key="pluginId"
+          unit="篇"
           row-key="id"
           :loading="loading"
           :ready="loaded"

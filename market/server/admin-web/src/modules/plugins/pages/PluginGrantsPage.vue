@@ -111,7 +111,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       </div>
 
       <section v-show="tab === 'plugins'" aria-label="按插件">
-        <ListCard :rows="pluginRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message"
+        <ListCard :reset-key="query" :rows="pluginRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message"
           empty-title="没有受限插件" empty-subtitle="公开插件所有人可见，不需要授权。" @retry="load">
           <ElTableColumn label="插件" min-width="180">
             <template #default="{ row }">
@@ -142,7 +142,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       </section>
 
       <section v-show="tab === 'organizations'" aria-label="按组织">
-        <ListCard :rows="organizationRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message" empty-title="暂无组织" @retry="load">
+        <ListCard :reset-key="query" :rows="organizationRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message" empty-title="暂无组织" @retry="load">
           <ElTableColumn label="组织" min-width="200">
             <template #default="{ row }">
               <RouterLink class="fw-medium text-break" :to="`/organizations/${row.id}`">{{ row.name }}</RouterLink>
@@ -162,7 +162,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       </section>
 
       <section v-show="tab === 'users'" aria-label="按用户">
-        <ListCard :rows="userRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message"
+        <ListCard :reset-key="query" :rows="userRows" row-key="id" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message"
           empty-title="暂无用户" empty-subtitle="在「用户」页添加后可单独授权。" @retry="load">
           <ElTableColumn label="用户" min-width="200">
             <template #default="{ row }">
@@ -185,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
       </section>
 
       <section v-show="tab === 'keys'" aria-label="按 Key">
-        <ListCard :rows="keyRows" row-key="fingerprint" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message" empty-title="暂无登记的 Key" @retry="load">
+        <ListCard :reset-key="query" :rows="keyRows" row-key="fingerprint" :loading="data.loading.value" :ready="!!data.data.value" :error="data.error.value?.message" empty-title="暂无登记的 Key" @retry="load">
           <ElTableColumn label="Key" min-width="200">
             <template #default="{ row }"><span :class="row.label ? 'fw-medium' : 'text-secondary'">{{ keyLabel(keys, row.fingerprint) }}</span></template>
           </ElTableColumn>
