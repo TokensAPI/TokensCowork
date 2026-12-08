@@ -1,4 +1,4 @@
-import { request } from '@/core/api'
+import { errorText, request } from '@/core/api'
 import { maskKey } from '@/lib/key-mask.js'
 
 /**
@@ -19,11 +19,17 @@ export interface PickerItem {
   /** The plain name, for a page that keeps it beside the id (a rollout list's users). */
   name?: string | null
 }
-/** One page of results. `total` lets the picker page on; `more` without it means the search was cut short. */
+/**
+ * One page of results. `total` lets the picker page on; without it, `next` says another page can be
+ * read and `more` that the search was cut short (a sharper keyword is needed). `warning` is shown
+ * under results that are only partly there (one of two sources failed).
+ */
 export interface PickerPage {
   items: PickerItem[]
   total?: number
   more?: boolean
+  next?: boolean
+  warning?: string
 }
 export type PickerSearch = (keyword: string, page: number) => Promise<PickerPage>
 /** One kind of thing to choose (a tab when there are several). */
@@ -83,6 +89,34 @@ export const searchTokensApiUsers: PickerSearch = async (keyword, at) => {
   const result = await request<{ items: { id: number; name: string; username: string }[]; total: number }>(
     `/api/v1/users/search?keyword=${encodeURIComponent(keyword)}&page=${at}`)
   return { items: result.items.map(userItem), total: result.total }
+}
+/**
+ * Users for a list that names anyone TokensAPI knows (a rollout's 先发 / 暂缓): without a keyword the
+ * market's own users, a page at a time, so there is something to choose from at once; with one, the
+ * market's matches first and then TokensAPI's (`tokensApi`: its search is configured), each user once.
+ *
+ * The market's matches fill pages 1..k (k = its page count, at least 1); page k also carries
+ * TokensAPI's first page and later pages TokensAPI's next ones, so the order holds across 加载更多
+ * without either side keeping state. A TokensAPI failure under market matches leaves them listed
+ * with a warning; with nothing else to show it is the error.
+ */
+export function searchKnownUsers(tokensApi: boolean): PickerSearch {
+  return async (keyword, at) => {
+    const known = await request<{ items: { id: number; name: string }[]; total: number }>(page('/api/v1/users/lookup', keyword, at))
+    const items = known.items.map(userItem)
+    if (!keyword || !tokensApi) return { items, total: known.total }
+    const last = Math.max(1, Math.ceil(known.total / PICKER_PAGE_SIZE))
+    if (at < last) return { items, next: true }
+    try {
+      const found = await searchTokensApiUsers(keyword, at - last + 1)
+      // Market users from earlier pages are dropped by the picker as repeats; this page's are dropped here.
+      const fresh = found.items.filter((item) => !items.some((seen) => seen.id === item.id))
+      return { items: [...items, ...fresh], next: (at - last + 1) * PICKER_PAGE_SIZE < (found.total ?? 0) }
+    } catch (error) {
+      if (!items.length) throw error
+      return { items, next: false, warning: `TokensAPI 搜索暂不可用（${errorText(error)}），只列出已登记的用户。` }
+    }
+  }
 }
 /** A list the page already holds, searched and paged here like the market's own lists. */
 export function localSearch(items: () => PickerItem[], text: (item: PickerItem) => string = (item) => `${item.label} ${item.detail ?? ''} ${item.id}`): PickerSearch {

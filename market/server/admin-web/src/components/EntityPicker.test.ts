@@ -3,7 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import EntityPicker from '@/components/EntityPicker.vue'
 import { fakeMarket, pickerOptions, searchPicker, settle } from '@/core/test-support'
-import { keyItem, localSearch, organizationItem, searchKeys, searchOrganizations, userItem, type PickerItem, type PickerSelection, type PickerTab } from '@/shared/picker'
+import { keyItem, localSearch, organizationItem, searchKeys, searchKnownUsers, searchOrganizations, userItem, type PickerItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 
 // 65 fictional organizations, read 20 a page like /organizations/lookup answers.
 const ORGS = Array.from({ length: 65 }, (_, i) => ({ id: 100 + i, name: `演示组织 ${String(i).padStart(2, '0')}`, enabled: i % 9 !== 0 }))
@@ -168,6 +168,101 @@ describe('the picker when a search fails or tabs overlap', () => {
     await settle()
     expect(first).toHaveBeenCalledWith('甲一', 1)
     expect(second).toHaveBeenCalledWith('乙一', 1)
+  })
+})
+
+// 25 fictional users the market knows, and TokensAPI's site-wide search over them plus 30 more.
+const KNOWN = Array.from({ length: 25 }, (_, i) => ({ id: 6000 + i, name: `成员 ${String(i).padStart(2, '0')}` }))
+const SITE = [...KNOWN.map((user) => ({ ...user, username: `m${user.id}` })), ...Array.from({ length: 30 }, (_, i) => ({ id: 7000 + i, name: `成员 外部${i}`, username: `x${i}` }))]
+function userMarket(tokensApi: 'ok' | 'down' = 'ok') {
+  return fakeMarket((path) => {
+    const url = new URL(path, 'https://market.test')
+    const keyword = url.searchParams.get('keyword') ?? '', page = Number(url.searchParams.get('page'))
+    if (url.pathname === '/api/v1/users/lookup') {
+      const size = Number(url.searchParams.get('pageSize'))
+      const matched = KNOWN.filter((user) => user.name.includes(keyword) || String(user.id) === keyword)
+      return { body: { items: matched.slice((page - 1) * size, page * size), total: matched.length, page, pageSize: size } }
+    }
+    if (url.pathname === '/api/v1/users/search') {
+      if (tokensApi === 'down') return { status: 503, body: { error: 'TokensAPI 用户搜索暂不可用' } }
+      const matched = SITE.filter((user) => `${user.name} ${user.username} ${user.id}`.includes(keyword))
+      return { body: { items: matched.slice((page - 1) * 20, page * 20), total: matched.length } }
+    }
+    return { status: 404, body: { error: '没有这个接口' } }
+  })
+}
+const userTab = (tokensApi = true): PickerTab => ({ key: 'users', title: '用户', placeholder: '搜索用户', search: searchKnownUsers(tokensApi), byId: (id) => userItem({ id, name: null }) })
+const labels = (page: VueWrapper) => page.findAll('.picker-option').map((node) => node.find('.d-block').text())
+
+describe('the user picker over the market and TokensAPI', () => {
+  it('lists the market\'s users before anything is typed, a page at a time', async () => {
+    const { calls } = userMarket()
+    const { page } = mountPicker([userTab()], { users: [userItem(KNOWN[1]!)] })
+    await settle()
+    expect(calls.map((call) => call.path)).toEqual(['/api/v1/users/lookup?keyword=&page=1&pageSize=20'])
+    expect(page.findAll('.picker-option')).toHaveLength(20)
+    expect(pickerOptions(page)[1]).toBe('✓ 成员 01 #6001 已选')
+    expect(page.find('.picker-count').text()).toBe('共 25 个，已列出 20 个')
+    await page.find('.picker-more').trigger('click')
+    await settle()
+    expect(page.findAll('.picker-option')).toHaveLength(25)
+    expect(page.find('.picker-more').exists()).toBe(false)
+  })
+
+  it('with a keyword lists the market\'s matches first, then TokensAPI\'s, each user once, across 加载更多', async () => {
+    const { calls } = userMarket()
+    const { page } = mountPicker([userTab()])
+    await settle()
+    await searchPicker(page, '成员')
+    // Page 1 of the market's 25 matches; TokensAPI is not asked until they run out.
+    expect(calls.at(-1)?.path).toBe('/api/v1/users/lookup?keyword=%E6%88%90%E5%91%98&page=1&pageSize=20')
+    expect(labels(page)).toEqual(KNOWN.slice(0, 20).map((user) => `${user.name} #${user.id}`))
+    expect(page.find('.picker-count').text()).toBe('已列出 20 个')
+    await page.find('.picker-more').trigger('click')
+    await settle()
+    // The market's last 5, then TokensAPI's first page without the market users it repeats.
+    expect(calls.at(-1)?.path).toBe('/api/v1/users/search?keyword=%E6%88%90%E5%91%98&page=1')
+    expect(labels(page).slice(20)).toEqual(KNOWN.slice(20).map((user) => `${user.name} #${user.id}`))
+    await page.find('.picker-more').trigger('click')
+    await settle()
+    await page.find('.picker-more').trigger('click')
+    await settle()
+    const shown = page.findAll('.picker-option').map((node) => node.find('.d-block').text())
+    expect(shown).toHaveLength(55)
+    expect(new Set(shown).size).toBe(55)
+    expect(shown.slice(25)).toEqual(SITE.slice(25).map((user) => `${user.name} #${user.id}`))
+    expect(page.find('.picker-more').exists()).toBe(false)
+  })
+
+  it('finds someone only TokensAPI knows, adds a typed number, and keeps the market\'s matches when TokensAPI fails', async () => {
+    userMarket()
+    const { page, selected } = mountPicker([userTab()])
+    await settle()
+    await searchPicker(page, 'x3')
+    expect(pickerOptions(page)).toEqual(['成员 外部3 #7003 x3 添加'])
+    await searchPicker(page, '9001')
+    expect(pickerOptions(page)).toEqual(['按 ID 添加：用户 #9001 添加'])
+    await page.find('.picker-option').trigger('click')
+    expect(ids(selected.value.users)).toEqual([9001])
+
+    wrapper?.unmount()
+    userMarket('down')
+    const down = mountPicker([userTab()]).page
+    await settle()
+    await searchPicker(down, '成员 2')
+    expect(labels(down)).toEqual(KNOWN.slice(20).map((user) => `${user.name} #${user.id}`))
+    expect(down.find('.picker-warning').text()).toBe('TokensAPI 搜索暂不可用（TokensAPI 用户搜索暂不可用），只列出已登记的用户。')
+    await searchPicker(down, '外部')
+    expect(down.find('.picker-error').text()).toContain('TokensAPI 用户搜索暂不可用')
+  })
+
+  it('without TokensAPI search lists and searches only the market\'s users', async () => {
+    const { calls } = userMarket()
+    const { page } = mountPicker([userTab(false)])
+    await settle()
+    await searchPicker(page, '成员 2')
+    expect(calls.some((call) => call.path.startsWith('/api/v1/users/search'))).toBe(false)
+    expect(page.find('.picker-count').text()).toBe('共 5 个匹配，已列出 5 个')
   })
 })
 

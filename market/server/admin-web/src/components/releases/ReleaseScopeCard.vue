@@ -8,7 +8,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import FormDialog from '@/components/FormDialog.vue'
 import EntityPicker from '@/components/EntityPicker.vue'
 import FoldedList from '@/components/FoldedList.vue'
-import { foldNames, organizationItem, searchOrganizations, searchTokensApiUsers, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
+import { foldNames, organizationItem, searchKnownUsers, searchOrganizations, userItem, type PickerSelection, type PickerTab } from '@/shared/picker'
 import { ElButton, ElInput, ElSlider } from '@/core/ui'
 
 /**
@@ -78,8 +78,8 @@ defineExpose({ draft, dirty, percentValid, discard, reset, planItems })
 
 // ── 添加组织或用户 ─────────────────────────────────────────────
 // The picker edits the list the dialog was opened for; the other list's members are marked and
-// cannot be added (a subject is on one list at most). Users are anyone TokensAPI knows, found by
-// search or added by number.
+// cannot be added (a subject is on one list at most). Users are anyone TokensAPI knows: the market's
+// own users are listed at once, a keyword also searches TokensAPI, and a number can be added as is.
 const adder = reactive({ open: false, kind: 'early' as Kind, serial: 0 })
 function openAdder(kind: Kind) {
   Object.assign(adder, { open: true, kind, serial: adder.serial + 1 })
@@ -91,8 +91,9 @@ const adderTabs = computed<PickerTab[]>(() => {
   return [
     { key: 'organizations', title: '组织', placeholder: '搜索组织名称或组织号', search: searchOrganizations, empty: '还没有登记组织，先到「组织」页同步。',
       blocked: (item) => (draft[away].includes(Number(item.id)) ? elsewhere : '') },
-    { key: 'users', title: '用户', placeholder: props.searchReady ? '用户名、显示名或 TokensAPI 用户 ID' : '填 TokensAPI 用户 ID',
-      ...(props.searchReady ? { search: searchTokensApiUsers, needsKeyword: true } : {}),
+    { key: 'users', title: '用户', placeholder: props.searchReady ? '用户名、显示名或 TokensAPI 用户 ID' : '搜索已登记的用户，或填 TokensAPI 用户 ID',
+      search: searchKnownUsers(props.searchReady),
+      empty: props.searchReady ? '还没有登记的用户。输入关键词在 TokensAPI 搜索，或填用户 ID。' : '还没有登记的用户。填 TokensAPI 用户 ID 添加。',
       byId: (id) => userItem({ id, name: null }), hint: props.adderHint,
       blocked: (item) => (userList(away).some((user) => user.id === Number(item.id)) ? elsewhere : '') },
   ]

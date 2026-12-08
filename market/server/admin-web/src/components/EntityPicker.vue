@@ -20,9 +20,9 @@ const active = ref(props.tabs[0]?.key ?? '')
 const tab = computed(() => props.tabs.find((item) => item.key === active.value) ?? props.tabs[0])
 const chosen = (key: string) => props.selected[key] ?? []
 
-interface Results { keyword: string; items: PickerItem[]; page: number; total: number | null; more: boolean; loading: boolean; error: string; loaded: boolean; turn: number }
+interface Results { keyword: string; items: PickerItem[]; page: number; total: number | null; more: boolean; next: boolean; warning: string; loading: boolean; error: string; loaded: boolean; turn: number }
 const results = reactive<Record<string, Results>>({})
-for (const item of props.tabs) results[item.key] = { keyword: '', items: [], page: 0, total: null, more: false, loading: false, error: '', loaded: false, turn: 0 }
+for (const item of props.tabs) results[item.key] = { keyword: '', items: [], page: 0, total: null, more: false, next: false, warning: '', loading: false, error: '', loaded: false, turn: 0 }
 const current = computed(() => results[tab.value!.key]!)
 const expanded = ref(false)
 
@@ -36,7 +36,7 @@ async function load(key: string, at: number) {
   const state = results[key]!
   const keyword = state.keyword.trim()
   if (!source?.search || (source.needsKeyword && !keyword)) {
-    Object.assign(state, { items: [], page: 0, total: null, more: false, loading: false, error: '', loaded: false })
+    Object.assign(state, { items: [], page: 0, total: null, more: false, next: false, warning: '', loading: false, error: '', loaded: false })
     state.turn++
     return
   }
@@ -47,11 +47,11 @@ async function load(key: string, at: number) {
     const found = await source.search(keyword, at)
     if (mine !== state.turn) return
     state.items = at === 1 ? found.items : [...state.items, ...found.items.filter((item) => !state.items.some((seen) => seen.id === item.id))]
-    Object.assign(state, { page: at, total: found.total ?? null, more: !!found.more, loaded: true })
+    Object.assign(state, { page: at, total: found.total ?? null, more: !!found.more, next: !!found.next, warning: found.warning ?? '', loaded: true })
   } catch (error) {
     if (mine !== state.turn) return
     state.error = errorText(error)
-    if (at === 1) Object.assign(state, { items: [], page: 0, total: null, more: false, loaded: false })
+    if (at === 1) Object.assign(state, { items: [], page: 0, total: null, more: false, next: false, warning: '', loaded: false })
   } finally {
     if (mine === state.turn) state.loading = false
   }
@@ -74,7 +74,7 @@ watch(active, (key) => {
   if (!results[key]?.loaded && !results[key]?.loading) void load(key, 1)
 }, { immediate: true })
 
-const canPageOn = computed(() => current.value.total !== null && current.value.items.length < current.value.total)
+const canPageOn = computed(() => (current.value.total !== null ? current.value.items.length < current.value.total : current.value.next))
 const isChosen = (item: PickerItem) => chosen(tab.value!.key).some((entry) => entry.id === item.id)
 const blockedText = (item: PickerItem) => (isChosen(item) ? '' : tab.value!.blocked?.(item) ?? '')
 /** A typed number that names nothing in the results, offered as itself when the tab allows. */
@@ -114,6 +114,7 @@ const countText = computed(() => {
   const state = current.value
   if (!state.loaded || !state.items.length) return ''
   if (state.total !== null) return `共 ${state.total} 个${state.keyword.trim() ? '匹配' : ''}，已列出 ${state.items.length} 个`
+  if (state.next) return `已列出 ${state.items.length} 个`
   return state.more ? `匹配较多，只列出前 ${state.items.length} 个，请换更具体的关键词` : `共 ${state.items.length} 个匹配`
 })
 </script>
@@ -177,6 +178,7 @@ const countText = computed(() => {
           <span class="ms-auto small text-nowrap picker-state">{{ isChosen(item) ? '已选' : blockedText(item) || '添加' }}</span>
         </button>
         <div v-if="emptyText" class="list-group-item text-secondary picker-empty">{{ emptyText }}</div>
+        <div v-if="current.warning" class="list-group-item text-warning picker-warning">{{ current.warning }}</div>
         <div v-if="current.error" class="list-group-item text-danger picker-error" role="alert">
           {{ current.error }}
           <ElButton text size="small" @click="load(tab!.key, Math.max(current.page, 0) + 1)">重试</ElButton>

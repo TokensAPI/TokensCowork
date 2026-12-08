@@ -30,6 +30,8 @@ const INFO = {
   installers: [{ name: 'TokensCowork-0.8.0-windows-amd64-installer.exe', size: 271_000_000, url: 'https://github.com/TokensAPI/TokensCowork/releases/download/v0.8.0/a.exe' }],
 }
 
+// The market's own users, listed in the 用户 tab before anything is typed.
+const KNOWN = [{ id: 5001, name: '沈一' }, { id: 5003, name: '周舟' }]
 function market(items: AppRelease[], override: (path: string, init: RequestInit) => Reply | undefined = () => undefined) {
   return fakeMarket((path, init) => {
     const answer = override(path, init)
@@ -41,6 +43,11 @@ function market(items: AppRelease[], override: (path: string, init: RequestInit)
     if (path === '/api/v1/app-releases/info') return { body: { items: BRIEFS } }
     if (path === '/api/v1/app-releases/0.8.0/info') return { body: INFO }
     if (path.endsWith('/info')) return { status: 404, body: { error: 'GitHub 发布列表里没有这个版本' } }
+    if (path.startsWith('/api/v1/users/lookup?')) {
+      const keyword = new URL(path, 'https://market.test').searchParams.get('keyword') ?? ''
+      const items = KNOWN.filter((user) => user.name.includes(keyword) || String(user.id) === keyword)
+      return { body: { items, total: items.length, page: 1, pageSize: 20 } }
+    }
     if (path.startsWith('/api/v1/users/search')) return { body: { items: [{ id: 5002, name: '林晚', username: 'linwan' }], total: 1 } }
     if (path.startsWith('/api/v1/organizations/lookup?')) return { body: { items: ORGS, total: ORGS.length, page: 1, pageSize: 20 } }
     if (path === '/api/v1/app-releases/available') return { body: { items: BRIEFS.map(({ summary: _summary, ...rest }) => rest) } }
@@ -186,7 +193,7 @@ describe('one version', () => {
   })
 
   it('adds an organization and a user to a list and saves a draft without asking', async () => {
-    const { calls } = market([release({ early: [101] })])
+    const { calls } = market([release({ early: [101], earlyUsers: [{ id: 5001, name: '沈一' }] })])
     const page = await start('#app-releases/0.8.0')
     await page.find('.scope-hold button').trigger('click')
     await settle()
@@ -201,7 +208,12 @@ describe('one version', () => {
     expect(adder.findAll('.picker-tabs .el-tabs__item').map((tab) => tab.text())).toEqual(['组织1', '用户0'])
     await adder.findAll('.picker-tabs .el-tabs__item')[1]!.trigger('click')
     await settle()
+    // The market's users are there before anything is typed; one already on the other list is marked.
+    expect(calls.filter((call) => call.path.startsWith('/api/v1/users/')).map((call) => call.path)).toEqual(['/api/v1/users/lookup?keyword=&page=1&pageSize=20'])
+    expect(pickerOptions(adder)).toEqual(['沈一 #5001 已在先发名单', '周舟 #5003 添加'])
+    // A keyword also searches TokensAPI, after the market's own matches.
     await searchPicker(adder, '林')
+    expect(pickerOptions(adder)).toEqual(['林晚 #5002 linwan 添加'])
     await adder.findAll('.picker-option').find((node) => node.text().includes('林晚'))!.trigger('click')
     expect(adder.find('.adder-summary').text()).toBe('暂缓名单：1 个组织 · 1 个用户')
     await adder.find('form').trigger('submit')
@@ -211,7 +223,7 @@ describe('one version', () => {
     await settle()
     expect(isOpen(confirmDialog(page))).toBe(false)
     expect(patches(calls)).toEqual([{ method: 'PATCH', path: '/api/v1/app-releases/0.8.0',
-      body: { percent: 15, note: '', early: [101], hold: [102], earlyUsers: [], holdUsers: [5002] } }])
+      body: { percent: 15, note: '', early: [101], hold: [102], earlyUsers: [5001], holdUsers: [5002] } }])
   })
 
   it('asks before saving the scope of a version that is being offered', async () => {

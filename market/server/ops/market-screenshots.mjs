@@ -149,10 +149,14 @@ function pages(origin, docs, rollout, lists) {
     { name: 'app-release-rolling', url: `${admin}#app-releases/0.8.0`, ready: releaseReady },
     { name: 'app-release-draft', url: `${admin}#app-releases/0.8.1`, ready: releaseReady },
     { name: 'app-release-add', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: clickFirst('.scope-hold button') },
-    // The same picker on its 用户 tab, searching the fictional TokensAPI crowd.
+    // The same picker on its 用户 tab: the market's own users before anything is typed, then a keyword
+    // that lists the market's two matches first and the one only TokensAPI knows (测试用户丙) after them.
+    { name: 'app-release-add-users-empty', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: `(async () => { ${clickFirst('.scope-early button')}
+      await new Promise(done => setTimeout(done, 400)); document.querySelectorAll('[data-dialog=release-adder] .picker-tabs .el-tabs__item')[1].click()
+      await new Promise(done => setTimeout(done, 600)) })()` },
     { name: 'app-release-add-users', url: `${admin}#app-releases/0.8.0`, ready: releaseReady, action: `(async () => { ${clickFirst('.scope-early button')}
       await new Promise(done => setTimeout(done, 400)); document.querySelectorAll('[data-dialog=release-adder] .picker-tabs .el-tabs__item')[1].click()
-      await new Promise(done => setTimeout(done, 200)); ${typeInto('[data-dialog=release-adder] .picker-search input', '演示成员')} })()` },
+      await new Promise(done => setTimeout(done, 200)); ${typeInto('[data-dialog=release-adder] .picker-search input', '测试用户')} })()` },
     { name: 'app-release-confirm', url: `${admin}#app-releases/0.8.1`, ready: releaseReady, action: clickText('开始发布') },
     { name: 'app-releases-create', url: `${admin}#app-releases`, ready: rowsReady('版本发布'), action: clickFirst('.page-header .page-primary') },
     // A plugin's 版本发布: its switch and versions, the two switch confirmations, a version rolling and one still a draft.
