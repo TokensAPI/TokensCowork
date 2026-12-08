@@ -174,18 +174,25 @@ function showMoreRaw() {
   rawBox.value.append(document.createTextNode(text.slice(rawShown.value, end)))
   rawShown.value = end
 }
-let rendering = false
+// The session whose raw view is being rendered; opening another session clears it, so that
+// session's 原始 JSON starts its own read instead of waiting on the previous one.
+let renderingFor: typeof current.value = null
 async function renderRaw() {
-  if (rawShown.value || rendering) return
-  rendering = true
+  const session = current.value
+  if (!session || rawShown.value || renderingFor === session) return
+  renderingFor = session
   try {
     await rawText()
-    if (tab.value !== 'raw' || rawShown.value) return
-    await nextTick()
+    if (current.value === session && tab.value === 'raw' && !rawShown.value) await nextTick()
   } catch {
     return
   } finally {
-    rendering = false
+    if (renderingFor === session) renderingFor = null
+  }
+  // Another session opened while this one was reading: render that one instead.
+  if (current.value !== session) {
+    if (tab.value === 'raw') void renderRaw()
+    return
   }
   if (tab.value !== 'raw' || rawShown.value) return
   rawBox.value?.replaceChildren()
@@ -206,7 +213,13 @@ async function download(format: 'json' | 'jsonl') {
   await runAction(() => downloadSessionLog(current.value!.id, current.value!.formatVersion, format), { success: `${format.toUpperCase()} 已下载，已写入操作记录。` })
   pending[format] = false
 }
-const copyAll = () => runAction(async () => copyText(await rawText(), '浏览器不允许复制，请改用下载。'), { success: '整个会话的 JSON 已复制。' })
+const copyAll = () => runAction(async () => {
+  const session = current.value
+  const text = await rawText()
+  // Never copy one session's JSON while another one is on screen.
+  if (current.value !== session) throw new Error('已切换到另一个会话，请重新点「复制」。')
+  await copyText(text, '浏览器不允许复制，请改用下载。')
+}, { success: '整个会话的 JSON 已复制。' })
 
 // ── One event's JSON ───────────────────────────────────────────────────────
 const json = reactive({ open: false, text: '', full: '' })

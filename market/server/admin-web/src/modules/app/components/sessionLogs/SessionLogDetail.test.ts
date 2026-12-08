@@ -168,4 +168,33 @@ describe('原始 JSON while it is still being read', () => {
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(RAW))
     expect(calls.filter((call) => call.path.includes('/raw?'))).toHaveLength(1)
   })
+
+  it('opening another session while the first one\'s 原始 JSON is read still renders the new one', async () => {
+    const first = deferred<{ body: unknown }>()
+    const OTHER = { ...SESSION, id: 'session-other' }
+    const OTHER_RAW = { ...RAW, session: { id: 'session-other' } }
+    const { calls } = fakeMarket((path) => {
+      if (path.includes('/session-big/4/raw?')) return first.promise
+      if (path.includes('/session-other/4/raw?')) return { body: OTHER_RAW }
+      const session = path.includes('/session-other/') ? OTHER : SESSION
+      return { body: { session, keys: [], header: { version: 1 }, events: EVENTS.slice(0, 200), next: 199 } }
+    })
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const page = await openDetail()
+    const rawTab = () => page.findAll('[role="tab"]').find((tab) => tab.text() === '原始 JSON')!
+    await page.findAll('#session-log-raw button').find((button) => button.text() === '复制')!.trigger('click')
+    await rawTab().trigger('click')
+    await settle()
+    await (page.vm as unknown as { open: (id: string, version: number) => Promise<boolean> }).open('session-other', 4)
+    await settle()
+    await rawTab().trigger('click')
+    await settle()
+    first.resolve({ body: RAW })
+    await settle()
+    expect(calls.filter((call) => call.path.includes('/session-other/4/raw?'))).toHaveLength(1)
+    expect(page.find('.log-raw').text()).toContain('"session-other"')
+    // The first session's 复制 finished after the switch: nothing from it reaches the clipboard.
+    expect(writeText).not.toHaveBeenCalled()
+  })
 })
