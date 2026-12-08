@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide } from 'vue'
+import { computed, provide, watch } from 'vue'
 import { ElButton, ElDialog } from '@/core/ui'
 import { confirmDiscard } from '@/core/confirm'
 import { FIELDS, type FieldHandle } from '@/core/form'
@@ -16,7 +16,8 @@ import { FIELDS, type FieldHandle } from '@/core/form'
  * nothing, so a draft is never lost by a stray click.
  *
  * Submitting (the save button, or Enter in a single-line field) first checks every FormField inside
- * it: one that fails shows its message under itself, takes the focus, and nothing is sent.
+ * it: one that fails shows its message under itself, takes the focus, and nothing is sent. The
+ * dialog stays mounted while closed, so opening it again clears what the fields said last time.
  * `.el-dialog[data-dialog=<id>]` is the dialog, `#<id>-form` its form.
  */
 const props = withDefaults(
@@ -57,6 +58,10 @@ provide(FIELDS, {
     fields.add(field)
     return () => fields.delete(field)
   },
+})
+
+watch(() => props.open, (open) => {
+  if (open) for (const field of fields) field.reset()
 })
 
 let asking = false

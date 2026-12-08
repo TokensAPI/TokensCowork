@@ -26,7 +26,11 @@ for (const item of props.tabs) results[item.key] = { keyword: '', items: [], pag
 const current = computed(() => results[tab.value!.key]!)
 const expanded = ref(false)
 
-/** Reads page `at` of the active search; page 1 starts over, a later page is added to the list. */
+/**
+ * Reads page `at` of the active search; page 1 starts over, a later page is added to the list. A
+ * first page that fails leaves no list behind (the old keyword's results would read as this one's),
+ * so 重试 reads page 1 again.
+ */
 async function load(key: string, at: number) {
   const source = props.tabs.find((item) => item.key === key)
   const state = results[key]!
@@ -45,19 +49,25 @@ async function load(key: string, at: number) {
     state.items = at === 1 ? found.items : [...state.items, ...found.items.filter((item) => !state.items.some((seen) => seen.id === item.id))]
     Object.assign(state, { page: at, total: found.total ?? null, more: !!found.more, loaded: true })
   } catch (error) {
-    if (mine === state.turn) state.error = errorText(error)
+    if (mine !== state.turn) return
+    state.error = errorText(error)
+    if (at === 1) Object.assign(state, { items: [], page: 0, total: null, more: false, loaded: false })
   } finally {
     if (mine === state.turn) state.loading = false
   }
 }
-let timer: ReturnType<typeof setTimeout> | undefined
+// Each tab waits out its own typing pause, so switching tabs never drops another tab's search.
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
 function onKeyword(value: string) {
   current.value.keyword = value
-  clearTimeout(timer)
   const key = tab.value!.key
-  timer = setTimeout(() => void load(key, 1), 250)
+  clearTimeout(timers.get(key))
+  timers.set(key, setTimeout(() => {
+    timers.delete(key)
+    void load(key, 1)
+  }, 250))
 }
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => timers.forEach((timer) => clearTimeout(timer)))
 // Each tab reads its first page when it is first shown.
 watch(active, (key) => {
   expanded.value = false

@@ -128,6 +128,49 @@ describe('the picker', () => {
   })
 })
 
+describe('the picker when a search fails or tabs overlap', () => {
+  it('a new keyword whose first page fails leaves no old results, and 重试 reads page 1 of that keyword', async () => {
+    let fail = false
+    const { calls } = fakeMarket((path) => {
+      const url = new URL(path, 'https://market.test')
+      if (fail) return { status: 503, body: { error: '市场暂时不可用' } }
+      const keyword = url.searchParams.get('keyword') ?? '', page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('pageSize'))
+      const matched = ORGS.filter((org) => org.name.includes(keyword))
+      return { body: { items: matched.slice((page - 1) * size, page * size), total: matched.length, page, pageSize: size } }
+    })
+    const { page } = mountPicker([{ key: 'organizations', title: '组织', placeholder: '搜索组织', search: searchOrganizations }])
+    await settle()
+    expect(page.findAll('.picker-option')).toHaveLength(20)
+    fail = true
+    await searchPicker(page, '演示组织 6')
+    expect(page.find('.picker-error').text()).toContain('市场暂时不可用')
+    expect(page.findAll('.picker-option')).toHaveLength(0)
+    expect(page.find('.picker-count').text()).toBe('')
+    fail = false
+    await page.find('.picker-error button').trigger('click')
+    await settle()
+    expect(calls.at(-1)?.path).toBe(`/api/v1/organizations/lookup?keyword=${encodeURIComponent('演示组织 6')}&page=1&pageSize=20`)
+    expect(pickerOptions(page)).toEqual(['演示组织 60 #160 添加', '演示组织 61 #161 添加', '演示组织 62 #162 添加', '演示组织 63 #163 已停用 添加', '演示组织 64 #164 添加'])
+  })
+
+  it('typing in one tab and then quickly in another runs both searches', async () => {
+    const first = vi.fn(async () => ({ items: [], total: 0 }))
+    const second = vi.fn(async () => ({ items: [], total: 0 }))
+    const { page } = mountPicker([
+      { key: 'a', title: '甲', placeholder: '搜索甲', search: first, needsKeyword: true },
+      { key: 'b', title: '乙', placeholder: '搜索乙', search: second, needsKeyword: true },
+    ])
+    await settle()
+    await page.find('.picker-search input').setValue('甲一')
+    await page.findAll('.picker-tabs .el-tabs__item')[1]!.trigger('click')
+    await page.find('.picker-search input').setValue('乙一')
+    await new Promise((done) => setTimeout(done, 300))
+    await settle()
+    expect(first).toHaveBeenCalledWith('甲一', 1)
+    expect(second).toHaveBeenCalledWith('乙一', 1)
+  })
+})
+
 describe('the picker\'s items', () => {
   it('name a Key by its note and masked value, never in full', () => {
     expect(keyItem({ fingerprint: 'f', label: '客户', apiKey: 'sk-abcdefghijklmnopqrstuvwxyz' })).toEqual({ id: 'f', label: '客户', detail: 'sk-abcd…uvwxyz', chip: '客户 · sk-abcd…uvwxyz' })

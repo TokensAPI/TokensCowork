@@ -84,6 +84,20 @@ describe('the edit dialog', () => {
     expect(open.value).toBe(false)
   })
 
+  it('opens again without the messages it showed last time', async () => {
+    const { page, open } = await mountDialog()
+    const dialog = dialogOf(page, 'sample')
+    await dialog.find('form').trigger('submit')
+    expect(dialog.findAll('.field-error')).toHaveLength(1)
+    await dialog.find('.dialog-cancel').trigger('click')
+    await settle()
+    expect(open.value).toBe(false)
+    // The draft is unchanged (still empty), so only the reopening can clear the message.
+    open.value = true
+    await settle()
+    expect(dialogOf(page, 'sample').findAll('.field-error')).toHaveLength(0)
+  })
+
   it('closes at once without changes', async () => {
     const { page, open } = await mountDialog()
     await dialogOf(page, 'sample').find('.dialog-cancel').trigger('click')

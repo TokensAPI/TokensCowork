@@ -31,10 +31,11 @@ export function fieldError(value: unknown, rule: FieldRule): string {
 export const positiveId = (label: string) => (value: string) =>
   /^[1-9][0-9]{0,15}$/u.test(value) && Number.isSafeInteger(Number(value)) ? '' : `${label}须为正整数`
 
-/** One field as FormDialog sees it: check it (showing its message) and focus it. */
+/** One field as FormDialog sees it: check it (showing its message), focus it, and clear its message. */
 export interface FieldHandle {
   validate: () => boolean
   focus: () => void
+  reset: () => void
 }
 export interface FieldRegistry {
   add: (field: FieldHandle) => () => void

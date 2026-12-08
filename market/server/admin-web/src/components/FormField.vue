@@ -6,7 +6,8 @@ import { FIELDS, fieldError } from '@/core/form'
  * One field of a dialog, laid out the console's one way: the label (with a red mark when required),
  * the control (the slot), the error under it, then the hint. When `value` is given the field checks
  * it on submit by its rule (FormDialog asks; see core/form.ts) and shows what is wrong under itself;
- * the message clears as soon as the value changes. `for` is the control's id.
+ * the message clears as soon as the value changes, and when the dialog opens again. `for` is the
+ * control's id.
  */
 const props = withDefaults(defineProps<{
   label: string
@@ -35,6 +36,9 @@ const remove = registry?.add({
   focus() {
     const control = (props.for && root.value?.querySelector<HTMLElement>(`[id="${props.for}"]`)) || root.value?.querySelector<HTMLElement>('input, textarea, select')
     control?.focus()
+  },
+  reset() {
+    error.value = ''
   },
 })
 onBeforeUnmount(() => remove?.())
