@@ -21,9 +21,12 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { crc32, deflateSync } from 'node:zlib'
+import { crc32, deflateSync, gzipSync } from 'node:zlib'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { DEMO_PARENT } from './session-log-demo.mjs'
+
+// A fictional session with a gap: 400 events stored with seq 0-449, seq 100-149 never arrived.
+const GAP_SESSION = 'session-00000000-0000-4000-8000-0000000000a1'
 
 const root = resolve(import.meta.dirname, '..')
 const argument = name => { const at = process.argv.indexOf(name); return at === -1 ? '' : process.argv[at + 1] ?? '' }
@@ -72,6 +75,11 @@ function pages(origin, docs, rollout, lists) {
     // A new plugin saved empty: every mistake under its own field.
     { name: 'plugins-catalog-errors', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
       await new Promise(done => setTimeout(done, 500)); document.querySelector('[data-dialog=catalog] .dialog-submit').click() })()` },
+    // The same, closed with 取消 and opened again: the messages from last time are gone.
+    { name: 'plugins-catalog-reopened', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: `(async () => { ${clickFirst('.page-header .page-primary')}
+      await new Promise(done => setTimeout(done, 500)); document.querySelector('[data-dialog=catalog] .dialog-submit').click()
+      await new Promise(done => setTimeout(done, 300)); document.querySelector('[data-dialog=catalog] .dialog-cancel').click()
+      await new Promise(done => setTimeout(done, 600)); ${clickFirst('.page-header .page-primary')} })()` },
     { name: 'plugins-icon', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('图标') },
     { name: 'plugins-lifecycle', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: row('下架') },
     { name: 'plugins-menu', url: `${admin}#plugins`, ready: rowsReady('插件列表'), action: clickFirst('main tbody tr button[aria-label$="更多操作"]') },
@@ -95,6 +103,9 @@ function pages(origin, docs, rollout, lists) {
     { name: 'organizations', url: `${admin}#organizations`, ready: rowsReady('组织') },
     // 「按人看」: an organization and a user with their plugins, rollout lists and recent changes (the seeds put both on lists).
     { name: 'organization-detail', url: `${admin}#organizations/101`, ready: `document.querySelectorAll('section[aria-label="灰度发布"] tbody tr').length > 1` },
+    // The plugin list cannot be read (the browser refuses that one request): the error, 重试, and 授权插件 off.
+    { name: 'organization-detail-index-failed', url: `${admin}#organizations/101`, block: ['*/api/v1/plugins?view=index*'],
+      ready: `!!document.querySelector('.plugin-index-error')` },
     // 指定成员 of a plugin granted to the organization, searching its members.
     { name: 'organization-members', url: `${admin}#organizations/101`, ready: `!!document.querySelector('main [aria-label$=" 指定成员"]')`, action: `(async () => {
       ${clickFirst('main [aria-label$=" 指定成员"]')}; await new Promise(done => setTimeout(done, 400))
@@ -128,6 +139,12 @@ function pages(origin, docs, rollout, lists) {
     { name: 'session-log-detail', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady },
     { name: 'session-log-detail-open', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady, action: clickText('全部展开') },
     { name: 'session-log-raw', url: `${admin}#session-logs/${DEMO_PARENT}/4`, ready: detailReady, action: clickText('原始 JSON') },
+    // A long session with a gap in its seq: page 2 opens mid-turn (「接上页」); the last page reaches seq 449.
+    { name: 'session-log-gap-page2', url: `${admin}#session-logs/${GAP_SESSION}/4`, ready: detailReady, action: `(async () => {
+      [...document.querySelectorAll('.log-pager .el-pager li.number')].find(item => item.textContent.trim() === '2').click()
+      await new Promise(done => setTimeout(done, 800)) })()` },
+    { name: 'session-log-gap-last', url: `${admin}#session-logs/${GAP_SESSION}/4`, ready: detailReady, action: `(async () => {
+      document.querySelector('.log-pager .pager-last').click(); await new Promise(done => setTimeout(done, 800)) })()` },
     { name: 'app-releases', url: `${admin}#app-releases`, ready: rowsReady('版本发布') },
     { name: 'app-release-rolling', url: `${admin}#app-releases/0.8.0`, ready: releaseReady },
     { name: 'app-release-draft', url: `${admin}#app-releases/0.8.1`, ready: releaseReady },
@@ -295,6 +312,36 @@ async function seedLongLists(origin) {
   return { firstId: first.id }
 }
 
+// The gap session (GAP_SESSION), uploaded anonymously through the real endpoint in two batches with
+// seq 100-149 left out. Each made-up turn: start, the question, a tool call and its result, the answer, end.
+async function seedGapSession(origin) {
+  const created = Date.now() - 3 * 60 * 60 * 1000
+  const events = []
+  for (let turn = 1; events.length < 450; turn++) {
+    const call = `call-${turn}`
+    for (const [type, data] of [
+      ['turn/start', { turn }],
+      ['step/start', { turn, step: 1 }],
+      ['user/message', { id: `u-${turn}`, role: 'user', content: [{ type: 'text', text: `第 ${turn} 个问题：看看 demo 模块 ${turn} 的测试（虚构）` }], source: { kind: 'user' } }],
+      ['assistant/message', { turn, step: 1, message: { id: `m-${turn}-1`, role: 'assistant', content: [{ type: 'tool-call', id: call, name: 'run_tests', arguments: `{"module":${turn}}` }], source: { kind: 'model', provider: 'demo', model: 'demo-model' } } }],
+      ['tool/call', { turn, step: 1, callId: call, name: 'run_tests', arguments: `{"module":${turn}}` }],
+      ['tool/result', { turn, step: 1, message: { id: `r-${call}`, role: 'tool', toolCallId: call, isError: false, content: [{ type: 'text', text: `模块 ${turn}：12 个测试全部通过（虚构）` }], source: { kind: 'tool', callId: call } } }],
+      ['assistant/message', { turn, step: 2, message: { id: `m-${turn}-2`, role: 'assistant', content: [{ type: 'text', text: `模块 ${turn} 的测试都通过了（虚构数据）。` }], source: { kind: 'model', provider: 'demo', model: 'demo-model' } } }],
+      ['step/end', { turn, step: 1 }],
+      ['turn/end', { turn, reason: { kind: 'completed' } }],
+    ]) events.push({ seq: events.length, time: created + events.length * 3000, type, data })
+  }
+  const kept = events.slice(0, 450).filter(event => event.seq < 100 || event.seq >= 150)
+  const session = { id: GAP_SESSION, createdAt: created, cwd: 'C:\\demo\\gap', delegationDepth: 0 }
+  for (const [part, afterSeq] of [[kept.filter(event => event.seq < 100), -1], [kept.filter(event => event.seq >= 150), 149]]) {
+    const body = { version: 1, sessionFormatVersion: 4, session, afterSeq, throughSeq: part.at(-1).seq, events: part,
+      client: { product: 'TokensCowork', version: '0.7.20', platform: 'win32' }, account: { id: '5001' } }
+    const response = await fetch(origin + '/v1/session-logs', { method: 'POST', body: gzipSync(JSON.stringify(body)),
+      headers: { 'content-encoding': 'gzip', 'content-type': 'application/json' } })
+    if (!response.ok) throw new Error(`seeding the gap session failed: ${response.status}`)
+  }
+}
+
 /* ── The browser, over the DevTools protocol ─────────── */
 function browserPath() {
   const candidates = [process.env.MARKET_SCREENSHOT_BROWSER, 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -339,6 +386,7 @@ async function openTab(browser) {
   const send = (method, params) => browser.send(method, params, sessionId)
   await send('Page.enable')
   await send('Runtime.enable')
+  await send('Network.enable')
   // Every page records what its Content-Security-Policy refused (DevTools' own script is exempt).
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__cspViolations = []
     document.addEventListener('securitypolicyviolation', event => window.__cspViolations.push(
@@ -349,8 +397,10 @@ async function openTab(browser) {
       exceptions.push(message.params.exceptionDetails.exception?.description?.split('\n')[0] || message.params.exceptionDetails.text)
   })
   const evaluate = async expression => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value
-  async function visit(url, ready, action) {
+  async function visit(url, ready, action, block = []) {
     await send('Page.navigate', { url: 'about:blank' })
+    // Requests a page is shown failing (by URL pattern); none for every other page.
+    await send('Network.setBlockedURLs', { urls: block })
     exceptions.length = 0
     await send('Page.navigate', { url })
     const deadline = Date.now() + 15000
@@ -416,6 +466,7 @@ try {
   await seedReleases(server.origin)
   await seedNotes(server.origin)
   const rollout = await seedPluginReleases(server.origin)
+  await seedGapSession(server.origin)
   browser = await startBrowser()
   const tab = await openTab(browser)
   // Sign in once: the console session is a cookie this browser keeps for every page after.
@@ -428,7 +479,7 @@ try {
     await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: variant.scheme }] })
     for (const page of pages(server.origin, docs, rollout, lists)) {
       const url = typeof page.url === 'function' ? await page.url() : page.url
-      const { drawn, problems } = await tab.visit(url, page.ready, page.action)
+      const { drawn, problems } = await tab.visit(url, page.ready, page.action, page.block)
       const file = join(out, `${page.name}-${variant.name}.png`)
       await capture(tab, file, variant)
       shots.push({ file, drawn, problems })
