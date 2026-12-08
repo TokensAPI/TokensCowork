@@ -8,7 +8,8 @@ import ActivityPage from '@/modules/system/pages/ActivityPage.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { state, type Session } from '@/core/session'
-import { answer, dialogOf, fakeMarket, pickerOptions, searchPicker, settle, type Reply } from '@/core/test-support'
+import { shell } from '@/core/shell'
+import { answer, deferred, dialogOf, fakeMarket, pickerOptions, searchPicker, settle, type Reply } from '@/core/test-support'
 
 const PLATFORM: Session = { authenticated: true, role: 'platform', organizationId: null, organizationName: null, userId: null }
 const TENANT: Session = { authenticated: true, role: 'organization', organizationId: 101, organizationName: '测试组织', userId: '5001' }
@@ -75,6 +76,89 @@ describe('the users page', () => {
     await answer(page, true)
     expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual(['/api/v1/users/6002'])
     expect(toast.message).toBe('用户已移除。')
+  })
+
+  // 25 fictional users; each one's effective plugins answer only when the test says so. Twenty table
+  // rows redrawn per answer are slow under jsdom, hence the longer timeouts.
+  const MANY = Array.from({ length: 25 }, (_, i) => ({ id: 8000 + i, name: `用户 ${String(i).padStart(2, '0')}`, plugins: [] }))
+  function slowMarket() {
+    // Requests are held open for as long as the test needs; on a busy machine that can outlast the
+    // console's 25-second request timeout, which is not under test here.
+    const later = globalThis.setTimeout
+    vi.stubGlobal('setTimeout', ((run: () => void, ms?: number) => (ms !== undefined && ms >= 25000 ? 0 : later(run, ms))) as typeof setTimeout)
+    let pending: { id: number; asked: ReturnType<typeof deferred<Reply>> }[] = []
+    const route = fakeMarket((path) => {
+      if (path === '/api/v1/users') return { body: { items: MANY, searchReady: true } }
+      if (path === '/api/v1/plugins?view=index') return { body: { items: PLUGINS } }
+      const asked = deferred<Reply>()
+      pending.push({ id: Number(path.split('/')[4]), asked })
+      return asked.promise
+    })
+    const accessCalls = () => route.calls.filter((call) => /^\/api\/v1\/users\/\d+\/plugins$/u.test(call.path)).map((call) => Number(call.path.split('/')[4]))
+    const holding = (id: number) => ({ body: { id, name: `用户 ${id}`, registered: true, organization: null, items: [{ id: 'media-gen', sources: [{ kind: 'user' }] }] } })
+    /** Answers the open requests (the first `count` of them, in the order they were asked, when given). */
+    async function reply(make: (id: number) => Reply = holding, count = pending.length) {
+      const now = pending.slice(0, count)
+      pending = pending.slice(count)
+      now.forEach(({ id, asked }) => asked.resolve(make(id)))
+      await settle()
+    }
+    return { accessCalls, reply, open: () => pending.length }
+  }
+  const accessCells = (page: VueWrapper) => page.findAll('tbody tr').map((row) => row.findAll('td')[2]!.text())
+
+  it('reads what users hold only for the page on screen, a few at a time, and again when the page turns', { timeout: 180_000 }, async () => {
+    const market = slowMarket()
+    const page = mountPage(UsersPage)
+    await settle()
+    expect(market.open()).toBe(4)
+    // Each answer frees a slot for the next row on the page, until the page's 20 are read.
+    for (let round = 0; round < 5; round++) await market.reply()
+    expect(market.accessCalls()).toEqual(MANY.slice(0, 20).map((user) => user.id))
+    expect(accessCells(page).every((text) => text === '媒体生成单独授权')).toBe(true)
+    await page.find('.btn-next').trigger('click')
+    await settle()
+    await market.reply()
+    await market.reply()
+    expect(market.accessCalls().slice(20)).toEqual(MANY.slice(20).map((user) => user.id))
+    // Back to page 1: already read in this load, nothing is asked again.
+    await page.find('.btn-prev').trigger('click')
+    await settle()
+    expect(market.accessCalls()).toHaveLength(25)
+  })
+
+  it('ignores answers from a load that a refresh replaced', { timeout: 180_000 }, async () => {
+    const market = slowMarket()
+    const page = mountPage(UsersPage)
+    await settle()
+    const first = market.accessCalls()
+    void shell.refresh!()
+    await settle()
+    expect(market.accessCalls().slice(4)).toEqual(first)
+    // The refreshed load's answers count; the earlier load's, arriving after them, do not.
+    const stale = (id: number) => ({ body: { id, name: '旧', registered: true, organization: null, items: [] } })
+    await market.reply(stale, 4)
+    expect(accessCells(page).slice(0, 4)).toEqual(['正在读取…', '正在读取…', '正在读取…', '正在读取…'])
+    await market.reply()
+    expect(accessCells(page).slice(0, 4).every((text) => text === '媒体生成单独授权')).toBe(true)
+  })
+
+  it('says when one row could not be read, and reads only that row again on 重试', { timeout: 180_000 }, async () => {
+    const market = slowMarket()
+    const page = mountPage(UsersPage)
+    await settle()
+    await market.reply((id) => (id === 8001 ? { status: 503, body: { error: 'TokensAPI 用户搜索暂不可用' } } : { body: { id, name: '', registered: true, organization: null, items: [] } }))
+    expect(accessCells(page)[1]).toContain('实际授权读取失败：TokensAPI 用户搜索暂不可用')
+    await page.findAll('tbody tr')[1]!.find('.access-retry').trigger('click')
+    await settle()
+    expect(accessCells(page)[1]).toBe('正在读取…')
+    // It is next in line once a slot frees up, ahead of the rows not yet read, and is not asked twice.
+    const before = market.accessCalls().length
+    await market.reply()
+    expect(market.accessCalls()[before]).toBe(8001)
+    expect(market.accessCalls().filter((id) => id === 8001)).toHaveLength(2)
+    await market.reply()
+    expect(accessCells(page)[1]).toBe('媒体生成单独授权')
   })
 })
 

@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
+import { useRowReads } from '@/core/useRowReads'
 import { ElButton, ElInput, ElTableColumn } from '@/core/ui'
 import { loadUsers, userLabel, type MarketUser } from '@/shared/directory'
-import { loadPluginIndex, pluginName, type PluginIndexEntry } from '@/shared/plugins'
+import { loadPluginIndex, type PluginIndexEntry } from '@/shared/plugins'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
 import AppIcon from '@/components/AppIcon.vue'
@@ -17,19 +18,19 @@ import ListCard from '@/components/ListCard.vue'
 import RowActions from '@/components/RowActions.vue'
 import FormDialog from '@/components/FormDialog.vue'
 import FormField from '@/components/FormField.vue'
-import FoldedNames from '@/components/FoldedNames.vue'
 import RemoteSelect from '@/components/RemoteSelect.vue'
 import { positiveId } from '@/core/form'
 import { searchTokensApiUsers, type PickerItem } from '@/shared/picker'
 import GrantsDialog from '@/components/GrantsDialog.vue'
-import UserHoldings, { type UserAccess } from '@/modules/accounts/components/UserHoldings.vue'
+import type { UserAccess } from '@/modules/accounts/components/UserHoldings.vue'
+import UserAccessCell from '@/modules/accounts/components/UserAccessCell.vue'
 
 /**
  * The Users page (#users): TokensAPI users the platform grants plugins
  * to one by one. A user grant follows the user to every Key they own. TokensAPI keeps the accounts;
- * the market only records the user number and the name shown here. Each listed user's effective
- * plugins are asked once per load and drawn in when they arrive, so a slow TokensAPI never holds up
- * the page.
+ * the market only records the user number and the name shown here. The effective plugins of the users
+ * on the current page are asked once per load and drawn in when they arrive, so a slow TokensAPI never
+ * holds up the page.
  */
 const view = NAV.users
 const directory = useRequest(async () => {
@@ -51,22 +52,26 @@ const note = computed(() =>
     : `共 ${users.value.length} 个用户。未配置 TokensAPI 用户搜索，添加时需手动填写用户 ID。`,
 )
 
-// Each user's restricted plugins with where they come from: { view } once read, { error } if not.
-const access = reactive(new Map<number, { view?: UserAccess; error?: string }>())
-function readAccess(list: MarketUser[]) {
-  access.clear()
-  for (const user of list)
-    request<UserAccess>(`/api/v1/users/${user.id}/plugins`)
-      .then((result) => access.set(user.id, { view: result }))
-      .catch((error: unknown) => access.set(user.id, { error: error instanceof Error ? error.message : String(error) }))
-}
+// Each user's restricted plugins with where they come from ({ value } once read, { error } if not).
+// Every user costs the market a TokensAPI lookup, so only the rows on the current page are read, a
+// few at a time, each once per load; turning the page reads the new rows, and a reload starts over.
+const access = useRowReads((id: number) => request<UserAccess>(`/api/v1/users/${id}/plugins`))
+const page = ref(1)
+const pageSize = ref(20)
+const pageIds = computed(() => visible.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value).map((user) => user.id))
+// A new list starts the reads over (synchronously, so the page watcher below never asks for the new
+// rows under the old load first); a failed reload keeps what was read.
+watch(() => directory.data.value, () => {
+  access.reset()
+  access.want(pageIds.value)
+}, { flush: 'sync' })
+watch(pageIds, (ids) => access.want(ids))
 
 async function load() {
   const ok = await directory.run()
   if (ok) {
     shell.counts.users = users.value.length
     shell.lastRefresh = Date.now()
-    readAccess(users.value)
   }
   return ok
 }
@@ -156,6 +161,8 @@ function showAccess() {
     <div class="container-fluid">
       <section aria-label="用户">
         <ListCard
+          v-model:page="page"
+          v-model:page-size="pageSize"
           :rows="visible"
           :reset-key="query"
           unit="个用户"
@@ -187,12 +194,7 @@ function showAccess() {
           </ElTableColumn>
           <ElTableColumn label="授权插件" min-width="260">
             <template #default="{ row }">
-              <span v-if="!access.has(row.id)" class="text-secondary">正在读取…</span>
-              <UserHoldings v-else-if="access.get(row.id)?.view" :view="access.get(row.id)!.view!" :plugins="plugins" />
-              <template v-else>
-                <div><FoldedNames :names="row.plugins.map((id: string) => pluginName(plugins, id))" /></div>
-                <div class="text-danger small">实际授权读取失败：{{ access.get(row.id)?.error }}</div>
-              </template>
+              <UserAccessCell :reads="access.rows" :id="row.id" :granted="row.plugins" :plugins="plugins" @retry="access.retry(row.id)" />
             </template>
           </ElTableColumn>
           <ElTableColumn label="操作" align="right" min-width="200">
