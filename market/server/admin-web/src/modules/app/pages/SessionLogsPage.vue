@@ -107,7 +107,7 @@ function renderChips() {
   const day = (value: string | number) => new Date(Number(value)).toLocaleDateString('zh-CN')
   const list: Chip[] = []
   const search = classifySearch(form.search)
-  if (search && filters[search.field]) list.push({ label: `${searchLabel[search.field]}：${search.value}`, clear: () => (form.search = '') })
+  if (search && filters[search.field]) list.push({ label: `${searchLabel[search.field]}：${search.field === 'key' ? maskKey(search.value) : search.value}`, clear: () => (form.search = '') })
   if (filters.organization) {
     list.push({ label: `组织：${organization.value?.label ?? `#${filters.organization}`}`, clear: () => (form.organization = '') })
   }

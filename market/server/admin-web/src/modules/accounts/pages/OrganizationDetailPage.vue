@@ -25,7 +25,10 @@ const route = useRoute()
 const id = computed(() => Number(route.params.org))
 const organization = ref<Organization | null>(null)
 const rollouts = useRequest(() => request<SubjectRollouts>(`/api/v1/organizations/${id.value}/rollouts`))
-const plugins = ref<PluginIndexEntry[]>([])
+// The plugin list the grants dialog chooses from; 授权插件 waits for it, and a failed read says so
+// (with 重试) instead of offering a dialog with nothing to choose.
+const index = useRequest<PluginIndexEntry[]>(loadPluginIndex)
+const plugins = computed(() => index.data.value ?? [])
 const pluginsView = ref<InstanceType<typeof OrganizationPlugins>>()
 const activity = ref<InstanceType<typeof ActivityList>>()
 const grants = ref<InstanceType<typeof GrantsDialog>>()
@@ -36,7 +39,7 @@ const onlyThis = (event: AuditEvent) =>
   || (event.action === 'grants.updated' && event.target === `org:${id.value}`)
   || (event.action === 'tenant.plugin.updated' && event.target.startsWith(`${id.value}:`))
 
-const readIndex = () => loadPluginIndex().then((list) => (plugins.value = list)).catch(() => {})
+const readIndex = () => index.run()
 async function load() {
   const [ok] = await Promise.all([rollouts.run(), pluginsView.value?.load(), activity.value?.load(), readIndex()])
   shell.lastRefresh = Date.now()
@@ -75,7 +78,13 @@ async function openGrants() {
           </div>
           <div class="text-secondary mt-1">能用哪些插件、在哪些灰度名单里、最近的操作记录。</div>
         </div>
-        <ElButton type="primary" class="page-primary" :loading="busy" @click="openGrants">授权插件</ElButton>
+        <ElButton type="primary" class="page-primary" :loading="busy" :disabled="!index.data.value" @click="openGrants">授权插件</ElButton>
+      </div>
+    </div>
+    <div v-if="index.error.value" class="container-fluid mt-3">
+      <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mb-0 plugin-index-error" role="alert">
+        <span class="text-break me-auto">插件列表读取失败：{{ index.error.value.message }}（授权插件需要它）</span>
+        <ElButton size="small" :loading="index.loading.value" @click="index.run()">重试</ElButton>
       </div>
     </div>
   </div>

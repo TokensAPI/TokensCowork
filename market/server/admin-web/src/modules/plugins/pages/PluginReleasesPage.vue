@@ -26,7 +26,8 @@ import MarkdownView from '@/components/MarkdownView.vue'
  * (#plugins/<id>/releases/<version>) with the same cards as an app version -- status and actions,
  * 谁能收到 (先发 / 其余按比例 / 暂缓), 进度 -- and the plugin's own release notes in both languages.
  * Turning the switch on or off, and anything that starts offering a version, is confirmed first.
- * The back button and Esc return to the list, then to the plugins.
+ * The back button and Esc return from a version to the list; on its own, the list's back button and
+ * Esc go on to the plugins, but as a tab of the plugin's detail Esc on the list stays (like any other tab).
  */
 interface Page {
   plugin: MarketPlugin
@@ -147,6 +148,7 @@ async function back() {
 const dialogShown = () => [...document.querySelectorAll<HTMLElement>('.el-overlay')].some((overlay) => overlay.style.display !== 'none')
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape' || event.defaultPrevented || dialogShown()) return
+  if (props.embedded && !shownVersion.value) return
   void back()
 }
 const beforeUnload = (event: BeforeUnloadEvent) => {

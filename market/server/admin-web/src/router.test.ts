@@ -82,7 +82,7 @@ describe('who sees which page', () => {
     expect(location.hash).toBe('#plugins')
   })
 
-  it('an organization administrator sees only its own organization, even when asking for another page', async () => {
+  it('an organization administrator sees only its own organization (and the API reference), even when asking for another page', async () => {
     const router = start('#keys')
     await signIn(ORGANIZATION)
     await router.isReady()
@@ -91,9 +91,9 @@ describe('who sees which page', () => {
     expect(router.currentRoute.value.name).toBe('organizations')
     const sidebar = mount(AppSidebar, { global: { plugins: [router] } })
     await settle()
-    // Its one page, named for it, with no count and no group heading over it.
-    expect(sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href')])).toEqual([['我的组织', '#organizations']])
-    expect(sidebar.findAll('.nav-group-title')).toHaveLength(0)
+    // Its one page, named for it, with no count; and the API reference, a link out of the console.
+    expect(sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href')])).toEqual([['我的组织', '#organizations'], ['API 文档', '/admin/api-docs.html']])
+    expect(sidebar.findAll('.nav-group-title').map((title) => title.text())).toEqual(['组织与用户', '系统'])
     sidebar.unmount()
   })
 

@@ -25,7 +25,10 @@ const route = useRoute()
 const id = computed(() => Number(route.params.user))
 const access = useRequest(() => request<UserAccess>(`/api/v1/users/${id.value}/plugins`))
 const rollouts = useRequest(() => request<SubjectRollouts>(`/api/v1/users/${id.value}/rollouts`))
-const plugins = ref<PluginIndexEntry[]>([])
+// The plugin list the grants dialog chooses from; 授权插件 waits for it, and a failed read says so
+// (with 重试) instead of offering a dialog with nothing to choose.
+const index = useRequest<PluginIndexEntry[]>(loadPluginIndex)
+const plugins = computed(() => index.data.value ?? [])
 const activity = ref<InstanceType<typeof ActivityList>>()
 const grants = ref<InstanceType<typeof GrantsDialog>>()
 const view = computed(() => access.data.value ?? null)
@@ -38,7 +41,7 @@ const organization = computed(() => {
 // The changes made to this user: their directory entry and their grants.
 const onlyThis = (event: AuditEvent) => (event.action.startsWith('user.') && event.target === String(id.value)) || (event.action === 'grants.updated' && event.target === `user:${id.value}`)
 
-const readIndex = () => loadPluginIndex().then((list) => (plugins.value = list)).catch(() => {})
+const readIndex = () => index.run()
 async function load() {
   const [heldOk, rolloutsOk] = await Promise.all([access.run(), rollouts.run(), activity.value?.load(), readIndex()])
   shell.lastRefresh = Date.now()
@@ -85,7 +88,13 @@ async function openGrants() {
             <template v-else>{{ view?.notice ? '未知' : '无' }}</template>
           </div>
         </div>
-        <ElButton v-if="view?.registered" type="primary" class="page-primary" :loading="busy" @click="openGrants">授权插件</ElButton>
+        <ElButton v-if="view?.registered" type="primary" class="page-primary" :loading="busy" :disabled="!index.data.value" @click="openGrants">授权插件</ElButton>
+      </div>
+    </div>
+    <div v-if="index.error.value" class="container-fluid mt-3">
+      <div class="alert alert-danger d-flex flex-wrap align-items-center gap-2 mb-0 plugin-index-error" role="alert">
+        <span class="text-break me-auto">插件列表读取失败：{{ index.error.value.message }}（授权插件需要它）</span>
+        <ElButton size="small" :loading="index.loading.value" @click="index.run()">重试</ElButton>
       </div>
     </div>
   </div>

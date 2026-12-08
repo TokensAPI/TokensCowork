@@ -75,14 +75,14 @@ describe('the session-log page', () => {
     expect(page.find('[aria-live="polite"] .log-summary').text()).toBe('共 1 个会话 · 2 KB')
   })
 
-  it('an applied filter becomes a removable tag, and the list is asked for with it', async () => {
+  it('an applied filter becomes a removable tag (a Key masked), and the list is asked for with it', async () => {
     const { calls } = market()
     const page = await start('#session-logs')
-    await page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').setValue('sk-test')
+    await page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').setValue('sk-abcdefghijklmnopqrstuvwxyz')
     await page.find('form.log-filters').trigger('submit')
     await settle()
-    expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?key=sk-test&page=1&pageSize=50')
-    expect(page.find('.tags-list .tag').text()).toBe('Key：sk-test')
+    expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?key=sk-abcdefghijklmnopqrstuvwxyz&page=1&pageSize=50')
+    expect(page.find('.tags-list .tag').text()).toBe('Key：sk-abcd…uvwxyz')
     await page.find('.tags-list .btn-close').trigger('click')
     await settle()
     expect(calls.at(-1)?.path).toBe('/api/v1/session-logs?page=1&pageSize=50')

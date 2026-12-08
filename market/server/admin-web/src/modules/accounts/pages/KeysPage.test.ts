@@ -91,7 +91,7 @@ describe('the Key page', () => {
     expect(calls.filter((call) => call.method === 'POST')).toEqual([{ method: 'POST', path: '/api/v1/keys', body: { key: 'sk-new', label: '新 Key' } }])
     expect(isOpen(dialog)).toBe(false)
     expect(rows(page)).toEqual([['新 Key', 'sk-ne…复制', '—']])
-    expect(toast).toMatchObject({ kind: 'success', message: 'Key 已登记，可点「授权插件」或在插件的「访问范围」里勾选。' })
+    expect(toast).toMatchObject({ kind: 'success', message: 'Key 已登记，可点「授权插件」或在插件的「访问范围」里选择。' })
   })
 
   it('shows a refused save in the dialog and the toast, and keeps the dialog open', async () => {

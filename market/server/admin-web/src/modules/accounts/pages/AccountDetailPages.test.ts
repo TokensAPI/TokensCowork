@@ -97,6 +97,23 @@ describe('an organization detail', () => {
   })
 })
 
+describe('when the plugin list cannot be read', () => {
+  for (const address of ['/organizations/101', '/users/6001']) {
+    it(`${address} says so and keeps 授权插件 off until 重试 reads it`, async () => {
+      let fail = true
+      market((path) => (path === '/api/v1/plugins?view=index' && fail ? { status: 503, body: { error: '市场暂时不可用' } } : undefined))
+      const page = await open(address)
+      expect(page.find('.plugin-index-error').text()).toContain('插件列表读取失败：市场暂时不可用')
+      expect(page.find('.page-primary').attributes('disabled')).toBeDefined()
+      fail = false
+      await page.find('.plugin-index-error button').trigger('click')
+      await settle()
+      expect(page.find('.plugin-index-error').exists()).toBe(false)
+      expect(page.find('.page-primary').attributes('disabled')).toBeUndefined()
+    })
+  }
+})
+
 describe('a user detail', () => {
   it('shows what they hold and where from, their rollout lists, the notice, and the changes made to them', async () => {
     market()

@@ -135,9 +135,12 @@ describe('one plugin version', () => {
     expect(toast.message).toBe('1.3.0 已开始发布。')
   })
 
-  it('goes back to the list with Esc, and from the list to the plugins', async () => {
+  it('goes back to the list with Esc, and on the list (a tab of the plugin) Esc stays', async () => {
     market(listOf({ items: [release({})] }))
     await start('#plugins/report/releases/1.3.0')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(router.currentRoute.value.path).toBe('/plugins/report/releases')
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
     expect(router.currentRoute.value.path).toBe('/plugins/report/releases')

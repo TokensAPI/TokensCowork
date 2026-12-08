@@ -94,7 +94,7 @@ async function saveForm() {
   form.pending = false
   if (!ok) return
   closeForm()
-  await reload(editing ? '备注已保存。' : 'Key 已登记，可点「授权插件」或在插件的「访问范围」里勾选。')
+  await reload(editing ? '备注已保存。' : 'Key 已登记，可点「授权插件」或在插件的「访问范围」里选择。')
 }
 
 // ── 行操作 ─────────────────────────────────────────────────────
@@ -156,7 +156,7 @@ const moreFor = (key: MarketKey) => [
           :error="directory.error.value?.message"
           :row-class="(key) => (busy === key.fingerprint ? 'is-busy' : '')"
           empty-title="暂无登记的 Key"
-          empty-subtitle="登记后可在插件的「访问范围」里直接勾选。"
+          empty-subtitle="登记后可在插件的「访问范围」里直接选择。"
           @retry="load"
         >
           <ElTableColumn label="备注" min-width="140">

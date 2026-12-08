@@ -135,7 +135,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
           </ElTableColumn>
           <template #footer>
             <div v-if="data.data.value" class="card-footer text-secondary">
-              {{ restricted.length }} 个受限插件，只对勾选的组织（且组织没有自行关闭）、用户或 Key 可见；另有 {{ publicCount }} 个公开插件所有人可见，不列出。
+              {{ restricted.length }} 个受限插件，只对「访问范围」里选中的组织（且组织没有自行关闭）、用户或 Key 可见；另有 {{ publicCount }} 个公开插件所有人可见，不列出。
             </div>
           </template>
         </ListCard>
