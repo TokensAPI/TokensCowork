@@ -677,6 +677,25 @@ test('a later page sees an upload made while paging: new events and the new Key'
   assert.equal(rest.session.key, OTHER_KEY)
 })
 
+test('an upload to another session while a page is read does not stop that page from being cached', async t => {
+  const { upload, api, env } = await fixture(t)
+  await upload(batch([event(0), event(1), event(2)]))
+  const store = env.MARKET_SESSION_LOG_STORE, get = store.get.bind(store), reads = []
+  let racing = true
+  store.get = async key => {
+    reads.push(key)
+    const bytes = await get(key)
+    // Another session uploads while this session's batch is being read.
+    if (racing) { racing = false; await upload(batch([event(0)], { id: CHILD_ID })) }
+    return bytes
+  }
+  await api(`/session-logs/${SESSION_ID}/4?limit=2`)
+  assert.equal(reads.length, 1)
+  await api(`/session-logs/${SESSION_ID}/4?after=1&limit=2`)
+  // The batch was kept although an unrelated upload ran meanwhile.
+  assert.equal(reads.length, 1)
+})
+
 test('a deleted session never comes back from the cache, even when the same object name is uploaded again', async t => {
   const { upload, api, env } = await fixture(t)
   const text = word => event(0, 'user/message', { content: [{ type: 'text', text: word }] })

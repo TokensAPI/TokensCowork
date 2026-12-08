@@ -49,17 +49,51 @@ test('entries expire after the idle time, and a read extends it', () => {
   assert.equal(cache.bytes, 0)
 })
 
-test('forgetting drops entries by name or prefix and moves the generation on', () => {
-  const cache = createLru({ maxBytes: 100, idleMs: 60000 })
+test('forgetting drops entries by name or prefix and spoils the reads of them in flight', () => {
+  const cache = createLru({ maxBytes: 100, idleMs: 60000, sweepMs: 0 })
   cache.set('logs/s1/4/a', 1, 10)
   cache.set('logs/s1/4/b', 2, 10)
   cache.set('logs/s1/40/a', 3, 10)
-  const before = cache.generation
+  const byPrefix = cache.reading('logs/s1/4/c')
+  const byName = cache.reading('missing')
+  const other = cache.reading('logs/s1/40/b')
   cache.forgetPrefix('logs/s1/4/')
   assert.deepEqual([cache.get('logs/s1/4/a'), cache.get('logs/s1/4/b'), cache.get('logs/s1/40/a')], [undefined, undefined, 3])
-  assert.ok(cache.generation > before)
-  const middle = cache.generation
+  assert.equal(byPrefix.fresh, false)
+  assert.equal(byName.fresh, true)
+  // A name not cached yet but being read: forgetting it still spoils that read.
   cache.forget('missing')
-  assert.ok(cache.generation > middle)
+  assert.equal(byName.fresh, false)
+  assert.equal(other.fresh, true)
   assert.equal(cache.bytes, 10)
+  for (const ticket of [byPrefix, byName, other]) ticket.done()
+})
+
+test('forgetting an unrelated key (another session\'s upload) does not stop a read from being kept', () => {
+  const cache = createLru({ maxBytes: 100, idleMs: 60000, sweepMs: 0 })
+  const ticket = cache.reading('logs/s1/4/0-9.json.gz')
+  cache.forget('logs/s2/4/0-9.json.gz')
+  cache.forgetPrefix('logs/s3/4/')
+  assert.equal(ticket.fresh, true)
+  if (ticket.fresh) cache.set(ticket.key, 'batch', 10)
+  ticket.done()
+  assert.equal(cache.get('logs/s1/4/0-9.json.gz'), 'batch')
+})
+
+test('expired entries are swept on a timer that runs only while something is kept', async () => {
+  const { now, advance } = clock()
+  const cache = createLru({ maxBytes: 100, idleMs: 1000, now, sweepMs: 5 })
+  assert.equal(cache.sweeping, false)
+  cache.set('a', 'A', 10)
+  assert.equal(cache.sweeping, true)
+  advance(1001)
+  await new Promise(done => setTimeout(done, 30))
+  // Nobody read it again: the timer released it and stopped.
+  assert.equal(cache.size, 0)
+  assert.equal(cache.bytes, 0)
+  assert.equal(cache.sweeping, false)
+  cache.set('b', 'B', 10)
+  assert.equal(cache.sweeping, true)
+  cache.clear()
+  assert.equal(cache.sweeping, false)
 })

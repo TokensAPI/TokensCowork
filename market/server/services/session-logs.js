@@ -419,24 +419,28 @@ async function readObject(env, key, { cached: useCache = false } = {}) {
   const cache = objectCache(env)
   const cached = useCache ? cache.get(key) : undefined
   if (cached) return cached
-  const generation = cache.generation
-  const bytes = await env.MARKET_SESSION_LOG_STORE.get(key)
-  if (!bytes) return null
-  let object, size
+  const ticket = useCache ? cache.reading(key) : null
   try {
-    const json = await gunzip(bytes, 64 * MiB)
-    size = json.byteLength
-    object = JSON.parse(new TextDecoder().decode(json))
-  } catch { return null }
-  const parsed = {
-    events: new Map((Array.isArray(object?.events) ? object.events : []).map(event => [event.seq, event])),
-    header: object && typeof object === 'object' ? { version: object.version, sessionFormatVersion: object.sessionFormatVersion,
-      session: object.session, client: object.client, account: object.account } : null,
+    const bytes = await env.MARKET_SESSION_LOG_STORE.get(key)
+    if (!bytes) return null
+    let object, size
+    try {
+      const json = await gunzip(bytes, 64 * MiB)
+      size = json.byteLength
+      object = JSON.parse(new TextDecoder().decode(json))
+    } catch { return null }
+    const parsed = {
+      events: new Map((Array.isArray(object?.events) ? object.events : []).map(event => [event.seq, event])),
+      header: object && typeof object === 'object' ? { version: object.version, sessionFormatVersion: object.sessionFormatVersion,
+        session: object.session, client: object.client, account: object.account } : null,
+    }
+    // This object was forgotten while the read ran (a delete or a re-upload of it): answer this
+    // request with what was read, but do not keep it.
+    if (ticket?.fresh) cache.set(key, parsed, size)
+    return parsed
+  } finally {
+    ticket?.done()
   }
-  // Something was forgotten while this read ran (a delete or a re-upload): answer this request
-  // with what was read, but do not keep it.
-  if (useCache && cache.generation === generation) cache.set(key, parsed, size)
-  return parsed
 }
 // The index says which object holds each seq; an overlapping batch never stored a copy twice, so
 // taking each seq from its indexed object is the merge. Returns the events in seq order and the
@@ -471,14 +475,19 @@ async function sessionContext(env, row, fresh) {
   // The latest Key is on the row, which every page reads anew; a context that does not know it
   // is out of date.
   if (cached && cached.fingerprints.has(row.key_fingerprint ?? null)) return cached
-  const generation = cache.generation
-  const used = (await env.MARKET_SESSION_LOG_DB.prepare(
-    'SELECT key_fingerprint,first_used_at,last_used_at FROM session_log_keys WHERE session_id=? AND format_version=? ORDER BY first_used_at,key_fingerprint',
-  ).bind(row.session_id, row.format_version).all()).results
-  const keys = await describeKeys(env, [row.key_fingerprint, ...used.map(item => item.key_fingerprint)])
-  const context = { used, keys, fingerprints: new Set([row.key_fingerprint ?? null, ...used.map(item => item.key_fingerprint)]) }
-  if (cache.generation === generation) cache.set(name, context)
-  return context
+  // An upload to (or deletion of) this session while this ran spoils the ticket; others do not.
+  const ticket = cache.reading(name)
+  try {
+    const used = (await env.MARKET_SESSION_LOG_DB.prepare(
+      'SELECT key_fingerprint,first_used_at,last_used_at FROM session_log_keys WHERE session_id=? AND format_version=? ORDER BY first_used_at,key_fingerprint',
+    ).bind(row.session_id, row.format_version).all()).results
+    const keys = await describeKeys(env, [row.key_fingerprint, ...used.map(item => item.key_fingerprint)])
+    const context = { used, keys, fingerprints: new Set([row.key_fingerprint ?? null, ...used.map(item => item.key_fingerprint)]) }
+    if (ticket.fresh) cache.set(name, context)
+    return context
+  } finally {
+    ticket.done()
+  }
 }
 const newestObject = async (env, id, formatVersion) => (await env.MARKET_SESSION_LOG_DB.prepare(
   'SELECT object_key FROM session_log_events WHERE session_id=? AND format_version=? ORDER BY seq DESC LIMIT 1',
