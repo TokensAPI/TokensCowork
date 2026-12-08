@@ -251,6 +251,8 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/organizations/lookup', '/organizations/lookup', 200],
     ['GET', '/organizations/lookup?keyword=nine&page=1&pageSize=1', '/organizations/lookup', 200],
     ['GET', '/organizations/lookup?pageSize=51', '/organizations/lookup', 400],
+    ['GET', '/organizations/lookup?page=10000', '/organizations/lookup', 200],
+    ['GET', '/organizations/lookup?page=10001', '/organizations/lookup', 400],
     ['GET', '/organizations/lookup', '/organizations/lookup', 403, undefined, tenant],
     ['POST', '/organizations/sync', '/organizations/sync', 200, {}],
     ['GET', '/organizations/7', '/organizations/{orgId}', 200],

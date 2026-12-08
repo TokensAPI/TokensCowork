@@ -1012,9 +1012,10 @@
           "in": "query",
           "required": false,
           "schema": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100
           },
-          "description": "名称片段或编号；可省略，最多 100 个字符",
+          "description": "名称片段或组织号；可省略，最多 100 个字符",
           "example": "北辰"
         },
         {
@@ -1023,9 +1024,10 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 10000
           },
-          "description": "页码，从 1 开始；超过末页返回空页",
+          "description": "页码，1-10000；不超过 10000 但超过末页时返回空页，大于 10000 返回 400",
           "example": 1
         },
         {
@@ -1034,7 +1036,8 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 50
           },
           "description": "每页条数，1-50，缺省 20",
           "example": 20
@@ -1666,10 +1669,11 @@
           "in": "query",
           "required": false,
           "schema": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100
           },
-          "description": "名称片段或编号；可省略，最多 100 个字符",
-          "example": "北辰"
+          "description": "备注片段或 Key 原文片段；可省略，最多 100 个字符",
+          "example": "客户"
         },
         {
           "name": "page",
@@ -1677,9 +1681,10 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 10000
           },
-          "description": "页码，从 1 开始；超过末页返回空页",
+          "description": "页码，1-10000；不超过 10000 但超过末页时返回空页，大于 10000 返回 400",
           "example": 1
         },
         {
@@ -1688,7 +1693,8 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 50
           },
           "description": "每页条数，1-50，缺省 20",
           "example": 20
@@ -1996,9 +2002,10 @@
           "in": "query",
           "required": false,
           "schema": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100
           },
-          "description": "名称片段或编号；可省略，最多 100 个字符",
+          "description": "名称片段或用户号；可省略，最多 100 个字符",
           "example": "北辰"
         },
         {
@@ -2007,9 +2014,10 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 10000
           },
-          "description": "页码，从 1 开始；超过末页返回空页",
+          "description": "页码，1-10000；不超过 10000 但超过末页时返回空页，大于 10000 返回 400",
           "example": 1
         },
         {
@@ -2018,7 +2026,8 @@
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 50
           },
           "description": "每页条数，1-50，缺省 20",
           "example": 20

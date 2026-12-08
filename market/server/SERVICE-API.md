@@ -307,7 +307,7 @@ PUT /api/v1/users/102/grants
 `hidden` 是组织管理员关掉的数量，`syncReady` 表示是否配置了 TokensAPI 组织列表。
 
 `GET /organizations/lookup?keyword=北辰&page=1&pageSize=20` → `{ items: [{ id, name, enabled }], total, page, pageSize }`：后台选择组织时分页搜索已登记的组织，
-按名称片段或组织号（精确匹配，排在最前）查，其余按名称排序；只读市场自己的表，不访问 TokensAPI。参数：`keyword`（可省略，最多 100 字）、`page`（从 1 开始，超过末页返回空页）、`pageSize`（1-50，缺省 20），越界 `400`。
+按名称片段或组织号（精确匹配，排在最前）查，其余按名称排序；只读市场自己的表，不访问 TokensAPI。参数：`keyword`（可省略，最多 100 字）、`page`（1-10000，不超过 10000 但超过末页时返回空页）、`pageSize`（1-50，缺省 20），越界 `400`。
 
 `GET /organizations/:orgId` → `{ id, name, enabled }`。`PUT /organizations/:orgId` 体为 `{ "name": "Seven", "enabled": true }`，
 登记或更新一条组织记录，返回 `{ ok: true }`。`enabled: false` 立刻停掉该组织的全部组织授权，并让该组织管理员的会话失效。
@@ -353,7 +353,7 @@ PUT /api/v1/users/102/grants
 | GET | `/keys/:fingerprint` | 单个 Key，字段同上 |
 | PATCH | `/keys/:fingerprint` | `{ label }`，最多 120 字 |
 | DELETE | `/keys/:fingerprint` | 删除 Key，**连同它的所有插件授权** |
-| GET | `/keys/lookup?keyword=&page=&pageSize=` | 只读：后台选择 Key 时分页搜索 → `{ items: [{ fingerprint, label, masked, stored }], total, page, pageSize }`，按备注或 Key 原文片段匹配，按备注排序。`masked` 是打码后的 Key（`sk-` 后前 4 位…后 6 位，如 `sk-abcd…uvwxyz`；原文没存或解不开为 `null`），**不返回原文**。参数：`keyword`（可省略，最多 100 字）、`page`（从 1 开始，超过末页返回空页）、`pageSize`（1-50，缺省 20） |
+| GET | `/keys/lookup?keyword=&page=&pageSize=` | 只读：后台选择 Key 时分页搜索 → `{ items: [{ fingerprint, label, masked, stored }], total, page, pageSize }`，按备注或 Key 原文片段匹配，按备注排序。`masked` 是打码后的 Key（`sk-` 后前 4 位…后 6 位，如 `sk-abcd…uvwxyz`；原文没存或解不开为 `null`），**不返回原文**。参数：`keyword`（可省略，最多 100 字）、`page`（1-10000，不超过 10000 但超过末页时返回空页）、`pageSize`（1-50，缺省 20） |
 
 ### 用户
 
@@ -362,7 +362,7 @@ PUT /api/v1/users/102/grants
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/users` | `{ items: [{ id, name, createdAt, plugins }], searchReady }`；`searchReady` 表示本实例能否在 TokensAPI 搜用户 |
-| GET | `/users/lookup?keyword=&page=&pageSize=` | 只读：后台选择用户时分页搜索**市场用户名录** → `{ items: [{ id, name }], total, page, pageSize }`，按名称片段或用户号（精确匹配，排在最前）查，不访问 TokensAPI。参数：`keyword`（可省略，最多 100 字）、`page`（从 1 开始，超过末页返回空页）、`pageSize`（1-50，缺省 20） |
+| GET | `/users/lookup?keyword=&page=&pageSize=` | 只读：后台选择用户时分页搜索**市场用户名录** → `{ items: [{ id, name }], total, page, pageSize }`，按名称片段或用户号（精确匹配，排在最前）查，不访问 TokensAPI。参数：`keyword`（可省略，最多 100 字）、`page`（1-10000，不超过 10000 但超过末页时返回空页）、`pageSize`（1-50，缺省 20） |
 | GET | `/users/search?keyword=alice&page=1` | 转发 TokensAPI 用户搜索 → `{ items: [{ id, name, username }], total }`，结果不落库；未配置或上游不可用 `503` |
 | GET | `/users/names?ids=102,531` | 只读：按用户号配显示名（1-100 个，逗号分隔）→ `{ items: [{ id, name, source, organization? }] }`；`source` 为 `directory`（名录）或 `tokensapi`（按号查得）。`organization` 为 TokensAPI 里的当前所属组织 `{ id, name }`（`name` 取市场登记名，未登记为 `null`），`null` 表示无组织，TokensAPI 说不出时不带此字段。每个号都向 TokensAPI 查（进程内缓存 5 分钟，不落库）；查不到或不可用时名录内用户照常返回名称，名录外的号不出现在结果里，不报错。后台会话日志的「上报账号」用它 |
 | GET | `/users/:userId` | 单个用户，不存在 `404` |
