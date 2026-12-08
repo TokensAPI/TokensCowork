@@ -9,9 +9,10 @@ import { formatTime } from '@/core/shell'
  * One turn: what the person typed → one fold holding everything in between (closed
  * by default, built only when opened) → the turn's last answer as Markdown, then a grey line for how
  * the turn ended unless it simply completed. The internal-events switch only changes what is inside
- * the fold. `open` is kept by the detail page, so 「全部展开 / 全部收起」 and re-renders keep it.
+ * the fold. `open` is kept by the detail page, so 「全部展开 / 全部收起」 and re-renders keep it. What comes
+ * before the first turn start is 「会话开始」 on the first page and 「接上页」 (`continued`) on later ones.
  */
-const props = defineProps<{ group: TurnGroup; showInternal: boolean; open: boolean; delegated: boolean; childBusy: boolean }>()
+const props = defineProps<{ group: TurnGroup; showInternal: boolean; open: boolean; delegated: boolean; childBusy: boolean; continued?: boolean }>()
 const emit = defineEmits<{ toggle: [open: boolean]; json: [value: unknown]; child: [id: string] }>()
 
 const time = (value?: number | null) => (value ? formatTime(value) : '—')
@@ -29,7 +30,7 @@ function onToggle(event: Event) {
 <template>
   <section v-if="shown" class="log-turn">
     <div class="log-turn-head">
-      <h3 v-if="group.turn === null">会话开始</h3>
+      <h3 v-if="group.turn === null">{{ continued ? '接上页' : '会话开始' }}</h3>
       <template v-else>
         <h3>第 {{ group.turn }} 轮</h3>
         <span class="text-secondary">{{ time(group.startedAt) }}</span>

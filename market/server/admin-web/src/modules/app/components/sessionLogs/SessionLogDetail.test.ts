@@ -3,7 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import SessionLogDetail from './SessionLogDetail.vue'
 import { ElPagination } from '@/core/ui'
 import { notify, toast } from '@/core/feedback'
-import { fakeMarket, settle } from '@/core/test-support'
+import { deferred, fakeMarket, settle } from '@/core/test-support'
 
 // A big session (1,200 events) opens on its first page only; other pages are read when shown and
 // kept, and the whole session for 「原始 JSON」 and 「复制」 comes from the server's download.
@@ -95,5 +95,77 @@ describe('a session\'s detail, a page at a time', () => {
     expect(calls.filter((call) => call.path.includes('/raw?')).map((call) => call.path)).toEqual(['/api/v1/session-logs/session-big/4/raw?format=json'])
     // No page beyond the first was read for it.
     expect(reads(calls)).toEqual(['?after=-1&limit=200'])
+  })
+})
+
+// 400 events stored with seq 0-449: seq 100-149 never arrived (the server counts them as missing).
+// Every tenth event is an internal step, so the part before a page's first turn has a fold.
+const GAP_SESSION = { ...SESSION, id: 'session-gap', eventCount: 400, missingEvents: 50 }
+const GAP_EVENTS = Array.from({ length: 450 }, (_, seq) => seq)
+  .filter((seq) => seq < 100 || seq >= 150)
+  .map((seq) => (seq % 10 === 5 ? { seq, time: seq, type: 'step/start', data: {} } : { seq, time: seq, type: 'user/message', data: { text: `第 ${seq} 条` } }))
+function gapMarket() {
+  return fakeMarket((path) => {
+    const url = new URL(path, 'https://market.test')
+    const after = Number(url.searchParams.get('after'))
+    const limit = Number(url.searchParams.get('limit'))
+    const events = GAP_EVENTS.filter((event) => event.seq > after).slice(0, limit)
+    return { body: { session: GAP_SESSION, keys: [], events, next: events.length === limit ? events.at(-1)!.seq : null } }
+  })
+}
+async function openGap() {
+  wrapper = mount(SessionLogDetail, { props: { openSession: async () => {} }, attachTo: document.body })
+  await (wrapper.vm as unknown as { open: (id: string, version: number) => Promise<boolean> }).open('session-gap', 4)
+  await settle()
+  return wrapper
+}
+
+describe('a session with gaps in its seq', () => {
+  it('the pager spans every seq, so the last page reaches the last event, and still counts the events', async () => {
+    gapMarket()
+    const page = await openGap()
+    expect(summary(page)).toContain('共 400 条')
+    expect(summary(page)).toContain('缺 50 条')
+    await page.find('.pager-last').trigger('click')
+    await settle()
+    expect(summary(page)).toContain('第 401-450 条')
+    expect(page.find('.log-pager .pager-info').text()).toBe('第 401-450 条 · 共 400 条（缺 50 条）')
+    expect(page.text()).toContain('第 449 条')
+  })
+
+  it('on a later page the part before the first turn is 「接上页」, with its own fold', async () => {
+    gapMarket()
+    const page = await openGap()
+    expect(page.find('.log-turn-head h3').text()).toBe('会话开始')
+    await page.findAll('.card-actions button').find((button) => button.text() === '全部展开')!.trigger('click')
+    await settle()
+    expect((page.find('details.log-process').element as HTMLDetailsElement).open).toBe(true)
+    await pagerNumber(page, 2).trigger('click')
+    await settle()
+    expect(page.find('.log-turn-head h3').text()).toBe('接上页')
+    expect((page.find('details.log-process').element as HTMLDetailsElement).open).toBe(false)
+  })
+})
+
+describe('原始 JSON while it is still being read', () => {
+  it('复制 pressed first and the tab opened meanwhile share one read, and the tab shows it', async () => {
+    const answer = deferred<{ body: unknown }>()
+    const { calls } = fakeMarket((path) => {
+      if (path.includes('/raw?format=json')) return answer.promise
+      const events = EVENTS.slice(0, 200)
+      return { body: { session: SESSION, keys: [], header: { version: 1 }, events, next: 199 } }
+    })
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const page = await openDetail()
+    await page.findAll('#session-log-raw button').find((button) => button.text() === '复制')!.trigger('click')
+    await page.findAll('[role="tab"]').find((tab) => tab.text() === '原始 JSON')!.trigger('click')
+    await settle()
+    expect(page.find('#session-log-raw').text()).toContain('正在读取整个会话')
+    answer.resolve({ body: RAW })
+    await settle()
+    expect(page.find('.log-raw').text()).toContain('"session-big"')
+    expect(writeText).toHaveBeenCalledWith(JSON.stringify(RAW))
+    expect(calls.filter((call) => call.path.includes('/raw?'))).toHaveLength(1)
   })
 })

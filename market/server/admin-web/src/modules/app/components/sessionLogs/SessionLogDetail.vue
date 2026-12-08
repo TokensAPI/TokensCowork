@@ -57,7 +57,7 @@ const events = pageEvents
 const progress = ref('')
 const showInternal = ref(false)
 const tab = ref<'conversation' | 'raw'>('conversation')
-// Which turns' process folds are open ('opening' for before the first turn); kept across re-renders
+// Which turns' process folds are open ('opening@<first seq>' for before a page's first turn); kept across re-renders
 // and cleared when another session opens.
 const openTurns = reactive(new Set<string>())
 const pending = reactive({ parent: false, child: false, json: false, jsonl: false })
@@ -65,7 +65,13 @@ const pending = reactive({ parent: false, child: false, json: false, jsonl: fals
 const grouped = computed(() => groupConversation(events.value))
 const overview = computed(() => groupConversation(firstEvents.value).overview)
 const groups = computed<TurnGroup[]>(() => [grouped.value.opening, ...grouped.value.turns])
-const turnKey = (group: TurnGroup) => String(group.turn ?? 'opening')
+// What comes before the first turn start is the session's opening on page 1 and the tail of the
+// previous page's turn on any later page, so its fold is kept per page.
+const turnKey = (group: TurnGroup) => (group.turn !== null ? String(group.turn) : `opening@${(page.value - 1) * pageSize.value}`)
+// Pages are runs of seq, so the pager spans every seq up to the last one (the stored events plus the
+// gaps the server counted), or the last events would sit past its last page; it still says how many
+// events there are.
+const seqTotal = computed(() => (current.value ? current.value.eventCount + (current.value.missingEvents ?? 0) : 0))
 const shownGroups = computed(() =>
   groups.value.filter((group) => group.turn !== null || group.items.some((item) => item.kind === 'user' || showInternal.value || item.kind !== 'internal')),
 )
@@ -122,25 +128,33 @@ const rawLength = ref(0)
 const rawState = reactive({ loading: false, error: '' })
 let observer: IntersectionObserver | null = null
 let rawSerial = 0
-async function rawText() {
-  if (raw !== null) return raw
+// The read in flight, shared: 「复制」 pressed while the tab is still reading (or the other way round)
+// waits for the same answer instead of reading -- and recording a download -- a second time.
+let rawRead: Promise<string> | null = null
+function rawText(): Promise<string> {
+  if (raw !== null) return Promise.resolve(raw)
+  if (rawRead) return rawRead
   const session = current.value!
   const serial = ++rawSerial
   rawState.loading = true
   rawState.error = ''
-  try {
-    const text = await readSessionLogRaw(session.id, session.formatVersion)
-    if (serial === rawSerial && current.value === session) {
-      raw = text
-      rawLength.value = text.length
-    }
-    return text
-  } catch (error) {
-    if (serial === rawSerial) rawState.error = error instanceof Error ? error.message : String(error)
-    throw error
-  } finally {
-    if (serial === rawSerial) rawState.loading = false
-  }
+  const read: Promise<string> = readSessionLogRaw(session.id, session.formatVersion)
+    .then((text) => {
+      if (serial === rawSerial && current.value === session) {
+        raw = text
+        rawLength.value = text.length
+      }
+      return text
+    }, (error: unknown) => {
+      if (serial === rawSerial) rawState.error = error instanceof Error ? error.message : String(error)
+      throw error
+    })
+    .finally(() => {
+      if (serial === rawSerial) rawState.loading = false
+      if (rawRead === read) rawRead = null
+    })
+  rawRead = read
+  return read
 }
 const rawSize = computed(() => {
   if (rawState.loading) return '正在读取整个会话…'
@@ -160,15 +174,20 @@ function showMoreRaw() {
   rawBox.value.append(document.createTextNode(text.slice(rawShown.value, end)))
   rawShown.value = end
 }
+let rendering = false
 async function renderRaw() {
-  if (rawShown.value || rawState.loading) return
+  if (rawShown.value || rendering) return
+  rendering = true
   try {
     await rawText()
+    if (tab.value !== 'raw' || rawShown.value) return
+    await nextTick()
   } catch {
     return
+  } finally {
+    rendering = false
   }
-  if (tab.value !== 'raw') return
-  await nextTick()
+  if (tab.value !== 'raw' || rawShown.value) return
   rawBox.value?.replaceChildren()
   showMoreRaw()
   observer?.disconnect()
@@ -267,6 +286,7 @@ async function open(id: string, formatVersion: number, isCurrent: () => boolean 
   observer?.disconnect()
   pageSerial++
   rawSerial++
+  rawRead = null
   known = new Map()
   covered = []
   remember(0, limit, result)
@@ -309,6 +329,7 @@ function close() {
   pageEvents.value = []
   firstEvents.value = []
   raw = null
+  rawRead = null
   rawShown.value = 0
   json.open = false
 }
@@ -413,6 +434,7 @@ defineExpose({
               :group="group"
               :show-internal="showInternal"
               :open="openTurns.has(turnKey(group))"
+              :continued="page > 1"
               :delegated="!!current.parentSession"
               :child-busy="pending.child"
               @toggle="toggleTurn(group, $event)"
@@ -420,7 +442,7 @@ defineExpose({
               @child="openBySession($event, '子会话的日志不在这里（可能未上传或已删除）。', 'child')"
             />
           </div>
-          <div v-if="!shownGroups.length" class="empty"><p class="empty-title">{{ current.eventCount > pageSize ? '这一页没有可显示的事件' : '这个会话没有可显示的事件' }}</p></div>
+          <div v-if="!shownGroups.length" class="empty"><p class="empty-title">{{ seqTotal > pageSize ? '这一页没有可显示的事件' : '这个会话没有可显示的事件' }}</p></div>
           <DataPager
             class="log-pager mt-3"
             bare
@@ -428,7 +450,8 @@ defineExpose({
             edges
             :page="page"
             :page-size="pageSize"
-            :total="current.eventCount"
+            :total="seqTotal"
+            :count="current.eventCount"
             :sizes="PAGE_SIZES"
             :disabled="pageLoading"
             unit="条"

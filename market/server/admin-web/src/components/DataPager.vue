@@ -10,13 +10,16 @@ import { ElButton, ElPagination } from '@/core/ui'
  *
  * It steps aside when it has nothing to offer: when every row fits on one page even at the smallest
  * page size. `jumper` adds 「前往 _ 页」 and `edges` the 「第一页」 / 「最后一页」 buttons, for long
- * runs; `bare` drops the card footer around it (for a pager inside a card body).
+ * runs; `bare` drops the card footer around it (for a pager inside a card body). `count` is how many
+ * rows there really are when pages are runs of numbers with gaps (the session detail's seq): the pages
+ * span `total`, the summary says `count` and how many are missing.
  */
 const props = withDefaults(
   defineProps<{
     page: number
     pageSize: number
     total: number
+    count?: number
     unit?: string
     sizeUnit?: string
     sizeLabel?: string
@@ -36,7 +39,9 @@ const pages = computed(() => Math.max(1, Math.ceil(props.total / props.pageSize)
 const needed = computed(() => props.page > 1 || props.total > Math.min(props.pageSize, ...props.sizes))
 const info = computed(() => {
   const first = props.total ? (props.page - 1) * props.pageSize + 1 : 0
-  return `第 ${first}-${Math.min(props.total, props.page * props.pageSize)} ${props.unit} · 共 ${props.total} ${props.unit}`
+  const count = props.count ?? props.total
+  const missing = count < props.total ? `（缺 ${props.total - count} ${props.unit}）` : ''
+  return `第 ${first}-${Math.min(props.total, props.page * props.pageSize)} ${props.unit} · 共 ${count} ${props.unit}${missing}`
 })
 const go = (page: number) => {
   if (!props.disabled && page >= 1 && page <= pages.value && page !== props.page) emit('go', page)
