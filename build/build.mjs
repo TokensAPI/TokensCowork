@@ -57,6 +57,19 @@ async function stage(options = {}) {
 // CI=true: the upstream postinstall would install lefthook git hooks into the staging worktree.
 const install = cwd => run('pnpm', ['install', '--frozen-lockfile'], { cwd, env: { ...process.env, CI: 'true' } })
 
+/**
+ * Windows：官方打包脚本用 `tar -xOzf C:\...` 读 tarball。Git 自带的 GNU tar 排在 PATH 前面时会把
+ * 「C:」当成远程主机而失败；把系统的 bsdtar 单独放进一个目录排到最前，不动 PATH 里其他工具的顺序。
+ */
+function packagingEnvironment(platform) {
+  if (platform !== 'win32') return process.env
+  const first = resolve(root, '.build/bin-first')
+  mkdirSync(first, { recursive: true })
+  cpSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), join(first, 'tar.exe'))
+  const key = Object.keys(process.env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
+  return { ...process.env, [key]: `${first};${process.env[key]}` }
+}
+
 function collectArtifacts({ stage: stageRoot, target, unsigned, version }) {
   const output = join(stageRoot, 'apps/desktop/.desktop-build/targets', target, unsigned ? 'unsigned-artifacts' : 'artifacts')
   const checks = verifyPackage({ output, target, version })
@@ -124,7 +137,8 @@ async function main() {
       const env = writePackageEnvironment({ product, stage: stageRoot, platform: target.platform })
       const unsigned = values.unsigned || env.signing === 'unsigned'
       try {
-        run('pnpm', ['run', target.script, '--build-version', version, ...unsigned ? ['--unsigned'] : []], { cwd: stageRoot })
+        run('pnpm', ['run', target.script, '--build-version', version, ...unsigned ? ['--unsigned'] : []],
+          { cwd: stageRoot, env: packagingEnvironment(target.platform) })
       } finally {
         env.cleanup()
       }
