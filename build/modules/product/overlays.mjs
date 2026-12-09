@@ -10,7 +10,7 @@
  * ==================================================================== */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { insertAfter, replaceOnce } from '../../pipeline/anchors.mjs'
+import { insertAfter, replaceOnce, requireText } from '../../pipeline/anchors.mjs'
 import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES } from '../../pipeline/paths.mjs'
 
 const desktop = 'apps/desktop'
@@ -119,6 +119,18 @@ export function packageSet(source, product) {
     'package set')
 }
 
+/** 按「deepseek-harness-<版本>-<平台>」拼产物文件名的脚本。 */
+const ARTIFACT_NAME_FILES = [
+  `${desktop}/scripts/package-macos.ts`,
+  `${desktop}/scripts/package-target.ts`,
+  `${desktop}/scripts/desktop-build-version-discovery.ts`,
+  `${desktop}/scripts/desktop-upload-plan.ts`,
+  `${desktop}/scripts/retain-desktop-ci.ts`,
+  'apps/desktop-publisher/src/desktop-rollout.ts',
+  'apps/desktop-publisher/src/desktop-website-installer.ts',
+  'apps/desktop-publisher/src/publish-desktop-rollout-ci.ts',
+]
+
 const bundleDir = product => `${PRODUCT_PACKAGES}/${product.officialBase.productBundle.directory}`
 
 export default [
@@ -131,6 +143,19 @@ export default [
     apply: ({ config }, { product }) => ({ config: packageIdentity(config, product) }),
     why: '产品名、Electron 包名（决定用户数据目录）、安装包名、NSIS GUID 都是 TokensCowork，升级替换 0.7.x；不抢 dsh:// ；可关闭强制更新策略。',
     retireWhen: '不删除：产品身份。上游改动配置结构时随锚点更新。',
+  },
+  {
+    id: 'product.artifact-names',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: Object.fromEntries(ARTIFACT_NAME_FILES.map((path, index) => [`f${index}`, path])),
+    apply: (input, { product }) => Object.fromEntries(Object.entries(input).map(([key, text]) => {
+      requireText(text, 'deepseek-harness-', key)
+      return [key, text.split('deepseek-harness-').join(`${product.product.name}-`)]
+    })),
+    why: '打包、公证、构建号推算、上传与灰度脚本按安装包文件名找产物；文件名前缀随 artifactName 改为产品名（演练 48355512431 macOS 公证后按旧前缀找 DMG 失败）。',
+    retireWhen: '上游改为从 electron-builder 配置读取产物名后删除。',
   },
   {
     id: 'product.policy-switch',
