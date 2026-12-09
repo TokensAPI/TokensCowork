@@ -75,3 +75,10 @@
 - id: office-kit
   config:
     timeoutMs: 150000
+
+# Compaction summaries default to the 65,536-token headroom as their output cap,
+# above the 32,768 TokensAPI routes declare (model-manager defaultMaxTokens) and
+# that every ordinary request sends. A checkpoint never needs more than that.
+- id: compaction-basic
+  config:
+    maxTokens: 32768

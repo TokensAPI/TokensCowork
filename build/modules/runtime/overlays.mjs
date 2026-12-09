@@ -76,7 +76,7 @@ export default [
       patch: addOutputLimitHunk(patch),
       spec: readFileSync(resolve(assets, 'tokenscowork-output-limit.spec.ts'), 'utf8'),
     }),
-    why: 'pi-ai 1.8 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断（0.7.x T0095 同一问题）。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：0.2.3 压缩阈值 = min(窗口×0.8, 窗口 − 32768 − 65536)，真实输入始终给输出留足空间；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
+    why: 'pi-ai 1.8 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断（0.7.x T0095 同一问题）。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：0.2.3 压缩阈值 = min(窗口×0.8, 窗口 − 逐模型声明的 maxTokens（路由级 defaultMaxTokens 不算，未声明为 0）− headroom 65536)，真实输入始终比窗口低至少 65536，容得下发送的 32768；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
     retireWhen: 'DSH 的 pi-ai 适配器把真实用量交给 pi-ai，或 pi-ai 不再以纯字符估算压低输出上限，且 tokenscowork-output-limit 用例在去掉本覆盖后仍得到配置上限时删除。',
   },
 ]
