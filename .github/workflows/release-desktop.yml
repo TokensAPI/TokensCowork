@@ -91,10 +91,10 @@ jobs:
           - name: 演练 · macOS ARM64 安装包（签名 + 公证）
             target: mac-arm64
             runner: macos-15
-          # 与官方一致：Intel 包在 Apple Silicon 上交叉打包，打包后冒烟经 Rosetta 运行 x64 产物。
+          # 官方在 Apple Silicon 上交叉打包并经 Rosetta 冒烟；GitHub 的 macos-15 上 LibreOffice 文档转换冒烟在 Rosetta 下超时（演练 48355512431），改用原生 Intel runner。
           - name: 演练 · macOS x64 安装包（签名 + 公证）
             target: mac-x64
-            runner: macos-15
+            runner: macos-15-intel
     steps:
       - name: 准备 · Windows 长路径
         if: runner.os == 'Windows'
