@@ -15,12 +15,12 @@
     },
     "version": "0.7.24"
   },
-  "desktop": {
-    "path": "desktop",
-    "repository": "https://github.com/anywhere-labs/deepseek-harness-desktop.git",
-    "commit": "6a63b9730b82cf4e858b9a11ac9783da9a5a0c3a",
-    "deepseekHarnessCommit": "687f282e8625c6b8d11ff58211a90524be2e4317",
-    "runtimeVersion": "0.2.1-rc.2"
+  "harness": {
+    "path": "deepseek-harness",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+    "tag": "dsh-v0.2.3-alpha.4",
+    "commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
+    "runtimeVersion": "0.2.3-alpha.4"
   },
   "plugins": [
     {
@@ -37,7 +37,8 @@
       "runtimeDependencies": {
         "@deepseek-ai/dsh-atomic-write": "0.2.1-rc.2",
         "@deepseek-ai/schemastery": "^3.18.5"
-      }
+      },
+      "officialBase": "retired"
     },
     {
       "id": "dsh-tokensapi-ui",
@@ -55,7 +56,8 @@
         "url": "https://github.com/TokensAPI/dsh-tokensapi-ui/releases/download/v0.2.31/dsh-tokensapi-ui-0.2.31.tgz",
         "sha256": "7dfc89ad7dce4dda201fab4aa651d1a946344607360d51cd936d1c756ea82210"
       },
-      "runtimeDependencies": {}
+      "runtimeDependencies": {},
+      "officialBase": "adapt"
     },
     {
       "id": "tokens-login",
@@ -67,7 +69,8 @@
       "package": "@tokensapi/dsh-login",
       "version": "0.1.14",
       "enabledByDefault": true,
-      "patch": "cordis.patch.yml"
+      "patch": "cordis.patch.yml",
+      "officialBase": "builtin"
     },
     {
       "id": "tokens-model-manager",
@@ -79,7 +82,8 @@
       "package": "@tokens/dsh-model-manager",
       "version": "0.2.32",
       "enabledByDefault": true,
-      "patch": "cordis.patch.yml"
+      "patch": "cordis.patch.yml",
+      "officialBase": "builtin"
     },
     {
       "id": "tokens-dsh-web-search",
@@ -94,7 +98,8 @@
       "patch": "cordis.patch.yml",
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
-      }
+      },
+      "officialBase": "adapt"
     },
     {
       "id": "tokens-loop-guard",
@@ -109,7 +114,8 @@
       "patch": "cordis.patch.yml",
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
-      }
+      },
+      "officialBase": "adapt"
     },
     {
       "id": "tokens-session-log",
@@ -124,7 +130,8 @@
       "patch": "cordis.patch.yml",
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
-      }
+      },
+      "officialBase": "adapt"
     }
   ]
 }
