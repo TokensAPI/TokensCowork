@@ -67,7 +67,8 @@ export function mainRestartChannel(source) {
     '      channels: [textures.channel, createTokensCoworkRestartChannel({\n'
     + '        // TokensCowork: the market\'s "Restart now"; the ordinary quit confirmation asks only when tasks run.\n'
     + '        quitting: isQuitting,\n'
-    + '        confirm: () => quitConfirmation.confirm(),\n'
+    // Annotated: an inferred return type would make main()'s inference circular (TS7022/7023).
+    + '        confirm: (): Promise<boolean> => quitConfirmation.confirm(),\n'
     + '        relaunch: () => { app.relaunch(); quitWithoutConfirmation() },\n'
     + '      })],\n',
     'host channels')

@@ -27,7 +27,7 @@ build/
    ├─ migration/  产品 Harness 目录 ~/.tokenscowork 与 0.7.x 数据迁移
    ├─ runtime/    模型请求运行时：输出上限（pi-ai patch 上叠加 hunk）
    ├─ session/    永久删除会话：产品 bundle 的宿主路由 + 右键菜单；dsh-agent 保留 AgentHandle
-   ├─ market/     产品插件市场源码（T0125 独立成插件仓库前暂放这里）
+   ├─ market/     产品市场 packages/dsh-market（@tokensapi/dsh-market）进 staging；插件页只留一个「插件」；Desktop 重启服务
    └─ plugins/    内置插件按 product.json pin 从子模块导入 + DSH 0.2.3 适配（T0126 回写插件仓库）
 ```
 
@@ -39,7 +39,8 @@ build/
 | `node build/build.mjs doctor` | 升级体检：在原样源码上逐条执行覆盖，列出 生效 / 无变化 / 失败；CI 每次演练先跑 |
 | `node build/build.mjs stage` | 只装配 staging（不安装） |
 | `node build/build.mjs refresh-lock` | 产品依赖或上游锁变化后重新生成 `product-lock.patch` |
-| `node build/build.mjs check` | 装配 + 安装 + 上游构建 + 市场构建 + 内置插件对账用例，不打包 |
+| `node build/build.mjs check` | 装配 + 安装 + 上游构建 + 市场类型检查 / 构建 / 用例 + 内置插件对账与重启通道用例，不打包 |
+| `node build/build.mjs market` | 同上到市场为止：市场包 packages/dsh-market 在固定 DSH 上的类型检查、构建与用例（CI：market-plugin.yml） |
 | `node build/build.mjs package --target win-x64` | 打包 + 安装包核对，产物与 SHA256SUMS 在 `.build/artifacts/<target>/` |
 | `node --test --test-concurrency=1 "build/**/*.test.mjs"` | 外层测试（执行器、迁移夹具、签名配置） |
 

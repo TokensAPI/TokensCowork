@@ -4,9 +4,12 @@
  * 用法：node build/pipeline/web-smoke.mjs --home <夹具 Harness 目录> --shots <截图目录>
  *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>]
  * 先 `node build/build.mjs check`。夹具目录会被重建；profile「web」装入与桌面端相同的
- * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装）。
+ * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装），另装一个旧版连接中心
+ * （npmjs 公开版本）并写入 0.7.x 迁移记录夹具。
  * 流程：登录网关（无 DeepSeek 欢迎 / 预览说明）→ 粘贴 API Key 进工作区 → 模型选择器 → 删除夹具会话
- * → 侧栏「插件」市场发现页。Key 只在页面输入框里使用，从不打印；只请求目录与模型列表，
+ * → 只有一个侧栏「插件」→ 插件页「发现」标签（带 Key 的受限插件）→ 0.7 迁移提示一键重装
+ * → 连接中心「可更新 → 更新」→「添加插件」打开「发现」；关键画面浅 / 深色各一张。
+ * Key 只在页面输入框里使用，从不打印；请求目录、模型列表与市场插件下载（经市场 Host），
  * 不发对话。结果打印为 JSON 行，截图存档。
  * ==================================================================== */
 import { spawn, spawnSync } from 'node:child_process'
@@ -55,11 +58,23 @@ for (const name of builtinPackages(product)) {
   if (file === undefined) throw new Error(`no tarball for ${name}`)
   dependencies[name] = `file:${join(tarballs, file).replaceAll('\\', '/')}`
 }
+// 市场夹具：连接中心装一个比市场当前答案旧的公开版本（npmjs，无需 Key），用来走「可更新 → 更新」。
+const OUTDATED = { name: '@tokensapi/dsh-connect', version: '2.7.0', title: '连接中心' }
+dependencies[OUTDATED.name] = OUTDATED.version
 const profile = join(home, 'profiles', 'web')
 mkdirSync(profile, { recursive: true })
 writeFileSync(join(profile, 'package.json'), `${JSON.stringify({
   name: 'dsh-profile-web', private: true, dependencies,
-  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product)] } },
+  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product), OUTDATED.name] } },
+}, undefined, 2)}\n`)
+// 0.7.x 迁移记录夹具（格式同 build/modules/migration）：旧 profile 里有连接中心（现已装，不提示）、
+// 智能图像编辑（带 Key 才可见，应提示重装）、已退役的版本更新插件（目录里没有，不提示）。
+const LEGACY_MISSING = { name: '@tokensapi/dsh-dark-image-edit', title: '智能图像编辑' }
+writeFileSync(join(home, 'tokenscowork-migration.json'), `${JSON.stringify({
+  schemaVersion: 1, migratedAt: '2026-12-10T00:00:00.000Z', from: 'fixture', copied: [], skipped: {},
+  legacyProfile: { found: true, name: 'desktop', archived: ['package.json'], dependencies: {
+    '@deepseek-ai/dsh-base': '0.2.1-rc.2', [OUTDATED.name]: '2.6.1', [LEGACY_MISSING.name]: '0.1.9', '@tokens/dsh-version-updates': '0.2.1',
+  } },
 }, undefined, 2)}\n`)
 writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
 // --force: the product tarballs keep one name per version, and pnpm would otherwise reuse an earlier pack's content.
@@ -179,6 +194,128 @@ const text = async () => (await page.locator('body').innerText().catch(() => '')
 const shot = name => page.screenshot({ path: join(shots, `${name}.png`) })
 const key = readKey(values['key-file'])
 
+/** 同一画面浅色 / 深色各截一张（界面跟随系统配色）。 */
+async function shotBoth(name) {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.waitForTimeout(400)
+  await shot(`${name}-light`)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.waitForTimeout(600)
+  await shot(`${name}-dark`)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.waitForTimeout(300)
+}
+
+const visible = (locator, timeout = 30_000) => locator.waitFor({ state: 'visible', timeout }).then(() => true).catch(() => false)
+const marketInstallations = () => page.evaluate(async () =>
+  (await (await fetch('/api/community-market/installations', { cache: 'no-store' })).json()).installations ?? [])
+
+/**
+ * 插件市场（T0125）：只有一个「插件」入口 → 官方插件页「发现」标签 → 带 Key 的受限插件 →
+ * 0.7 迁移提示一键重装（夹具迁移记录）→ 连接中心「可更新 → 更新」→ 「添加插件」打开「发现」。
+ */
+async function marketFlow() {
+  const plugins = page.locator('nav, aside').getByText('插件', { exact: true })
+  const entries = await plugins.count()
+  log('exactly one sidebar "插件" entry', entries === 1, entries)
+  await plugins.first().click({ timeout: 15_000 })
+  const discoverTab = page.getByRole('tab', { name: '发现', exact: true })
+  log('Plugins page has the Discover tab', await visible(discoverTab, 30_000))
+  const installedText = await text()
+  log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
+  await shot('04-plugins-installed')
+  await discoverTab.click()
+  const card = name => page.locator('.dshMarketCard', { hasText: name })
+  const t0 = Date.now()
+  const loaded = await visible(card(OUTDATED.title), 60_000)
+  log('Discover lists catalog cards', loaded, `${Date.now() - t0} ms`)
+  log('key-only plugin visible with the key', await visible(card(LEGACY_MISSING.title), 10_000), LEGACY_MISSING.title)
+
+  // 0.7 迁移提示：只列当前 profile 缺少、且目录里还有的旧插件。
+  const banner = page.locator('.dshMarketMigrationBanner')
+  const bannerShown = await visible(banner, 30_000)
+  const bannerText = bannerShown ? (await banner.innerText()).replace(/\s+/gu, ' ') : ''
+  log('0.7 migration prompt lists the missing catalog plugin only', bannerShown && bannerText.includes(LEGACY_MISSING.title)
+    && !bannerText.includes(OUTDATED.title) && !/version-updates|更新插件/u.test(bannerText), bannerText.slice(0, 160))
+  await shotBoth('05-discover-migration')
+  if (bannerShown) {
+    await banner.getByRole('button', { name: '一键重新安装' }).click()
+    const dialog = page.getByRole('dialog', { name: '重新安装 0.7 的插件' })
+    const rows = dialog.locator('.dshMarketMigrationList li')
+    const settledRows = async statuses => {
+      const all = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-status')))
+      return all.length > 0 && all.every(status => statuses.includes(status))
+    }
+    const deadline = Date.now() + 60_000
+    while (!await settledRows(['ready', 'failed']) && Date.now() < deadline) await page.waitForTimeout(500)
+    await shotBoth('06-migration-confirm')
+    const ready = await settledRows(['ready'])
+    log('migration preview answers a version for each plugin', ready, (await dialog.innerText()).replace(/\s+/gu, ' ').slice(0, 200))
+    if (ready) {
+      await dialog.getByRole('button', { name: '全部安装' }).click()
+      const installDeadline = Date.now() + 240_000
+      while (!await settledRows(['done', 'failed']) && Date.now() < installDeadline) await page.waitForTimeout(1000)
+      await shot('07-migration-done')
+      log('one-click reinstall installed every listed plugin', await settledRows(['done']),
+        (await dialog.innerText()).replace(/\s+/gu, ' ').slice(0, 200))
+      await dialog.getByRole('button', { name: '关闭' }).last().click().catch(() => {})
+      const installations = await marketInstallations()
+      log('reinstalled plugin is in the profile', installations.some(item => item.packageName === LEGACY_MISSING.name),
+        installations.map(item => `${item.packageName}@${item.version}`))
+      log('migration prompt gone after the answer', !await visible(banner, 3_000))
+    } else {
+      await dialog.getByRole('button', { name: '取消' }).click().catch(() => {})
+    }
+  }
+
+  // 连接中心：装的是旧版，卡片标「可更新」；详情里更新，确认框带更新说明。
+  const outdated = card(OUTDATED.title)
+  const updatable = await page.waitForFunction(title => [...document.querySelectorAll('.dshMarketCard')]
+    .some(node => node.textContent.includes(title) && node.getAttribute('data-state') === 'update'), OUTDATED.title, { timeout: 60_000 })
+    .then(() => true).catch(() => false)
+  log('outdated plugin card marked updatable', updatable, await outdated.getAttribute('data-state').catch(() => null))
+  await outdated.click()
+  const detail = page.getByRole('dialog', { name: OUTDATED.title })
+  const update = detail.getByRole('button', { name: `更新: ${OUTDATED.name}` })
+  const canUpdate = await visible(update, 60_000)
+  await page.waitForTimeout(1500)
+  await shotBoth('08-detail')
+  log('detail offers the update and "manage in Installed"', canUpdate
+    && await detail.getByRole('button', { name: '在「已安装」中管理' }).isVisible().catch(() => false))
+  if (canUpdate) {
+    await update.click()
+    const confirm = page.getByRole('dialog', { name: '确认更新插件' })
+    const confirmShown = await visible(confirm, 60_000)
+    await page.waitForTimeout(2500)
+    await shotBoth('09-update-confirm')
+    const confirmText = confirmShown ? (await confirm.innerText()).replace(/\s+/gu, ' ') : ''
+    log('update confirmation names the target version', confirmShown && /→|2\.\d+\.\d+/u.test(confirmText), confirmText.slice(0, 200))
+    if (confirmShown) {
+      await confirm.getByRole('button', { name: '确认更新' }).click()
+      const updated = await page.waitForFunction(async name => {
+        const response = await fetch('/api/community-market/installations', { cache: 'no-store' })
+        const item = (await response.json()).installations?.find(value => value.packageName === name)
+        return item !== undefined && item.version !== '2.7.0'
+      }, OUTDATED.name, { timeout: 240_000, polling: 3000 }).then(() => true).catch(() => false)
+      const after = (await marketInstallations()).find(item => item.packageName === OUTDATED.name)
+      await page.waitForTimeout(1500)
+      await shot('10-after-update')
+      log('update installed the market answer', updated, after === undefined ? 'missing' : `${after.packageName}@${after.version}`)
+    }
+  }
+
+  // 「添加插件」打开「发现」，没有 npm / Git / 路径安装菜单。
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: '已安装', exact: true }).click()
+  await page.waitForTimeout(800)
+  const add = page.getByRole('button', { name: '添加插件', exact: true })
+  const addShown = await visible(add, 10_000)
+  const addMenu = await page.getByRole('button', { name: /选择添加插件方式|Choose how to add a plugin/u }).count()
+  if (addShown) await add.click()
+  const selected = await page.getByRole('tab', { name: '发现', exact: true }).getAttribute('aria-selected').catch(() => null)
+  log('"添加插件" opens Discover, no spec installer menu', addShown && addMenu === 0 && selected === 'true', { addMenu, selected })
+}
+
 try {
   await page.goto(url, { waitUntil: 'load', timeout: 120_000 })
   const gateway = page.getByText('登录 TokensAPI', { exact: true }).first()
@@ -270,18 +407,7 @@ try {
       }
     }
 
-    const plugins = page.locator('nav, aside').getByText('插件', { exact: true })
-    log('sidebar plugin entries', await plugins.count() > 0, await plugins.count())
-    await plugins.first().click({ timeout: 15_000 })
-    const card = page.getByText('连接中心').first()
-    const t0 = Date.now()
-    const loaded = await card.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false)
-    await page.waitForTimeout(1500)
-    await shot('04-plugins-discover')
-    log('market discover lists catalog cards', loaded, `${Date.now() - t0} ms`)
-    const market = await text()
-    log('key-only plugins visible with the key', ['润洲', '航班', '暗房'].some(name => market.includes(name)),
-      ['润洲', '航班', '暗房'].filter(name => market.includes(name)))
+    await marketFlow()
   }
 } finally {
   // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126），不判失败。
