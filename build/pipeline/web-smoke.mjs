@@ -224,7 +224,7 @@ async function marketFlow() {
   const installedText = await text()
   log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
   await page.waitForTimeout(4000)
-  await shot('04-plugins-installed')
+  await shot('10-plugins-installed')
   await discoverTab.click()
   const card = name => page.locator('.dshMarketCard', { hasText: name })
   const t0 = Date.now()
@@ -263,7 +263,7 @@ async function marketFlow() {
   const update = detail.getByRole('button', { name: `更新: ${OUTDATED.name}` })
   const canUpdate = await visible(update, 60_000)
   await page.waitForTimeout(1500)
-  await shotBoth('06-detail')
+  await shotBoth('12-detail')
   log('detail offers the update and "manage in Installed"', canUpdate
     && await detail.getByRole('button', { name: '在「已安装」中管理' }).isVisible().catch(() => false))
   if (canUpdate) {
@@ -271,7 +271,7 @@ async function marketFlow() {
     const confirm = confirmDialog('确认更新插件')
     const confirmShown = await visible(confirm, 60_000)
     await page.waitForTimeout(2500)
-    await shotBoth('07-update-confirm')
+    await shotBoth('13-update-confirm')
     const confirmText = confirmShown ? await flat(confirm) : ''
     const target = /→ v(\d+\.\d+\.\d+)/u.exec(confirmText)?.[1]
     log('update confirmation names the target version and its notes', confirmShown && target !== undefined && confirmText.includes('更新了什么'),
@@ -282,7 +282,7 @@ async function marketFlow() {
       // The operation has settled once its confirmation dialog closes.
       await confirm.waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => {})
       await page.waitForTimeout(1500)
-      await shot('08-after-update')
+      await shot('14-after-update')
       const after = list?.find(item => item.packageName === OUTDATED.name)
       log('update installed the market answer', after !== undefined && (target === undefined || after.version === target),
         after === undefined ? `not updated: ${(await flat(confirm)).slice(-240)}` : `${after.packageName}@${after.version}`)
@@ -311,7 +311,7 @@ async function marketFlow() {
   const secondPrompt = await visible(banner, 60_000) ? await flat(banner) : ''
   log('migration prompt now lists both missing plugins', secondPrompt.includes(OUTDATED.title) && secondPrompt.includes(LEGACY_MISSING.title),
     secondPrompt.slice(0, 160))
-  await shotBoth('05-discover-migration')
+  await shotBoth('11-discover-migration')
   if (secondPrompt !== '') {
     await banner.getByRole('button', { name: '一键重新安装' }).click()
     const dialog = confirmDialog('重新安装 0.7 的插件')
@@ -323,12 +323,12 @@ async function marketFlow() {
       return all.length > 0 && all.every(status => allowed.includes(status))
     }
     for (const deadline = Date.now() + 60_000; Date.now() < deadline && !await settled(['ready', 'failed']);) await page.waitForTimeout(500)
-    await shotBoth('09-migration-confirm')
+    await shotBoth('15-migration-confirm')
     log('migration preview answers a version or a reason for each plugin', await settled(['ready', 'failed']), await flat(dialog))
     if ((Object.values(await statuses())).includes('ready')) {
       await dialog.getByRole('button', { name: '全部安装' }).click()
       for (const deadline = Date.now() + 300_000; Date.now() < deadline && !await settled(['done', 'failed']);) await page.waitForTimeout(1000)
-      await shot('10-migration-done')
+      await shot('16-migration-done')
       const result = await statuses()
       log('one-click reinstall installs every compatible plugin', result[OUTDATED.name] === 'done', await flat(dialog))
       const list = await marketInstallations()
