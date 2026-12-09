@@ -300,3 +300,22 @@ test('wrong paths are 404, other methods 405; GitHub unreadable or a broken feed
   globalThis.fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed') })
   assert.equal((await other.feedOf()).status, 503)
 })
+
+test('the console tells the two bases apart and shows which targets an official release can reach; same rollout operations', async t => {
+  const { release, admin } = fixture(t, { releases: [releaseOf('0.7.24', []), releaseOf('0.8.0'), releaseOf('0.8.1', ['mac-arm64'])] })
+  await release('0.7.24', { status: 'full' })
+  await release('0.8.0', { status: 'rolling', percent: 5, earlyUsers: [501] })
+  const list = await admin('GET', '/app-releases')
+  assert.deepEqual(list.json.items.map(item => [item.version, item.base, item.status]), [['0.8.0', 'official', 'rolling'], ['0.7.24', 'legacy', 'full']])
+  const available = await admin('GET', '/app-releases/available')
+  assert.deepEqual(available.json.items.map(item => [item.version, item.base]), [['0.8.1', 'official'], ['0.8.0', 'official'], ['0.7.24', 'legacy']])
+  const briefs = await admin('GET', '/app-releases/info')
+  assert.deepEqual(briefs.json.items.map(item => item.base), ['official', 'official', 'legacy'])
+  const info = await admin('GET', '/app-releases/0.8.1/info')
+  assert.deepEqual([info.json.base, info.json.feeds], ['official', ['mac-arm64']])
+  assert.deepEqual((await admin('GET', '/app-releases/0.8.0/info')).json.feeds, ['win-x64', 'mac-arm64'])
+  // Feeds and blockmaps are not installers.
+  assert.deepEqual((await admin('GET', '/app-releases/0.8.0/info')).json.installers.map(item => item.name),
+    ['TokensCowork-0.8.0-win-x64.exe', 'TokensCowork-0.8.0-mac-arm64.dmg', 'TokensCowork-0.8.0-mac-arm64.zip'])
+  assert.deepEqual((await admin('GET', '/app-releases/0.7.24/info')).json.feeds, [])
+})

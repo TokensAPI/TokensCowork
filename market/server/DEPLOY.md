@@ -50,6 +50,31 @@ location = /v1/session-logs {
 
 没加这一段之前，超过 1 MiB 的批次会被 Nginx 回 `413`，客户端会把单批减半重发，日志照样能传完，只是批数变多。
 
+### 应用更新源 download.tokensapi.ai（0.8.0 起）
+
+官方底座的 TokensCowork（0.8.0 起）把更新源写死为 `https://download.tokensapi.ai`，请求
+`/dsh-desk/feeds/<target>/<渠道>.yml`（见 SERVICE-API.md「应用更新源」）。这个域名只需要把这一个前缀
+代理到市场；安装包与 blockmap 不经过它（yml 里是 GitHub Release 的下载地址）：
+
+```nginx
+server {
+    server_name download.tokensapi.ai;
+    # listen 443 ssl; 证书配置同 market.tokensapi.ai
+    location /dsh-desk/feeds/ {
+        proxy_pass http://127.0.0.1:4880;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        client_max_body_size 1k;
+    }
+    location / { return 404; }
+}
+```
+
+回答因人而异（灰度），响应带 `Cache-Control: no-store`；这个前缀前面**不要加 CDN 缓存**。
+上线前（需用户同意）先在服务器上用 `curl -H 'x-client-version: 0.0.1' https://download.tokensapi.ai/dsh-desk/feeds/win-x64/stable.yml`
+确认返回 `version: "0.0.1"` 一类的 YAML。
+
 Registry 域名继续代理到 4873。TLS、DNS 和 Nginx 由运维维护，不在市场 CI 中修改。
 不要再使用两个服务共用 npm 域名的旧分流规则。
 

@@ -2,7 +2,7 @@ import { reply } from '../http/response.js'
 import { validOrganizationId } from './organizations.js'
 import { invalid } from './plugins.js'
 import { auditStatements } from './audit.js'
-import { APP_RELEASES_URL, releaseList, releaseEntry, releaseVersion, briefInfo, fullInfo } from './app-release-notes.js'
+import { APP_RELEASES_URL, releaseList, releaseEntry, releaseVersion, briefInfo, fullInfo, baseOf } from './app-release-notes.js'
 import { RELEASE, CLIENT_VERSION, parseVersion as parse, compareVersions, newestFirst, rolloutBucket, rolloutCaller as caller, pickVersion,
   displayNames, userView, noteOK, changeRollout } from './rollouts.js'
 
@@ -163,7 +163,7 @@ export async function listAppReleases(env, now = Date.now()) {
   const versions = installed.filter(row => parse(row.version)).map(row => ({ version: row.version, count: row.n })).sort(newestFirst)
   return {
     items: rows.map(row => ({
-      version: row.version, status: row.status, percent: row.percent, note: row.note,
+      version: row.version, base: baseOf(row.version), status: row.status, percent: row.percent, note: row.note,
       early: list(row.version, 'early'), hold: list(row.version, 'hold'),
       earlyUsers: people(row.version, 'early'), holdUsers: people(row.version, 'hold'),
       offered: (installs.get(row.version) ?? 0) + (waiting.get(row.version) ?? 0), upgraded: installs.get(row.version) ?? 0,
@@ -239,7 +239,7 @@ function publishedVersions(list) {
 export async function availableAppReleases(env) {
   let list
   try { list = await releaseList(env, { fresh: true }) } catch { throw invalid('GitHub 发布列表暂时读不到，请直接填写版本号', 503) }
-  return { items: publishedVersions(list).slice(0, 50).map(entry => ({ version: releaseVersion(entry), prerelease: entry.prerelease === true,
+  return { items: publishedVersions(list).slice(0, 50).map(entry => ({ version: releaseVersion(entry), base: baseOf(releaseVersion(entry)), prerelease: entry.prerelease === true,
     publishedAt: typeof entry.published_at === 'string' ? entry.published_at : null })) }
 }
 

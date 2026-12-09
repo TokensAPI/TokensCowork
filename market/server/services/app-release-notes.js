@@ -173,7 +173,7 @@ export function releaseComponents(body) {
 /** The installers attached to the release (checksums and manifests left out). */
 export function releaseInstallers(entry) {
   return (Array.isArray(entry?.assets) ? entry.assets : [])
-    .filter(asset => asset && typeof asset.name === 'string' && !/\.(?:txt|json|sig|asc|sha256)$/iu.test(asset.name))
+    .filter(asset => asset && typeof asset.name === 'string' && !/\.(?:txt|json|sig|asc|sha256|yml|blockmap)$/iu.test(asset.name))
     .map(asset => ({
       name: asset.name.slice(0, 200),
       size: Number.isSafeInteger(asset.size) ? asset.size : null,
@@ -186,17 +186,26 @@ const publishedAt = entry => (typeof entry.published_at === 'string' ? entry.pub
 
 /** One line per published stable-format version, newest list order kept: for the list of rollouts. */
 export function briefInfo(entry) {
-  return { version: releaseVersion(entry), prerelease: entry.prerelease === true, publishedAt: publishedAt(entry), summary: releaseSummary(entry.body) }
+  const version = releaseVersion(entry)
+  return { version, base: baseOf(version), prerelease: entry.prerelease === true, publishedAt: publishedAt(entry), summary: releaseSummary(entry.body) }
 }
 
-/** Everything the detail page shows about one version. */
+/** 'official' for the official-base line (0.8.0+, updated through the feed), 'legacy' for 0.7.x and earlier. */
+export const baseOf = version => (officialBase(version) ? 'official' : 'legacy')
+
+/**
+ * Everything the detail page shows about one version. `feeds` are the targets whose update feed
+ * the release carries (official base only; an official version missing one cannot reach that target).
+ */
 export function fullInfo(entry) {
+  const brief = briefInfo(entry)
   return {
-    ...briefInfo(entry),
+    ...brief,
     name: typeof entry.name === 'string' ? plainText(entry.name) : '',
     url: typeof entry.html_url === 'string' && GITHUB.test(entry.html_url) ? entry.html_url : null,
     highlights: releaseHighlights(entry.body),
     components: releaseComponents(entry.body),
     installers: releaseInstallers(entry),
+    feeds: brief.base === 'official' ? feedTargets(entry, brief.version) : [],
   }
 }

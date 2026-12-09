@@ -302,8 +302,8 @@ test('the versions to pick from come from the GitHub release list; unreadable is
   assert.equal(status, 200)
   assert.deepEqual(fetched, [APP_RELEASES_URL])
   assert.deepEqual(json.items, [
-    { version: '0.7.19', prerelease: false, publishedAt: '2026-11-21T15:52:12Z' },
-    { version: '0.7.18', prerelease: true, publishedAt: '2026-11-18T11:13:53Z' },
+    { version: '0.7.19', base: 'legacy', prerelease: false, publishedAt: '2026-11-21T15:52:12Z' },
+    { version: '0.7.18', base: 'legacy', prerelease: true, publishedAt: '2026-11-18T11:13:53Z' },
   ])
   globalThis.fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed') })
   assert.equal((await admin('GET', '/app-releases/available')).status, 503)

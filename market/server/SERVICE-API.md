@@ -16,7 +16,7 @@
 
 `/v1/plugins`、`/roster.json`、`/source.json`、`/registry/*` 是给桌面端的消费接口，不在本文范围内，形状保持不变。
 插件版本的更新说明 `GET /v1/plugins/:pluginId/notes` 是新增的客户端接口，见下文「插件更新说明」。
-会话日志上传 `POST /v1/session-logs` 也是客户端接口，见下文「会话日志」；应用更新检查 `GET /v1/app/update` 见下文「应用版本发布」。
+会话日志上传 `POST /v1/session-logs` 也是客户端接口，见下文「会话日志」；应用更新检查 `GET /v1/app/update`（0.7.x）与官方底座的更新源 `GET /dsh-desk/feeds/<target>/<渠道>.yml`（0.8.0 起）见下文「应用版本发布」「应用更新源」。
 插件打开「灰度发布」后，`/v1/plugins` 的 `latestVersion` 与 `/registry/*` 包元数据的 `dist-tags.latest` 按调用者回答，见下文「插件版本发布」；开关关着时一切照旧。
 
 ## TokensAPI 接入速查
@@ -429,12 +429,12 @@ PUT /api/v1/users/102/grants
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/app-releases` | `{ items, installations }`。`items` 按版本号从高到低：`{ version, status, percent, note, early, hold, earlyUsers, holdUsers, offered, upgraded, createdAt, updatedAt }`，`early` / `hold` 是组织号；`earlyUsers` / `holdUsers` 是用户 `{ id, name, organization? }`（名称先按「用户」名录、再按 TokensAPI 查得，查不到为 `null`；`organization` 为 TokensAPI 当前给出的所属组织，`null` = 不属于组织，查不到时省略）。`installations` 为 `{ days: 7, total, versions: [{ version, count }] }`：最近 7 天检查过更新的安装按当前版本计数 |
+| GET | `/app-releases` | `{ items, installations }`。`items` 按版本号从高到低：`{ version, base, status, percent, note, early, hold, earlyUsers, holdUsers, offered, upgraded, createdAt, updatedAt }`，`early` / `hold` 是组织号；`earlyUsers` / `holdUsers` 是用户 `{ id, name, organization? }`（名称先按「用户」名录、再按 TokensAPI 查得，查不到为 `null`；`organization` 为 TokensAPI 当前给出的所属组织，`null` = 不属于组织，查不到时省略）。`installations` 为 `{ days: 7, total, versions: [{ version, count }] }`：最近 7 天检查过更新的安装按当前版本计数。`base` 为 `official`（0.8.0 起的官方底座，客户端走下文「应用更新源」）或 `legacy`（0.7.x 及更早，客户端走 `/v1/app/update`），两者灰度操作相同 |
 | POST | `/app-releases` | `{ version, note? }` 新建草稿（比例 0）。版本号须为稳定版 `x.y.z`（前缀 `v` 会去掉），重复 `409` |
-| GET | `/app-releases/available` | `{ items: [{ version, prerelease, publishedAt }] }`：GitHub 发布列表 `https://tokensapi.github.io/TokensCowork/releases.json` 里稳定格式的版本，新的在前，最多 50 个；每次都重新读取；读不到 `503`，后台改为手填 |
-| GET | `/app-releases/info` | `{ items: [{ version, prerelease, publishedAt, summary }] }`：同一份发布列表里各版本的一行信息，`summary` 是发布说明标题下第一段的纯文本（没有为 `""`）。新的在前，最多 100 个；读不到 `503` |
+| GET | `/app-releases/available` | `{ items: [{ version, base, prerelease, publishedAt }] }`：GitHub 发布列表 `https://tokensapi.github.io/TokensCowork/releases.json` 里稳定格式的版本，新的在前，最多 50 个；每次都重新读取；读不到 `503`，后台改为手填 |
+| GET | `/app-releases/info` | `{ items: [{ version, base, prerelease, publishedAt, summary }] }`：同一份发布列表里各版本的一行信息，`summary` 是发布说明标题下第一段的纯文本（没有为 `""`）。新的在前，最多 100 个；读不到 `503` |
 | GET | `/app-releases/:version` | 列表里的一项，另附 `installations`；没有这个版本 `404` |
-| GET | `/app-releases/:version/info` | 这一版的发布信息：`{ version, prerelease, publishedAt, summary, name, url, highlights: [{ title, items }], components: [{ name, version }], installers: [{ name, size, url }] }`。`highlights` 取发布说明中文部分「## 本次更新」下的 `###` 小节与 `-` 条目，按原顺序（小节之前的条目归入 `title` 为空的一节）；`components` 取「内置组件与插件」表；`installers` 是附件里的安装包（不含校验和与清单）。全部只取纯文本，不渲染 Markdown。GitHub 上没有这一版 `404`，版本号格式不对 `400`，读不到 `503` |
+| GET | `/app-releases/:version/info` | 这一版的发布信息：`{ version, base, prerelease, publishedAt, summary, name, url, highlights: [{ title, items }], components: [{ name, version }], installers: [{ name, size, url }], feeds }`。`highlights` 取发布说明中文部分「## 本次更新」下的 `###` 小节与 `-` 条目，按原顺序（小节之前的条目归入 `title` 为空的一节）；`components` 取「内置组件与插件」表；`installers` 是附件里的安装包（不含校验和、清单、更新清单 `.yml` 与 `.blockmap`）；`feeds` 是 Release 带了更新清单的平台（`win-x64` / `mac-arm64` / `mac-x64`，`legacy` 恒为 `[]`）。全部只取纯文本，不渲染 Markdown。GitHub 上没有这一版 `404`，版本号格式不对 `400`，读不到 `503` |
 | PATCH | `/app-releases/:version` | 任意组合 `{ status?, percent?, note?, early?, hold?, earlyUsers?, holdUsers? }`：`status` 为 `draft` / `rolling` / `paused` / `full`；`percent` 0-100 整数；四份名单各自整体替换，组织须已登记，同一组织、同一用户不能同时在先发和暂缓。新加入名单的用户须在「用户」名录里或 TokensAPI 查得到：查不到 `400`（「TokensAPI 中没有用户 #…」；未配置 TokensAPI 用户搜索时只认名录里的用户），TokensAPI 暂时不可用 `503`；已在名单上的用户不再核对。改为 `full` 时比例固定为 100（同时给出别的比例 `400`）；已开始发布的版本不能改回 `draft`（`409`），暂停即可；从暂停改回发布中保留原比例 |
 | DELETE | `/app-releases/:version` | 只能删草稿，其他状态 `409` |
 
@@ -448,6 +448,40 @@ PUT /api/v1/users/102/grants
 用户名单存于 `app_release_rollout_users`（迁移 014，版本 + 用户号 + 先发 / 暂缓），与组织名单 `app_release_rollout_orgs`（迁移 013）分开。
 
 与发版流程的衔接：灰度期间新版本在 GitHub 上保持**预发布**，老客户端（只认稳定版）看不到它；全量后仍按原流程转为稳定版（需要用户点头）。
+
+### 应用更新源（0.8.0 起，官方底座）
+
+0.8.0 起的 TokensCowork 用官方 DeepSeek Harness 桌面端自带的 electron-updater 更新，更新源为
+`https://download.tokensapi.ai`（反代见 DEPLOY.md）。市场不放静态文件，而是按上面**同一套版本发布记录与规则**为每个调用者生成 yml。
+
+**请求** `GET /dsh-desk/feeds/<target>/<渠道文件>`（匿名，`HEAD` 同样回答，其他方法 `405`）：
+
+- `target`：`win-x64`、`mac-arm64`、`mac-x64`；渠道文件：Windows `stable.yml` / `develop.yml` / `nightly.yml`，macOS `stable-mac.yml` / `develop-mac.yml` / `nightly-mac.yml`。其他组合 `404`（更新器报「找不到渠道文件」）。渠道只用于找文件，**不改变回答**。
+- 请求头（官方客户端只在 yml 请求上发送）：`x-client-device-id`（安装的 `.updaterId` UUID；缺时用 `x-user-staging-id`）= 分桶用的安装标识；`x-client-version` = 当前版本；可选 `Authorization: Bearer <Key>`（官方客户端目前不带，带了才按账号 / 组织名单）；可选 `X-Client-Locale`（否则看 `Accept-Language`）决定更新说明语言。其余 `x-client-*`、`x-dsh-config-version` 只是客户端标识，不影响回答。
+- 规则与 `/v1/app/update` 完全相同（用户暂缓 → 用户先发 → 组织暂缓 → 组织先发 → 比例；全量人人给；草稿、暂停谁都不给；几个版本成立给最高的；只给严格高于当前版本的）。分桶 `SHA-256(设备 ID + ":" + 版本号)`，与 0.7.x 的安装标识分桶同一算法。没有设备 ID 的请求不分桶，只拿全量版本。手动检查与后台检查是同一个请求，回答相同。
+- 只考虑 **0.8.0 及以上**、且 GitHub Release `v<版本>` 带有该平台更新清单 `TokensCowork-<版本>-<target>.yml` 的版本；0.7.x 永远不出现在这里。
+
+**响应** `200`，`Content-Type: text/yaml; charset=utf-8`，`Cache-Control: no-store`：
+
+```yaml
+version: "0.8.1"
+files:
+  - url: "https://github.com/TokensAPI/TokensCowork/releases/download/v0.8.1/TokensCowork-0.8.1-win-x64.exe"
+    sha512: "<base64>"
+    size: 331783556
+path: "https://github.com/TokensAPI/TokensCowork/releases/download/v0.8.1/TokensCowork-0.8.1-win-x64.exe"
+sha512: "<base64>"
+releaseDate: "2026-12-09T21:00:00.000Z"
+releaseNotes: "<摘要>\n\n### ✨ 新功能\n- …"
+```
+
+- `files`、`sha512`、`size`（及 `blockMapSize`，若有）原样取自 Release 里的更新清单（electron-builder 输出，市场读一次、缓存 1 小时）；相对文件名补成同一 Release 的 GitHub 下载地址（必须是该 Release 的附件），绝对地址须为 https。**不输出 `stagingPercentage`**：灰度已在服务端按人决定，客户端若再按比例筛会二次过滤。
+- `releaseNotes`：Release 正文的纯文本要点——中文为标题下第一段摘要 + 「## 本次更新」的小节与条目；英文（`en*`）为「## What's New」的小节与条目，没有英文时退回中文；最多 8000 字。
+- 没有可给的版本：`version: "<x-client-version>"` 与 `files: []`（没带版本头则为 `"0.0.0"`），更新器判定为已是最新。
+- Release 列表或更新清单读不到、清单格式不对（版本号不符、缺 sha512 / size、引用了 Release 里没有的文件）：`503`，更新器显示检查失败，不会误报已是最新。
+- 每次带设备 ID 和版本的检查与 `/v1/app/update` 一样写入安装记录（设备 ID 作安装标识，平台 / 架构取自 `target`），后台计数包含 0.8.x 的安装。
+
+**安装包与差分**：yml 里的地址指向 GitHub Release 附件（302 到 release-assets.githubusercontent.com，单段 `Range` 返回 `206`）。差分下载时更新器把新文件 URL 中的新版本号换成当前版本号再加 `.blockmap` 取旧 blockmap，所以**每个 0.8.x Release 都要保留安装包（macOS 为 zip）对应的 `.blockmap`**。注意 GitHub 对多段 `Range`（`bytes=a-b, c-d`）回 `501`，而官方客户端默认用多段请求，详见 T0127 回执的存放结论。
 
 ### 插件版本发布
 

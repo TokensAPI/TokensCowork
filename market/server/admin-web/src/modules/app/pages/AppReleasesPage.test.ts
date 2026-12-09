@@ -16,18 +16,19 @@ const ORGS = [
   { id: 102, name: '澄海设计', enabled: true },
 ]
 const release = (fields: Partial<AppRelease>): AppRelease => ({
-  version: '0.8.0', status: 'draft', percent: 0, note: '', early: [], hold: [], earlyUsers: [], holdUsers: [], offered: 0, upgraded: 0, createdAt: 1, updatedAt: 1, ...fields,
+  version: '0.8.0', base: 'legacy', status: 'draft', percent: 0, note: '', early: [], hold: [], earlyUsers: [], holdUsers: [], offered: 0, upgraded: 0, createdAt: 1, updatedAt: 1, ...fields,
 })
 const INSTALLS = { days: 7, total: 40, versions: [{ version: '0.8.0', count: 10 }, { version: '0.7.19', count: 30 }] }
 const BRIEFS = [
-  { version: '0.8.0', prerelease: true, publishedAt: '2026-11-25T00:00:00Z', summary: '更新提醒不再每次弹窗。' },
-  { version: '0.7.19', prerelease: false, publishedAt: '2026-11-21T00:00:00Z', summary: '修复长对话被截断。' },
+  { version: '0.8.0', base: 'legacy' as const, prerelease: true, publishedAt: '2026-11-25T00:00:00Z', summary: '更新提醒不再每次弹窗。' },
+  { version: '0.7.19', base: 'legacy' as const, prerelease: false, publishedAt: '2026-11-21T00:00:00Z', summary: '修复长对话被截断。' },
 ]
 const INFO = {
   ...BRIEFS[0], name: 'TokensCowork v0.8.0', url: 'https://github.com/TokensAPI/TokensCowork/releases/tag/v0.8.0',
   highlights: [{ title: '新功能', items: ['一', '二', '三', '四'] }, { title: '问题修复', items: ['五', '六', '七'] }],
   components: [{ name: 'Desktop', version: '2.1.0' }],
   installers: [{ name: 'TokensCowork-0.8.0-windows-amd64-installer.exe', size: 271_000_000, url: 'https://github.com/TokensAPI/TokensCowork/releases/download/v0.8.0/a.exe' }],
+  feeds: [] as string[],
 }
 
 // The market's own users, listed in the 用户 tab before anything is typed.
@@ -190,6 +191,20 @@ describe('one version', () => {
     await settle()
     expect(page.find('section[aria-labelledby="release-info-title"]').text()).toContain('读不到这个版本的信息。')
     expect(page.find('.scope-early').exists()).toBe(true)
+  })
+
+  it('marks the official-base versions and says which targets their update feed reaches', async () => {
+    market([release({ version: '0.8.1', base: 'official', status: 'rolling', percent: 5 }), release({ version: '0.7.24', status: 'full', percent: 100 })], (path) =>
+      path === '/api/v1/app-releases/0.8.1/info' ? { body: { ...INFO, version: '0.8.1', base: 'official', feeds: ['win-x64', 'mac-arm64'] } } : undefined)
+    const page = await start()
+    expect(rows(page).map((row) => row[0])).toEqual(['0.8.1新底座', '0.7.24'])
+    await router.push('/app-releases/0.8.1')
+    await settle()
+    expect(page.find('.page-header').text()).toContain('新底座')
+    expect(page.find('[data-test="release-feeds"]').text()).toBe('更新源：缺 macOS x64 的更新清单，这些平台的应用收不到这个版本')
+    await router.push('/app-releases/0.7.24')
+    await settle()
+    expect(page.find('[data-test="release-feeds"]').exists()).toBe(false)
   })
 
   it('adds an organization and a user to a list and saves a draft without asking', async () => {
