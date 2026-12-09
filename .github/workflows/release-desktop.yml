@@ -156,6 +156,21 @@ jobs:
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: node build/build.mjs package --target "${{ matrix.target }}" --build-version "${{ needs.metadata.outputs.build_version }}"
 
+      - name: 检查 · macOS 签名、公证票据与 Gatekeeper
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find .build/official/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts -maxdepth 2 -name 'TokensCowork.app' -type d | head -n 1)"
+          test -n "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=2 "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier)='
+          spctl --assess --type execute --verbose=4 "$app"
+          xcrun stapler validate "$app"
+          dmg="$(ls .build/artifacts/${{ matrix.target }}/*.dmg)"
+          hdiutil verify "$dmg"
+          xcrun stapler validate "$dmg"
+
       - name: 检查 · 从 0.7.x 升级替换与卸载保留数据（Windows）
         if: matrix.target == 'win-x64'
         shell: pwsh

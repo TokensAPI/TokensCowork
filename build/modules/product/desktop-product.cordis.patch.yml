@@ -69,3 +69,9 @@
 # "DeepSeek Harness Web GUI" and its checkout, which this product does not ship.
 - id: harness-dev-context
   disabled: true
+
+# Office conversions: a cold LibreOffice start on slower machines (GitHub's Intel
+# macOS runner, older Intel Macs) exceeds the 60 s default; allow 150 s.
+- id: office-kit
+  config:
+    timeoutMs: 150000
