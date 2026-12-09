@@ -468,3 +468,42 @@ test('「按人看」: an organization\'s app lists, and the version range the u
   const nine = (await admin('GET', '/organizations/9/rollouts')).json
   assert.deepEqual(nine.app, { lists: [], version: { certain: '0.8.0', possible: '0.9.0' } })
 })
+
+// The 0.7.x update plugin's contract, pinned to the byte: status, the exact body text and the
+// headers, across every rule, so later work on the official-base feed cannot change it unnoticed.
+test('GET /v1/app/update answers byte for byte as before (the 0.7.x contract)', async t => {
+  const { env, release } = fixture(t)
+  await release('0.7.18', { status: 'full' })
+  await release('0.8.0', { status: 'rolling', percent: 10, early: [9], hold: [7], earlyUsers: [503] })
+  await release('0.9.0', { status: 'rolling', percent: 0, earlyUsers: [502] })
+  await release('0.9.1', { early: [9] })
+  await release('0.9.2', { status: 'rolling', percent: 100 })
+  const raw = async (query, { id = INSTALL.low, key, method = 'GET' } = {}) => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/v1/app/update?${query}`, { method,
+      headers: { ...(id ? { 'X-Installation-Id': id } : {}), ...(key ? { Authorization: `Bearer ${key}` } : {}) } }), env, {})
+    return [response.status, await response.text(), [...response.headers].map(([name, value]) => `${name}: ${value}`).join('\n')]
+  }
+  const json = 'cache-control: no-store\ncontent-type: application/json; charset=utf-8\nvary: Authorization, Cookie'
+  const cases = [
+    [['version=0.7.19&platform=win32&arch=x64'], [200, '{"version":"0.9.2"}', json]],
+    [['version=0.9.2'], [200, '{"version":null}', json]],
+    [['version=0.8.0', { key: 'sk-nine' }], [200, '{"version":"0.9.2"}', json]],
+    [['version=0.7.19&manual=1', { key: 'sk-seven' }], [200, '{"version":"0.9.2"}', json]],
+    [['version=', {}], [400, '{"error":"缺少 version"}', json]],
+    [['version=0.7.19', { id: 'nope' }], [400, '{"error":"缺少或无效的 X-Installation-Id（应为 UUID）"}', json]],
+    [['version=0.7.19&arch=x 64'], [400, '{"error":"arch 无效"}', json]],
+    [['version=0.7.19', { method: 'POST' }], [405, '{"error":"method not allowed"}', json]],
+  ]
+  for (const [args, expected] of cases) assert.deepEqual(await raw(...args), expected, args[0])
+  // With 0.9.2 gone back to nobody (paused), each rule answers on its own.
+  await env.MARKET_DB.prepare("UPDATE app_release_rollouts SET status='paused' WHERE version='0.9.2'").run()
+  const rules = [
+    [['version=0.7.17', { key: 'sk-seven', id: INSTALL.low }], '{"version":"0.7.18"}'],
+    [['version=0.7.19', { key: 'sk-nine', id: INSTALL.high }], '{"version":"0.9.0"}'],
+    [['version=0.7.19', { key: 'sk-alone', id: INSTALL.high }], '{"version":"0.8.0"}'],
+    [['version=0.7.19', { id: INSTALL.low }], '{"version":"0.8.0"}'],
+    [['version=0.7.19', { id: INSTALL.high }], '{"version":null}'],
+    [['version=0.7.17', { id: INSTALL.high }], '{"version":"0.7.18"}'],
+  ]
+  for (const [args, body] of rules) assert.deepEqual(await raw(...args), [200, body, json], JSON.stringify(args))
+})
