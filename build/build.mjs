@@ -94,7 +94,8 @@ async function main() {
       await stage()
       return
     case 'doctor': {
-      const results = await prepareStage({ audit: true, lock: false })
+      // 体检用独立 staging，不重置已构建的 .build/official。
+      const results = await prepareStage({ audit: true, lock: false, stage: `${stageRoot}-doctor` })
       const mark = { changed: '✔ 生效', unchanged: '○ 无变化', failed: '✖ 失败', skipped: '· 跳过' }
       for (const result of results) console.log(`${(mark[result.status] ?? result.status).padEnd(6)} ${result.id}${result.error ? `\n        ${result.error}` : ''}`)
       process.exitCode = results.some(result => result.status === 'failed') ? 1 : 0

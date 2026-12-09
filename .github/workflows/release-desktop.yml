@@ -136,13 +136,14 @@ jobs:
       - name: 准备 · 工具链情况
         shell: bash
         run: |
-          node --version; pnpm --version
+          # 仓库根是 yarn 项目，pnpm 只能在 deepseek-harness（及 staging）里运行。
+          node --version; (cd deepseek-harness && pnpm --version)
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
             dotnet --version
             "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property displayName || true
           else
-            xcodebuild -version | head -1
+            xcodebuild -version || true
           fi
 
       - name: 构建 · 装配、安装、打包与安装包核对
