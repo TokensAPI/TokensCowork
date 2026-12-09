@@ -145,6 +145,19 @@ export default [
     retireWhen: '不删除：产品身份。上游改动配置结构时随锚点更新。',
   },
   {
+    id: 'product.publisher',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { manifest: { path: `${desktop}/package.json`, json: true } },
+    apply: ({ manifest }, { product }) => {
+      if (manifest.author?.name === undefined) throw new Error('apps/desktop/package.json has no author.name')
+      return { manifest: { ...manifest, author: { ...manifest.author, name: product.officialBase.publisher } } }
+    },
+    why: 'electron-builder 用 author.name 作 exe 的 CompanyName 与安装登记的发布者；上游写的是 DeepSeek 公司名（演练 48363490322 安装包属性里可见）。',
+    retireWhen: '不删除：产品发布者。',
+  },
+  {
     id: 'product.artifact-names',
     phase: 'prepare',
     upstream: ['harness', 'product'],

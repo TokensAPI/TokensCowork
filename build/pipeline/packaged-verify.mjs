@@ -96,7 +96,8 @@ export function verifyPackage({ output, target, version, product = readProduct()
       { encoding: 'utf8' }).trim()
       const [productName, description, company, fileVersion] = info.split('|')
       check('exe ProductName / FileDescription', productName === name && description === name, `${productName} / ${description} (${company}, ${fileVersion})`)
-      check('exe metadata without DeepSeek Harness', !/DeepSeek Harness/u.test(info), info)
+      check('exe metadata without DeepSeek (name, description, company)', !/DeepSeek/u.test(info), info)
+      check('exe CompanyName is the product publisher', company === product.officialBase.publisher, company)
     }
   } else {
     const plist = readFileSync(join(appDir, 'Contents/Info.plist'), 'utf8')

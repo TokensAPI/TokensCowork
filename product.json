@@ -31,6 +31,7 @@
       "package": "dsh-community-market",
       "directory": "dsh-community-market"
     },
+    "publisher": "TokensAPI",
     "home": {
       "directoryName": ".tokenscowork",
       "legacyDirectoryName": ".dsh",
