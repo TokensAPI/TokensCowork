@@ -223,6 +223,7 @@ async function marketFlow() {
   log('Plugins page has the Discover tab', await visible(discoverTab, 30_000))
   const installedText = await text()
   log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
+  await page.waitForTimeout(4000)
   await shot('04-plugins-installed')
   await discoverTab.click()
   const card = name => page.locator('.dshMarketCard', { hasText: name })
@@ -231,81 +232,123 @@ async function marketFlow() {
   log('Discover lists catalog cards', loaded, `${Date.now() - t0} ms`)
   log('key-only plugin visible with the key', await visible(card(LEGACY_MISSING.title), 10_000), LEGACY_MISSING.title)
 
-  // 0.7 迁移提示：只列当前 profile 缺少、且目录里还有的旧插件。
-  const banner = page.locator('.dshMarketMigrationBanner')
-  const bannerShown = await visible(banner, 30_000)
-  const bannerText = bannerShown ? (await banner.innerText()).replace(/\s+/gu, ' ') : ''
-  log('0.7 migration prompt lists the missing catalog plugin only', bannerShown && bannerText.includes(LEGACY_MISSING.title)
-    && !bannerText.includes(OUTDATED.title) && !/version-updates|更新插件/u.test(bannerText), bannerText.slice(0, 160))
-  await shotBoth('05-discover-migration')
-  if (bannerShown) {
-    await banner.getByRole('button', { name: '一键重新安装' }).click()
-    const dialog = page.getByRole('dialog', { name: '重新安装 0.7 的插件' })
-    const rows = dialog.locator('.dshMarketMigrationList li')
-    const settledRows = async statuses => {
-      const all = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-status')))
-      return all.length > 0 && all.every(status => statuses.includes(status))
+  const flat = async locator => (await locator.innerText().catch(() => '')).replace(/\s+/gu, ' ')
+  /** 等市场清单里某个插件满足条件（在 Node 里轮询，页面上的 async 判断会被当成真值）。 */
+  const waitInstallations = async (predicate, timeout) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      const list = await marketInstallations().catch(() => [])
+      if (predicate(list)) return list
+      await page.waitForTimeout(3000)
     }
-    const deadline = Date.now() + 60_000
-    while (!await settledRows(['ready', 'failed']) && Date.now() < deadline) await page.waitForTimeout(500)
-    await shotBoth('06-migration-confirm')
-    const ready = await settledRows(['ready'])
-    log('migration preview answers a version for each plugin', ready, (await dialog.innerText()).replace(/\s+/gu, ' ').slice(0, 200))
-    if (ready) {
-      await dialog.getByRole('button', { name: '全部安装' }).click()
-      const installDeadline = Date.now() + 240_000
-      while (!await settledRows(['done', 'failed']) && Date.now() < installDeadline) await page.waitForTimeout(1000)
-      await shot('07-migration-done')
-      log('one-click reinstall installed every listed plugin', await settledRows(['done']),
-        (await dialog.innerText()).replace(/\s+/gu, ' ').slice(0, 200))
-      await dialog.getByRole('button', { name: '关闭' }).last().click().catch(() => {})
-      const installations = await marketInstallations()
-      log('reinstalled plugin is in the profile', installations.some(item => item.packageName === LEGACY_MISSING.name),
-        installations.map(item => `${item.packageName}@${item.version}`))
-      log('migration prompt gone after the answer', !await visible(banner, 3_000))
-    } else {
-      await dialog.getByRole('button', { name: '取消' }).click().catch(() => {})
-    }
+    return undefined
   }
-
-  // 连接中心：装的是旧版，卡片标「可更新」；详情里更新，确认框带更新说明。
-  const outdated = card(OUTDATED.title)
-  const updatable = await page.waitForFunction(title => [...document.querySelectorAll('.dshMarketCard')]
-    .some(node => node.textContent.includes(title) && node.getAttribute('data-state') === 'update'), OUTDATED.title, { timeout: 60_000 })
-    .then(() => true).catch(() => false)
-  log('outdated plugin card marked updatable', updatable, await outdated.getAttribute('data-state').catch(() => null))
-  await outdated.click()
   const detail = page.getByRole('dialog', { name: OUTDATED.title })
+  const confirmDialog = title => page.getByRole('dialog', { name: title })
+
+  // 0.7 迁移提示（第一次打开）：当前 profile 已有连接中心，只列缺少的受限插件，不列目录里没有的旧插件。
+  const banner = page.locator('.dshMarketMigrationBanner')
+  const firstPrompt = await visible(banner, 30_000) ? await flat(banner) : ''
+  log('0.7 migration prompt lists only missing catalog plugins', firstPrompt.includes(LEGACY_MISSING.title)
+    && !firstPrompt.includes(OUTDATED.title) && !/version-updates/u.test(firstPrompt), firstPrompt.slice(0, 160))
+
+  // 连接中心：装的是旧版，卡片标「可更新」；详情里更新，确认框带中英文更新说明里的当前语言。
+  const outdated = card(OUTDATED.title)
+  let state = null
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline && state !== 'update'; await page.waitForTimeout(1000)) {
+    state = await outdated.getAttribute('data-state').catch(() => null)
+  }
+  log('outdated plugin card marked updatable', state === 'update', state)
+  await outdated.click()
   const update = detail.getByRole('button', { name: `更新: ${OUTDATED.name}` })
   const canUpdate = await visible(update, 60_000)
   await page.waitForTimeout(1500)
-  await shotBoth('08-detail')
+  await shotBoth('06-detail')
   log('detail offers the update and "manage in Installed"', canUpdate
     && await detail.getByRole('button', { name: '在「已安装」中管理' }).isVisible().catch(() => false))
   if (canUpdate) {
     await update.click()
-    const confirm = page.getByRole('dialog', { name: '确认更新插件' })
+    const confirm = confirmDialog('确认更新插件')
     const confirmShown = await visible(confirm, 60_000)
     await page.waitForTimeout(2500)
-    await shotBoth('09-update-confirm')
-    const confirmText = confirmShown ? (await confirm.innerText()).replace(/\s+/gu, ' ') : ''
-    log('update confirmation names the target version', confirmShown && /→|2\.\d+\.\d+/u.test(confirmText), confirmText.slice(0, 200))
+    await shotBoth('07-update-confirm')
+    const confirmText = confirmShown ? await flat(confirm) : ''
+    const target = /→ v(\d+\.\d+\.\d+)/u.exec(confirmText)?.[1]
+    log('update confirmation names the target version and its notes', confirmShown && target !== undefined && confirmText.includes('更新了什么'),
+      target ?? confirmText.slice(0, 160))
     if (confirmShown) {
       await confirm.getByRole('button', { name: '确认更新' }).click()
-      const updated = await page.waitForFunction(async name => {
-        const response = await fetch('/api/community-market/installations', { cache: 'no-store' })
-        const item = (await response.json()).installations?.find(value => value.packageName === name)
-        return item !== undefined && item.version !== '2.7.0'
-      }, OUTDATED.name, { timeout: 240_000, polling: 3000 }).then(() => true).catch(() => false)
-      const after = (await marketInstallations()).find(item => item.packageName === OUTDATED.name)
+      const list = await waitInstallations(items => items.some(item => item.packageName === OUTDATED.name && /^\d+\.\d+\.\d+/u.test(item.version ?? '') && item.version !== OUTDATED.version), 240_000)
+      // The operation has settled once its confirmation dialog closes.
+      await confirm.waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => {})
       await page.waitForTimeout(1500)
-      await shot('10-after-update')
-      log('update installed the market answer', updated, after === undefined ? 'missing' : `${after.packageName}@${after.version}`)
+      await shot('08-after-update')
+      const after = list?.find(item => item.packageName === OUTDATED.name)
+      log('update installed the market answer', after !== undefined && (target === undefined || after.version === target),
+        after === undefined ? `not updated: ${(await flat(confirm)).slice(-240)}` : `${after.packageName}@${after.version}`)
     }
   }
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Escape')
+
+  // 卸载连接中心后重新打开插件页：迁移提示也列出它（夹具里 0.7 装过），一键重装按当前答案装回。
+  await outdated.click()
+  const uninstall = detail.getByRole('button', { name: `卸载: ${OUTDATED.name}` })
+  if (await visible(uninstall, 30_000)) {
+    await uninstall.click()
+    const confirm = confirmDialog('确认卸载插件')
+    if (await visible(confirm, 30_000)) {
+      await confirm.getByRole('button', { name: '确认卸载' }).click()
+      await confirm.waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => {})
+    }
+  }
+  const removed = await waitInstallations(items => !items.some(item => item.packageName === OUTDATED.name), 120_000)
+  log('market uninstalls a plugin', removed !== undefined)
+  await page.reload({ waitUntil: 'load' })
+  await page.locator('nav, aside').getByText('插件', { exact: true }).first().click({ timeout: 30_000 })
+  await page.getByRole('tab', { name: '发现', exact: true }).click({ timeout: 30_000 })
+  const secondPrompt = await visible(banner, 60_000) ? await flat(banner) : ''
+  log('migration prompt now lists both missing plugins', secondPrompt.includes(OUTDATED.title) && secondPrompt.includes(LEGACY_MISSING.title),
+    secondPrompt.slice(0, 160))
+  await shotBoth('05-discover-migration')
+  if (secondPrompt !== '') {
+    await banner.getByRole('button', { name: '一键重新安装' }).click()
+    const dialog = confirmDialog('重新安装 0.7 的插件')
+    const rows = dialog.locator('.dshMarketMigrationList li')
+    const statuses = () => rows.evaluateAll(items => Object.fromEntries(items.map(item =>
+      [item.getAttribute('data-package'), item.getAttribute('data-status')])))
+    const settled = async allowed => {
+      const all = Object.values(await statuses())
+      return all.length > 0 && all.every(status => allowed.includes(status))
+    }
+    for (const deadline = Date.now() + 60_000; Date.now() < deadline && !await settled(['ready', 'failed']);) await page.waitForTimeout(500)
+    await shotBoth('09-migration-confirm')
+    log('migration preview answers a version or a reason for each plugin', await settled(['ready', 'failed']), await flat(dialog))
+    if ((Object.values(await statuses())).includes('ready')) {
+      await dialog.getByRole('button', { name: '全部安装' }).click()
+      for (const deadline = Date.now() + 300_000; Date.now() < deadline && !await settled(['done', 'failed']);) await page.waitForTimeout(1000)
+      await shot('10-migration-done')
+      const result = await statuses()
+      log('one-click reinstall installs every compatible plugin', result[OUTDATED.name] === 'done', await flat(dialog))
+      const list = await marketInstallations()
+      log('reinstalled plugin is back at the market answer', list.some(item => item.packageName === OUTDATED.name),
+        list.map(item => `${item.packageName}@${item.version}`))
+      await dialog.getByRole('button', { name: '关闭' }).last().click().catch(() => {})
+      // 有失败项时提示保留，可「不再提示」。
+      if (Object.values(result).every(status => status === 'done')) {
+        log('migration prompt gone once everything is reinstalled', !await visible(banner, 3_000))
+      } else {
+        const remaining = await flat(banner)
+        await banner.getByRole('button', { name: '不再提示' }).click().catch(() => {})
+        log('prompt keeps only the failed plugin until dismissed', !remaining.includes(OUTDATED.title)
+          && await banner.waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false), remaining.slice(0, 160))
+      }
+    }
+  }
+  await page.keyboard.press('Escape')
 
   // 「添加插件」打开「发现」，没有 npm / Git / 路径安装菜单。
-  await page.keyboard.press('Escape')
   await page.getByRole('tab', { name: '已安装', exact: true }).click()
   await page.waitForTimeout(800)
   const add = page.getByRole('button', { name: '添加插件', exact: true })
@@ -410,14 +453,16 @@ try {
     await marketFlow()
   }
 } finally {
-  // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126），不判失败。
-  const unknownErrors = pageErrors.filter(item => !/\/modlens\/paste$|^Failed to load resource: .* status of \d+/u.test(item))
-  log('no unexpected page errors', unknownErrors.length === 0, pageErrors.slice(0, 5))
+  // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126）、连接中心客户端
+  // 读的 /api/dsh-im/dsh-im-language 只有桌面宿主提供，不判失败。
+  const unknownErrors = pageErrors.filter(item => !/\/modlens\/paste$|\/api\/dsh-im\/|^Failed to load resource: .* status of \d+/u.test(item))
+  log('no unexpected page errors', unknownErrors.length === 0, unknownErrors.slice(0, 8))
   await browser.close()
   stopHost()
   writeFileSync(join(shots, 'web-smoke.json'), `${JSON.stringify({ url: url.replace(/[?#].*$/u, ''), results }, undefined, 2)}\n`)
   const warnings = hostLog.split('\n').filter(line => /\b(?:WARN|ERROR|error)\b/u.test(line)).slice(0, 20)
   writeFileSync(join(shots, 'host-warnings.txt'), `${warnings.join('\n')}\n`)
+  writeFileSync(join(shots, 'host.log'), hostLog.replace(/sk-[A-Za-z0-9_-]+/gu, 'sk-***'))
   const failed = results.filter(item => !item.ok)
   console.log(`\nweb-smoke: ${results.length - failed.length}/${results.length} passed; screenshots in ${shots}`)
   process.exitCode = failed.length ? 1 : 0

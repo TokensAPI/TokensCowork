@@ -685,3 +685,25 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
     }
   })
 })
+
+describe('catalog rescans during an install', () => {
+  it('keeps a verification when a rescan re-lists the same target and refuses it when the target changed', async () => {
+    let service!: MarketInstallService
+    let rescan = () => service.observeCatalog(snapshot())
+    service = new MarketInstallService(profile, manager(), { verify: vi.fn(async () => { rescan(); return { version } }) })
+    service.observeCatalog(snapshot())
+    const signal = new AbortController().signal
+    // The update check rescans the catalog while the person confirms: same target, still valid.
+    const preview = await service.previewInstall('source-1', 'example/dsh-plugin-safe', signal)
+    service.observeCatalog(snapshot())
+    await expect(service.executePreview(preview.intent, signal)).resolves.toMatchObject({ action: 'install', packageName })
+
+    const moved = snapshot()
+    moved.items[0] = { ...moved.items[0]!, package: { registry: 'npm', name: 'dsh-plugin-other' } }
+    rescan = () => service.observeCatalog(moved)
+    const other = new MarketInstallService(profile, manager(), { verify: vi.fn(async () => { rescan(); return { version } }) })
+    service = other
+    other.observeCatalog(snapshot())
+    await expect(other.previewInstall('source-1', 'example/dsh-plugin-safe', signal)).rejects.toMatchObject({ code: 'not-available' })
+  })
+})

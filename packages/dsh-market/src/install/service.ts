@@ -178,6 +178,20 @@ interface InstallCandidate {
   readonly savedAt: number
 }
 
+/**
+ * Whether the catalog still offers the same install target. A rescan (the update check, a refresh, another window)
+ * re-observes every item as a new object; only a changed package identity or source invalidates a verification.
+ */
+function sameInstallTarget(current: InstallCandidate | undefined, verified: InstallCandidate): boolean {
+  return current !== undefined
+    && current.sourceRecordId === verified.sourceRecordId
+    && current.providerId === verified.providerId
+    && current.itemId === verified.itemId
+    && current.packageName === verified.packageName
+    && current.packageRegistry === verified.packageRegistry
+    && JSON.stringify(current.source) === JSON.stringify(verified.source)
+}
+
 interface InstallIntent {
   readonly kind: 'install'
   readonly candidate: InstallCandidate
@@ -647,7 +661,7 @@ export class MarketInstallService {
     }
     operationSignal.throwIfAborted()
     this.assertOpen()
-    if (this.candidates.get(key) !== candidate) {
+    if (!sameInstallTarget(this.candidates.get(key), candidate)) {
       throw new MarketInstallError('not-available', 'The catalog source changed during verification. Refresh it and try again.')
     }
     const token = this.issueIntent({
@@ -679,7 +693,7 @@ export class MarketInstallService {
       const intent = this.consumeIntent(token, 'install')
       this.sameProfile(intent.profile)
       const candidate = intent.candidate
-      if (this.candidates.get(candidate.key) !== candidate) {
+      if (!sameInstallTarget(this.candidates.get(candidate.key), candidate)) {
         throw new MarketInstallError('not-available', 'The verified catalog item is no longer available.')
       }
       const verification = intent.verification
@@ -688,7 +702,7 @@ export class MarketInstallService {
         throw new MarketInstallError('verification-failed', 'The verified package name is invalid.')
       }
       await this.assertNotInstalled(packageName)
-      if (this.candidates.get(candidate.key) !== candidate) {
+      if (!sameInstallTarget(this.candidates.get(candidate.key), candidate)) {
         throw new MarketInstallError('not-available', 'The catalog source changed before installation.')
       }
       operationSignal.throwIfAborted()
