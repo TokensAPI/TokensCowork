@@ -12,7 +12,7 @@
 | 已由新模块承担 | 21 | product / brand / platform：品牌文案与图标、打包身份、NSIS 资源与升级、卸载保留数据、更新源、关遥测 / 账户 / 反馈 / 官方品牌（产品 bundle）、会话日志上报关闭、系统提示词身份与 harness-dev-context、setup wizard → 欢迎页关闭、插件依赖对齐 0.2.3、公证交给官方流程；version-updates 退役 ×3（官方 electron-updater 接替） |
 | 已移植（源码改动） | 1 | branding.turn-status-copy → brand.turn-status-copy |
 | 待产品决定 | 3 | Microsoft Store（windows-store-package / assets / manifest）：官方打包没有 appx 目标，本分支不出商店包；要继续上架需要另加打包目标 |
-| 插件工作 | 49 | T0125（已完成）：市场 46 条——39 条在 `packages/dsh-market`（@tokensapi/dsh-market）源码里；桌面侧 7 条改为市场注册官方插件页「发现」标签（无自己的侧栏行）+ `market/overlays.mjs` 4 条（插件页隐藏市场自身与官方实验性市场、「添加插件」打开「发现」不再有 npm / Git / 路径安装、Host 的 desktopActions 与主进程重启通道）；T0126：loop-guard 发布后在产品 bundle 关 `repeat-tool-reminder`、会话 ID 请求头改用 0.2.3 插件钩子 `llm-pi-ai/request-headers`；登录插件侧栏账号行对齐（登录插件不在 T0126 名单，需指定负责人） |
+| 插件工作 | 49 | T0125（已完成）：市场 46 条——39 条在 `packages/dsh-market`（@tokensapi/dsh-market）源码里；桌面侧 7 条改为市场注册官方插件页「发现」标签（无自己的侧栏行）+ `market/overlays.mjs` 4 条（插件页隐藏市场自身与官方实验性市场、「添加插件」打开「发现」不再有 npm / Git / 路径安装、Host 的 desktopActions 与主进程重启通道）；T0126（插件分支 `next/dsh-0.2.3`，同一份代码兼容 DSH 0.2.1 / 0.2.3）：model-manager 自带 `defaultMaxTokens` 与 `X-Session-Id`（0.2.3 钩子 `llm-pi-ai/request-headers`，不改 dsh-llm-pi-ai 源码），`plugins.model-manager-max-tokens` 已删；登录插件侧栏账号行按宿主行距变量对齐；**待办**：loop-guard 内置时在产品 bundle 关 `repeat-tool-reminder`（0.2.3 上实测两者同时提醒，第 5 次重复出现两条提醒） |
 | 仍需源码改动、尚未移植 | 10 | 见下 |
 
 ### 尚未移植（0.8.0 前要决定做或不做）

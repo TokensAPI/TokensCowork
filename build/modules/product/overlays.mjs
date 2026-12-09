@@ -83,6 +83,15 @@ export function noProtocolClaim(source) {
     'dsh protocol')
 }
 
+/** 宿主进程拿到产品版本（品牌插件侧栏显示「TokensCowork + 版本」；DSH_CLIENT_VERSION 是 dsh 自己的版本）。 */
+export function productVersionToHost(source) {
+  return replaceOnce(source,
+    '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },\n',
+    '      // TokensCowork: the product release for plugins that show it (dsh-tokensapi-ui sidebar wordmark).\n'
+    + '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), TOKENSCOWORK_VERSION: app.getVersion() },\n',
+    'host environment')
+}
+
 /** 产品 bundle 的清单：版本跟产品，只有 patch 层。 */
 export function productBundleManifest(product) {
   return {
@@ -209,6 +218,16 @@ export default [
     apply: ({ welcome }) => ({ welcome: noDeepSeekWelcome(welcome) }),
     why: '首次启动不出现「登录 DeepSeek / 官方 Key」欢迎页，由内置的 TokensAPI 登录插件在工作区里接管。',
     retireWhen: '上游欢迎页可由产品配置关闭后改用配置。',
+  },
+  {
+    id: 'product.version-to-host',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { main: `${desktop}/src/main.ts` },
+    apply: ({ main }) => ({ main: productVersionToHost(main) }),
+    why: '侧栏品牌显示产品版本（T0126）：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本 app.getVersion() 经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
+    retireWhen: '上游给插件提供应用版本（宿主服务或客户端接口）后改用它。',
   },
   {
     id: 'product.no-protocol-claim',

@@ -2,7 +2,7 @@
 /* ====================================================================
  * 无头冒烟：真实 `dsh web` 宿主（staging 构建产物）+ 无头 Chromium，不启动桌面应用。
  * 用法：node build/pipeline/web-smoke.mjs --home <夹具 Harness 目录> --shots <截图目录>
- *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>]
+ *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>] [--extra-tgz <插件 tarball> ...]
  * 先 `node build/build.mjs check`。夹具目录会被重建；profile「web」装入与桌面端相同的
  * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装），另装一个旧版连接中心
  * （npmjs 公开版本）并写入 0.7.x 迁移记录夹具。
@@ -11,15 +11,20 @@
  * → 连接中心「可更新 → 更新」→「添加插件」打开「发现」；关键画面浅 / 深色各一张。
  * Key 只在页面输入框里使用，从不打印；请求目录、模型列表与市场插件下载（经市场 Host），
  * 不发对话。结果打印为 JSON 行，截图存档。
+ * --extra-tgz：再装入尚未内置的插件（T0126：插件分支 pnpm pack 的产物），一并进 profile bundles；与内置插件同名时
+ * 换成该 tarball（验证尚未重新 stage 的插件分支）；
+ * 装了品牌插件 dsh-tokensapi-ui 时多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标）。
  * ==================================================================== */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES, readProduct, stageDir } from './paths.mjs'
 
-const { values } = parseArgs({ options: { home: { type: 'string' }, shots: { type: 'string' }, 'key-file': { type: 'string' } } })
+const { values } = parseArgs({ options: {
+  home: { type: 'string' }, shots: { type: 'string' }, 'key-file': { type: 'string' }, 'extra-tgz': { type: 'string', multiple: true },
+} })
 const product = readProduct()
 const stage = stageDir()
 const home = resolve(values.home)
@@ -58,6 +63,17 @@ for (const name of builtinPackages(product)) {
   if (file === undefined) throw new Error(`no tarball for ${name}`)
   dependencies[name] = `file:${join(tarballs, file).replaceAll('\\', '/')}`
 }
+// 额外插件 tarball：包名从 tarball 自己的 package.json 读（相对路径解包：Git 的 GNU tar 把 C:\ 当远程主机）。
+const extraPackages = []
+for (const file of values['extra-tgz'] ?? []) {
+  const tgz = resolve(file)
+  const manifest = spawnSync('tar', ['-xOzf', basename(tgz), 'package/package.json'], { cwd: dirname(tgz), encoding: 'utf8' })
+  if (manifest.status !== 0) throw new Error(`cannot read package.json from ${tgz}: ${manifest.stderr}`)
+  const { name } = JSON.parse(manifest.stdout)
+  dependencies[name] = `file:${tgz.replaceAll('\\', '/')}`
+  extraPackages.push(name)
+}
+const withBrand = extraPackages.includes('dsh-tokensapi-ui')
 // 市场夹具：连接中心装一个比市场当前答案旧的公开版本（npmjs，无需 Key），用来走「可更新 → 更新」。
 const OUTDATED = { name: '@tokensapi/dsh-connect', version: '2.7.0', title: '连接中心' }
 dependencies[OUTDATED.name] = OUTDATED.version
@@ -65,7 +81,7 @@ const profile = join(home, 'profiles', 'web')
 mkdirSync(profile, { recursive: true })
 writeFileSync(join(profile, 'package.json'), `${JSON.stringify({
   name: 'dsh-profile-web', private: true, dependencies,
-  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product), OUTDATED.name] } },
+  dsh: { profile: { bundles: [...new Set(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product), ...extraPackages, OUTDATED.name])] } },
 }, undefined, 2)}\n`)
 // 0.7.x 迁移记录夹具（格式同 build/modules/migration）：旧 profile 里有连接中心（现已装，不提示）、
 // 智能图像编辑（带 Key 才可见，应提示重装）、已退役的版本更新插件（目录里没有，不提示）。
@@ -152,7 +168,9 @@ const registryMentions = (id) => {
 /* 2. dsh web 宿主 */
 const cli = join(stage, 'apps/cli/lib/bin.js')
 const host = spawn(process.execPath, [cli, '--profile', 'web', '--no-open', '--port', '0'], {
-  cwd: home, env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+  // TOKENSCOWORK_VERSION: what the desktop shell hands its Host (product.version-to-host); the web host stands in for it.
+  cwd: home, env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', TOKENSCOWORK_VERSION: product.product.version },
+  stdio: ['ignore', 'pipe', 'pipe'],
 })
 let hostLog = ''
 const url = await new Promise((resolveUrl, reject) => {
@@ -209,6 +227,46 @@ async function shotBoth(name) {
 const visible = (locator, timeout = 30_000) => locator.waitFor({ state: 'visible', timeout }).then(() => true).catch(() => false)
 const marketInstallations = () => page.evaluate(async () =>
   (await (await fetch('/api/community-market/installations', { cache: 'no-store' })).json()).installations ?? [])
+
+/**
+ * 品牌插件（T0126，dsh-tokensapi-ui）：占用官方品牌插槽——侧栏是 TokensCowork 字标 + 产品版本，没有鲸鱼与
+ * dsh 版本角标；首页 hero 是我们的标志，没有「探索未至之境 · 预览版」。浅 / 深色各一张。
+ */
+async function brandFlow() {
+  const version = page.locator('[data-tokens-product-version]').first()
+  const versionShown = await visible(version, 20_000)
+  // The wordmark shows major.minor.patch; the full version is the tooltip.
+  const shown = versionShown ? (await version.innerText()).trim() : 'absent'
+  log('sidebar wordmark shows the product version', versionShown && await version.getAttribute('title') === product.product.version
+    && shown === /^\d+\.\d+\.\d+/u.exec(product.product.version)?.[0], shown)
+  const brand = page.locator('[class*="_brandIdentity"]').first()
+  const brandText = (await brand.innerText().catch(() => '')).replace(/\s+/gu, ' ').trim()
+  log('sidebar brand is TokensCowork, no whale / dsh build badge', /^Tokens Cowork/u.test(brandText)
+    && await page.locator('[data-copy-version]').count() === 0, brandText)
+  const heroMark = page.locator('[data-tokens-hero-brand="base"]').first()
+  const heroShown = await visible(heroMark, 20_000)
+  const main = (await page.locator('main').innerText().catch(() => '') || await text()).replace(/\s+/gu, ' ')
+  log('home hero has our mark and no official headline / preview badge', heroShown
+    && !/探索未至之境|Into the Unknown|预览版/u.test(main), main.match(/.{0,20}(?:探索未至之境|Into the Unknown|预览版).{0,20}/u)?.[0] ?? '')
+  await shotBoth('04-brand-home')
+}
+
+/**
+ * 联网搜索（T0126 回归）：插件在 0.2.3 宿主上挂出设置桥，并经它自己的 provider 真搜一次（必应 / DuckDuckGo，
+ * 不经 TokensAPI）。
+ */
+async function webSearchFlow() {
+  const post = (path, body) => page.evaluate(async ({ path, body }) => {
+    const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { status: response.status, body: await response.json().catch(() => null) }
+  }, { path, body })
+  const describe = await post('/api/tokens-dsh-web-search-settings/describe', {})
+  log('web search settings bridge answers on the 0.2.3 host', describe.status === 200, describe.status)
+  const search = await post('/api/tokens-dsh-web-search-settings/raw-search', { query: 'DeepSeek Harness', maxResults: 3 })
+  const sources = search.body?.value?.sources ?? []
+  log('web search provider returns results', search.status === 200 && search.body?.ok === true && sources.length > 0,
+    search.body?.ok === true ? `${search.body.value.provider}: ${sources.length} sources` : search.body)
+}
 
 /**
  * 插件市场（T0125）：只有一个「插件」入口 → 官方插件页「发现」标签 → 带 Key 的受限插件 →
@@ -386,6 +444,8 @@ try {
     log('API key accepted, workspace shown', passed)
     const workspace = await text()
     log('workspace has no DeepSeek Harness wording', !workspace.includes('DeepSeek Harness'))
+    if (withBrand) await brandFlow()
+    if (extraPackages.includes('tokens-dsh-web-search')) await webSearchFlow()
 
     // 输入框右下角的模型按钮（model-manager 接管后默认 deepseek-v4.1-flash）。
     const modelButton = page.getByText(/^(?:deepseek|qwen|glm|kimi)[a-z0-9.-]*(?: · TokensAPI)?$/u).last()
