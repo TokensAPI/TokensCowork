@@ -52,9 +52,10 @@ export async function offeredVersion(env, { current, installationId, organizatio
 
 // The rule behind offeredVersion, with the bucket given: an installation's, or for the console's
 // 「按人看」 () => 0 (the most a subject could get) and null (what it gets whatever its bucket).
-async function pickAppVersion(env, { current, organizationId, accountId = null }, bucket) {
+// `eligible` narrows the versions further (the official-base feed: only versions it can serve).
+export async function pickAppVersion(env, { current, organizationId, accountId = null }, bucket, eligible = () => true) {
   const { results } = await env.MARKET_DB.prepare("SELECT version,status,percent FROM app_release_rollouts WHERE status IN ('rolling','full')").all()
-  const candidates = results.filter(row => RELEASE.test(row.version) && compareVersions(row.version, current) > 0).sort(newestFirst)
+  const candidates = results.filter(row => RELEASE.test(row.version) && compareVersions(row.version, current) > 0 && eligible(row.version)).sort(newestFirst)
   if (!candidates.length) return null
   const [users, orgs] = await Promise.all([
     placements(env, 'app_release_rollout_users', 'user_id', validOrganizationId(accountId) ? accountId : null),
@@ -117,7 +118,7 @@ export async function appUpdateRoute(request, env, url) {
 }
 
 // The installation as this check described it. A failed write never changes the answer.
-async function recordInstallation(env, { installationId, current, platform, arch, accountId, offered }, now = Date.now()) {
+export async function recordInstallation(env, { installationId, current, platform, arch, accountId, offered }, now = Date.now()) {
   try {
     await env.MARKET_DB.prepare(`INSERT INTO app_installations(installation_id,version,platform,arch,account_id,offered_version,first_seen_at,last_seen_at)
       VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(installation_id) DO UPDATE SET version=excluded.version,platform=excluded.platform,arch=excluded.arch,

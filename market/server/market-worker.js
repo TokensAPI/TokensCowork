@@ -11,6 +11,7 @@ import { createDocsCode, readerDocImage, readerPluginDocs, readerPlugins, redeem
 import { body } from './http/request.js'
 import { iconPath, iconVersions, servePluginIcon } from './services/icons.js'
 import { appUpdateRoute } from './services/app-releases.js'
+import { appFeedRoute, feedPath } from './services/app-feed.js'
 import { readerPluginNotes } from './services/plugin-notes.js'
 import { applyPluginRollouts } from './services/plugin-releases.js'
 
@@ -90,6 +91,8 @@ export default {
     if (url.pathname === '/v1/session-logs') return sessionLogUpload(request, env)
     // Which desktop app version this installation is offered (services/app-releases.js).
     if (url.pathname === '/v1/app/update') return appUpdateRoute(request, env, url)
+    // The update feed of the app on the official base (0.8.0+), by the same rules (services/app-feed.js).
+    if (feedPath(url.pathname)) return appFeedRoute(request, env, url)
     if (url.pathname === '/v1/docs' || url.pathname.startsWith('/v1/docs/')) return docsRoute(request, env, url)
     if (url.pathname.startsWith('/v1/icons/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return reply({ error: 'method not allowed' }, 405)
