@@ -12,25 +12,19 @@ import { AnchorError } from './anchors.mjs'
 export * from './anchors.mjs'
 
 /**
- * 装配阶段，按实际执行顺序排列。
- * - prepare：复制上游源码之后、注入产品插件之前，只改上游副本
- * - assemble：产品插件已复制进 staging，改插件副本
- * - installed：yarn install 之后，改已安装的 npm 运行时（需可重复执行）
- * - plugins：产品插件编译之后，改编译产物
- * - configure：打包前的产品配置（品牌、安装器、签名、更新来源）
+ * 装配阶段。官方底座上只有一个阶段：staging 刚从固定提交检出、pnpm 安装之前，
+ * 全部产品改动（源码锚点替换、复制产品包与资源、导入内置插件）一次做完；
+ * 之后的安装、编译、打包都交给上游自己的脚本。
  */
-export const phases = ['prepare', 'assemble', 'installed', 'plugins', 'configure']
+export const phases = ['prepare']
 
-/**
- * 同一阶段内按此顺序执行。cordis.patch.yml 的追加条目依次为
- * updates → branding → guard → sessionlog → session；不同模块修改同一文件时，后者读取前者的结果。
- */
-export const modules = ['platform', 'market', 'runtime', 'updates', 'branding', 'guard', 'sessionlog', 'session']
+/** 同一阶段内按此顺序执行；不同模块修改同一文件时，后者读取前者的结果。 */
+export const modules = ['platform', 'product', 'brand', 'builtins', 'market', 'plugins']
 
 export const kinds = ['customization', 'compatibility', 'workaround']
 
-/** 覆盖关联的固定输入；pin 变化时提示复查对应覆盖。 */
-export const upstreamInputs = ['desktop', 'dsh', 'market-server', 'product']
+/** 覆盖关联的固定输入；pin 变化时提示复查对应覆盖。harness = deepseek-harness 子模块。 */
+export const upstreamInputs = ['harness', 'product', 'market-server']
 
 const root = resolve(import.meta.dirname, '..', '..')
 
@@ -159,13 +153,12 @@ export async function runOverlays(phase, { stage, product, overlays, options = {
           if (!existsSync(source)) throw new AnchorError(`资源不存在：${source}`)
           const full = assertStagePath(stage, target)
           mkdirSync(dirname(full), { recursive: true })
-          cpSync(source, full)
+          cpSync(source, full, { recursive: true })
         }
         results.push(outcome(overlay, 'changed', { files: copies.map(([, target]) => target) }))
         continue
       }
       if (overlay.run !== undefined) {
-        if (audit) { results.push(outcome(overlay, 'unchecked')); continue }
         files.commit()
         await overlay.run(context)
         results.push(outcome(overlay, 'changed'))

@@ -1,0 +1,71 @@
+# TokensCowork product layer. Rows below belong to the official
+# bundles; disabling them here keeps upstream sources untouched.
+
+# Desktop product telemetry (OpenTelemetry export to DeepSeek)
+- id: desktop-product-telemetry
+  disabled: true
+
+# browser product analytics
+- id: product-analytics
+  disabled: true
+
+# session telemetry
+- id: session-telemetry-otel
+  disabled: true
+
+# session log upload to DeepSeek
+- id: session-log-deepseek
+  disabled: true
+
+# installed-plugin inventory report to DeepSeek
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+# DeepSeek remote configuration polling (desktop-host)
+- id: remote-config
+  disabled: true
+
+# message feedback upload
+- id: message-feedback
+  disabled: true
+
+# message feedback buttons
+- id: ui-message-feedback
+  disabled: true
+
+# command feedback upload
+- id: command-feedback
+  disabled: true
+
+# official plugin recommendations
+- id: plugin-recommendations
+  disabled: true
+
+# official plugin recommendation cards
+- id: client-ui-plugin-recommendations
+  disabled: true
+
+# DeepSeek account settings and the "sign in to DeepSeek" prompt
+- id: ui-settings-account
+  disabled: true
+
+# DeepSeek account notifications
+- id: ui-account-notifications
+  disabled: true
+
+# DeepSeek sidebar brand and home whale
+- id: ui-brand-official
+  disabled: true
+
+# Product identity in the system prompt: no fixed DeepSeek Harness identity line,
+# the persona names the product (the web-app bundle sets the same prefix row).
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: >-
+      You are the AI agent inside TokensCowork, powered by the {{model}} model.
+
+# Prompt context for developers of the harness itself; it names the
+# "DeepSeek Harness Web GUI" and its checkout, which this product does not ship.
+- id: harness-dev-context
+  disabled: true

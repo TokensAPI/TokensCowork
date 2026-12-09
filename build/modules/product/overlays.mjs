@@ -1,0 +1,231 @@
+/* ====================================================================
+ * product：产品身份与组合
+ * - 打包身份：产品名、应用标识（来自 .env，见 pipeline/package-env.mjs）、
+ *   Electron 包名、安装包名、NSIS GUID（与 0.7.x 相同，升级直接替换旧版）
+ * - 版本线：应用版本跟 product.json，而不是 dsh 运行时版本
+ * - 关掉 DeepSeek 欢迎页 / 强制更新策略；生产更新源取 product.json
+ * - 产品 bundle：只用 cordis patch 关掉官方遥测、远程配置、反馈上传、
+ *   DeepSeek 账户与品牌行，不改上游源码
+ * - 产品包进入工作区、Desktop Host 依赖与打包包集
+ * ==================================================================== */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { insertAfter, replaceOnce } from '../../pipeline/anchors.mjs'
+import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES } from '../../pipeline/paths.mjs'
+
+const desktop = 'apps/desktop'
+const builder = `${desktop}/scripts/electron-builder-config.mjs`
+const here = import.meta.dirname
+
+/** Electron 用户数据目录按包名 / 产品名推导；两者都用产品名，与 0.7.x 的 %APPDATA%\TokensCowork 一致。 */
+export function packageIdentity(source, product) {
+  const name = product.product.name
+  let text = replaceOnce(source, "    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],\n",
+    // dsh:// 属于官方 DeepSeek Harness；本产品不注册，两者可以并存。
+    '    protocols: [],\n', 'protocols')
+  text = replaceOnce(text, '    extraMetadata: {\n      dshDesktopAppId: appId,',
+    `    extraMetadata: {\n      name: '${name}',\n      dshDesktopAppId: appId,`, 'package name')
+  text = replaceOnce(text, "    productName: 'DeepSeek Harness',", `    productName: '${name}',`, 'productName')
+  text = replaceOnce(text, 'artifactName: `deepseek-harness-\\${version}', `artifactName: \`${name}-\\\${version}`, 'artifactName')
+  text = replaceOnce(text, "NSMicrophoneUsageDescription: 'DeepSeek Harness uses", `NSMicrophoneUsageDescription: '${name} uses`, 'microphone usage')
+  text = insertAfter(text, '    nsis: {\n',
+    `      // Same NSIS GUID as TokensCowork 0.7.x, so the installer replaces that installation in place.\n      guid: '${product.product.windowsInstallerGuid}',\n`,
+    'nsis guid')
+  return replaceOnce(text,
+    '  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)',
+    "  // TokensCowork: DSH_DESKTOP_MANDATORY_UPDATE_CONFIG=off ships no mandatory-update policy at all.\n"
+    + "  const policy = env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG === 'off' || (packagesMacOS && unsigned)\n"
+    + '    ? undefined : resolveDesktopPolicyEnvironment(env)',
+    'mandatory policy')
+}
+
+/** 强制更新依赖 DeepSeek 的策略服务；off 时不带任何策略。 */
+export function policySwitch(source) {
+  return insertAfter(source, 'export function resolveDesktopPolicyEnvironment(environment) {\n',
+    "  // TokensCowork: 'off' ships no mandatory-update policy (no DeepSeek policy service).\n"
+    + "  if (environment.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG === 'off') return undefined\n",
+    'policy off switch')
+}
+
+/**
+ * 上游要求构建版本延伸 dsh 运行时版本（应用版本 = dsh 版本）。产品有自己的版本线：
+ * 构建版本改为延伸 product.json 的版本；运行时版本校验（verifyDesktopRuntime）不受影响。
+ */
+export function productVersionLine(source, product) {
+  return replaceOnce(source,
+    'export function validateDesktopBuildVersion(buildVersion, productVersion) {\n',
+    'export function validateDesktopBuildVersion(buildVersion, productVersion) {\n'
+    + `  // TokensCowork: builds extend the product version line, not the bundled dsh version.\n`
+    + `  productVersion = '${product.product.version}'\n`,
+    'build version base')
+}
+
+/** 生产更新源与官网下载地址都取 product.json，不再写死 DeepSeek 的 CDN。 */
+export function updateOrigin(source, product) {
+  const origin = new URL(product.officialBase.updates.origin).origin
+  let text = replaceOnce(source, "    fixedOrigin: 'https://download.deepseek.com',",
+    `    // TokensCowork: production feeds come from the product's own download origin.\n    fixedOrigin: '${origin}',`,
+    'production origin')
+  return text
+}
+
+export function noDeepSeekWelcome(source) {
+  return replaceOnce(source, '  return !authentication.loggedIn && !authentication.hasApiKey\n',
+    '  // TokensCowork: the TokensAPI login plugin gates inside the workspace; the DeepSeek welcome never opens.\n'
+    + '  void authentication\n  return false\n',
+    'needsWelcome')
+}
+
+export function noProtocolClaim(source) {
+  return replaceOnce(source,
+    "  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')\n",
+    '  // TokensCowork: dsh:// belongs to the official DeepSeek Harness; this product never claims it.\n',
+    'dsh protocol')
+}
+
+/** 产品 bundle 的清单：版本跟产品，只有 patch 层。 */
+export function productBundleManifest(product) {
+  return {
+    name: product.officialBase.productBundle.package,
+    version: product.product.version,
+    private: true,
+    description: 'TokensCowork product layer on the official DeepSeek Harness desktop: disables DeepSeek services by patch.',
+    license: 'MIT',
+    files: ['cordis.patch.yml'],
+    dsh: { bundle: { patch: './cordis.patch.yml', listedByDefault: false } },
+  }
+}
+
+export function hostDependencies(manifest, product) {
+  const dependencies = { ...manifest.dependencies }
+  for (const name of builtinPackages(product)) dependencies[name] = 'workspace:*'
+  return { ...manifest, dependencies }
+}
+
+export function workspacePackages(source) {
+  return insertAfter(source, '  - python/sdk-runtime\n',
+    `  # TokensCowork: product packages (product bundle, built-in plugins, market).\n  - ${PRODUCT_PACKAGES}/*\n`,
+    'workspace packages')
+}
+
+/** 产品包与 Desktop Host 一起打成本地 tarball，进入安装包运行时树（app.asar/dsh/node_modules）。 */
+export function packageSet(source, product) {
+  const hostPack = "      'apps/desktop-host',\n      'pack',\n      '--pack-destination',\n      buildPaths.packedDsh,\n    ], buildEnv, REPOSITORY_ROOT)\n"
+  return insertAfter(source, hostPack,
+    '    // TokensCowork: product bundle and built-in plugins join the Desktop package set as local tarballs.\n'
+    + `    for (const product of ${JSON.stringify(builtinPackageDirs(product))}) {\n`
+    + `      await executePreparation(['--dir', \`${PRODUCT_PACKAGES}/\${product}\`, 'pack', '--pack-destination', buildPaths.packedDsh],\n`
+    + '        buildEnv, REPOSITORY_ROOT)\n    }\n',
+    'package set')
+}
+
+const bundleDir = product => `${PRODUCT_PACKAGES}/${product.officialBase.productBundle.directory}`
+
+export default [
+  {
+    id: 'product.package-identity',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { config: builder },
+    apply: ({ config }, { product }) => ({ config: packageIdentity(config, product) }),
+    why: '产品名、Electron 包名（决定用户数据目录）、安装包名、NSIS GUID 都是 TokensCowork，升级替换 0.7.x；不抢 dsh:// ；可关闭强制更新策略。',
+    retireWhen: '不删除：产品身份。上游改动配置结构时随锚点更新。',
+  },
+  {
+    id: 'product.policy-switch',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { policy: `${desktop}/scripts/desktop-policy-environment.mjs` },
+    apply: ({ policy }) => ({ policy: policySwitch(policy) }),
+    why: '官方要求每个安装包配置一个强更服务源（DeepSeek 的服务）；产品不用强更，off 表示不带策略。',
+    retireWhen: '产品有了自己的强更服务（市场「版本发布」接管）后改为配置真实服务源。',
+  },
+  {
+    id: 'product.version-line',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { version: `${desktop}/scripts/desktop-build-version.mjs` },
+    apply: ({ version }, { product }) => ({ version: productVersionLine(version, product) }),
+    why: '上游应用版本等于 dsh 版本（0.2.x），会低于现装的 0.7.x；产品版本线是 0.8.0 起，更新源按它比较。',
+    retireWhen: '不删除：产品版本线。',
+  },
+  {
+    id: 'product.update-origin',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { updates: 'apps/desktop-publisher/src/desktop-auto-update-environment.mjs' },
+    apply: ({ updates }, { product }) => ({ updates: updateOrigin(updates, product) }),
+    why: '官方生产更新源写死 download.deepseek.com；产品用自己的下载源（product.json officialBase.updates.origin，服务端见 T0127）。',
+    retireWhen: '不删除：产品更新源。',
+  },
+  {
+    id: 'product.no-deepseek-welcome',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { welcome: `${desktop}/src/welcome-api.ts` },
+    apply: ({ welcome }) => ({ welcome: noDeepSeekWelcome(welcome) }),
+    why: '首次启动不出现「登录 DeepSeek / 官方 Key」欢迎页，由内置的 TokensAPI 登录插件在工作区里接管。',
+    retireWhen: '上游欢迎页可由产品配置关闭后改用配置。',
+  },
+  {
+    id: 'product.no-protocol-claim',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { main: `${desktop}/src/main.ts` },
+    apply: ({ main }) => ({ main: noProtocolClaim(main) }),
+    why: 'dsh:// 归官方 DeepSeek Harness；本产品的功能不依赖它，不抢注，两个应用可并存。',
+    retireWhen: '产品需要自己的协议（如 tokenscowork://）时改为注册该协议。',
+  },
+  {
+    id: 'product.bundle',
+    phase: 'prepare',
+    upstream: ['product'],
+    kind: 'customization',
+    files: ({ product }) => ({
+      manifest: { path: `${bundleDir(product)}/package.json`, json: true, optional: true },
+      patch: { path: `${bundleDir(product)}/cordis.patch.yml`, optional: true },
+    }),
+    apply: (_input, { product }) => ({
+      manifest: productBundleManifest(product),
+      patch: readFileSync(resolve(here, 'desktop-product.cordis.patch.yml'), 'utf8'),
+    }),
+    why: '用 patch 关掉官方 14 行 DeepSeek 服务（遥测、产品分析、会话遥测、会话日志上报、插件清单上报、远程配置、反馈上传、官方推荐、DeepSeek 账户与品牌），不改上游源码。',
+    retireWhen: '每次跟上游复核新增的 DeepSeek 服务行；不删除。',
+  },
+  {
+    id: 'product.host-dependencies',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { manifest: { path: 'apps/desktop-host/package.json', json: true } },
+    apply: ({ manifest }, { product }) => ({ manifest: hostDependencies(manifest, product) }),
+    why: '内置插件与产品 bundle 经 Desktop Host 依赖进入签名的运行时树（app.asar/dsh/node_modules）。',
+    retireWhen: '不删除：内置插件的随附方式。',
+  },
+  {
+    id: 'product.workspace',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { workspace: 'pnpm-workspace.yaml' },
+    apply: ({ workspace }) => ({ workspace: workspacePackages(workspace) }),
+    why: '产品包作为 pnpm 工作区包参与安装与打包。',
+    retireWhen: '不删除。',
+  },
+  {
+    id: 'product.package-set',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { target: `${desktop}/scripts/package-target.ts` },
+    apply: ({ target }, { product }) => ({ target: packageSet(target, product) }),
+    why: 'Desktop 打包只打 Host 与官方包；产品包要与 Host 一起打成本地 tarball 才能进入安装包。',
+    retireWhen: '不删除。',
+  },
+]

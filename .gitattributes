@@ -1,0 +1,4 @@
+# The product lock patch applies to LF-only upstream files; never convert it.
+build/pipeline/product-lock.patch -text
+# Vendored market and copied upstream-facing sources stay LF like deepseek-harness.
+build/modules/** text=auto eol=lf

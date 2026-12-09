@@ -13,7 +13,7 @@
       "publisher": "CN=CC961BCF-9D05-4249-B8AC-DA55950DD99A",
       "publisherDisplayName": "杭州欧瑞德林经济咨询有限公司"
     },
-    "version": "0.7.24"
+    "version": "0.8.0-alpha.0"
   },
   "harness": {
     "path": "deepseek-harness",
@@ -21,6 +21,25 @@
     "tag": "dsh-v0.2.3-alpha.4",
     "commit": "da0d9842537f4ce472691d53ad9467eaa5a0b0a8",
     "runtimeVersion": "0.2.3-alpha.4"
+  },
+  "officialBase": {
+    "productBundle": {
+      "package": "@tokenscowork/desktop-product",
+      "directory": "desktop-product"
+    },
+    "market": {
+      "package": "dsh-community-market",
+      "directory": "dsh-community-market"
+    },
+    "home": {
+      "directoryName": ".tokenscowork",
+      "legacyDirectoryName": ".dsh",
+      "legacyProfile": "desktop"
+    },
+    "updates": {
+      "origin": "https://download.tokensapi.ai",
+      "channel": "stable"
+    }
   },
   "plugins": [
     {
