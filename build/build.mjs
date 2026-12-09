@@ -33,6 +33,7 @@ const TARGETS = {
 /** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、删除会话）。 */
 const PRODUCT_SPECS = [
   'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts',
+  'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts',
 ]
 
 const PLAN = [

@@ -1,8 +1,40 @@
 /* platform：与产品身份无关的平台与安装器调整。 */
-import { insertBefore, replaceOnce } from '../../pipeline/anchors.mjs'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { insertAfter, insertBefore, replaceOnce } from '../../pipeline/anchors.mjs'
 
 const uninstall = 'apps/desktop/installer/uninstall.nsh'
 const devtools = 'packages/experimental/inspector/scripts/build-devtools.ts'
+const desktopMain = 'apps/desktop/src/main.ts'
+const assets = resolve(import.meta.dirname, 'assets')
+/** 随 check 运行：上游代理客户端经系统代理桥按 URL 走系统选的代理。 */
+export const SYSTEM_PROXY_SPEC = 'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts'
+
+/**
+ * Desktop 启动宿主前，把系统代理桥（system-proxy-bridge.ts）作为 HTTP(S)_PROXY 交给宿主环境；
+ * 用户自己设了代理变量（环境或 Harness 目录 .env）时不动。
+ */
+export function bridgeSystemProxy(source) {
+  let text = insertAfter(source, "import { resolveDesktopPaths } from './paths.ts'\n",
+    "import { startSystemProxyBridge, systemProxyEnvironment, type SystemProxyBridge } from './system-proxy-bridge.ts'\n",
+    'paths import')
+  return replaceOnce(text,
+    '  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }\n',
+    '  // TokensCowork: the Host follows the operating system\'s proxy (PAC included) through a loopback bridge that asks\n'
+    + '  // Chromium per URL, unless the person set HTTP(S)_PROXY / ALL_PROXY themselves (system-proxy-bridge.ts).\n'
+    + '  let systemProxyBridge: Promise<SystemProxyBridge> | undefined\n'
+    + '  const prepareHostEnvironment = async (): Promise<void> => {\n'
+    + '    hostEnvironment = await systemProxyEnvironment(await loginShell, {\n'
+    + '      home: process.env.DSH_HOME,\n'
+    + '      start: () => systemProxyBridge ??= startSystemProxyBridge({\n'
+    + '        resolveProxy: url => session.defaultSession.resolveProxy(url),\n'
+    + '        warn: (message) => { console.warn(`TokensCowork ${message}`) },\n'
+    + '      }),\n'
+    + '      log: (message) => { console.info(`TokensCowork ${message}`) },\n'
+    + '    })\n'
+    + '  }\n',
+    'prepareHostEnvironment')
+}
 
 /** 卸载只删程序本身：Electron 用户数据与更新缓存一律保留（与 0.7.x 一致，Harness 目录上游本就不删）。 */
 export function keepUserDataOnUninstall(source) {
@@ -33,6 +65,24 @@ export function retryDevtoolsRename(source) {
 }
 
 export default [
+  {
+    id: 'platform.system-proxy',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'compatibility',
+    files: {
+      bridge: { path: 'apps/desktop/src/system-proxy-bridge.ts', optional: true },
+      spec: { path: SYSTEM_PROXY_SPEC, optional: true },
+      main: desktopMain,
+    },
+    apply: ({ main }) => ({
+      bridge: readFileSync(resolve(assets, 'system-proxy-bridge.ts'), 'utf8'),
+      spec: readFileSync(resolve(assets, 'tokenscowork-system-proxy.spec.ts'), 'utf8'),
+      main: bridgeSystemProxy(main),
+    }),
+    why: 'DSH 0.2.3 只认 HTTP(S)_PROXY 环境变量、不读系统代理（官方文档明说），模型请求、网页抓取 / 搜索、市场都直连；国内用户常用系统代理 / PAC（Clash「系统代理」开关）。0.7.x 用 system-proxy-bridge + web-fetch-proxy-fallback 只覆盖了网页抓取；这里在 Electron 主进程起一个只听 127.0.0.1 的转发代理交给宿主，每条连接按 URL 问 Chromium 的系统代理（PAC、绕过列表、运行中切换都生效），支持 HTTP / HTTPS / SOCKS5 与 DIRECT 回退。用户显式设置的代理变量优先；TOKENSCOWORK_SYSTEM_PROXY=off 关闭。',
+    retireWhen: '上游宿主原生读取操作系统代理（含 PAC）后删除；本地代理桩用例（system-proxy-bridge.test.mjs）改为验证上游行为。',
+  },
   {
     id: 'platform.keep-user-data-on-uninstall',
     phase: 'prepare',
