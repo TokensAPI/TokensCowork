@@ -454,8 +454,13 @@ try {
   }
 } finally {
   // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126）、连接中心客户端
-  // 读的 /api/dsh-im/dsh-im-language 只有桌面宿主提供，不判失败。
-  const unknownErrors = pageErrors.filter(item => !/\/modlens\/paste$|\/api\/dsh-im\/|^Failed to load resource: .* status of \d+/u.test(item))
+  // 读的 /api/dsh-im/dsh-im-language 只有桌面宿主提供，不判失败。迁移夹具里不兼容 0.2.3 的插件在执行时
+  // 被官方管理器拒绝（operations/execute 502，界面给出原因），只容许这一次。
+  const refusals = pageErrors.filter(item => item === 'HTTP 502 /api/community-market/operations/execute')
+  const unknownErrors = [
+    ...pageErrors.filter(item => !/\/modlens\/paste$|\/api\/dsh-im\/|^Failed to load resource: .* status of \d+|^HTTP 502 \/api\/community-market\/operations\/execute$/u.test(item)),
+    ...refusals.slice(1),
+  ]
   log('no unexpected page errors', unknownErrors.length === 0, unknownErrors.slice(0, 8))
   await browser.close()
   stopHost()
