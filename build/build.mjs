@@ -6,7 +6,8 @@
  *   node build/build.mjs stage                重置 staging 并执行全部产品覆盖 + 产品锁文件
  *   node build/build.mjs doctor               升级体检：逐条执行覆盖，列出 生效 / 无变化 / 失败
  *   node build/build.mjs refresh-lock         重新生成 build/pipeline/product-lock.patch
- *   node build/build.mjs check                stage + 安装 + 上游构建 + 产品用例（不打包）
+ *   node build/build.mjs check                stage + 安装 + 上游构建 + 市场检查 + 产品用例（不打包）
+ *   node build/build.mjs market               stage + 安装 + 上游构建 + 市场包 @tokensapi/dsh-market 的类型检查、构建与用例
  *   node build/build.mjs package --target win-x64|mac-arm64|mac-x64 [--build-version v] [--unsigned]
  *                                             stage + 安装 + 官方打包脚本 + 安装包核对
  *
@@ -30,11 +31,12 @@ const TARGETS = {
   'mac-x64': { platform: 'darwin', script: 'package:desktop:mac:x64' },
 }
 
-/** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、删除会话）。 */
+/** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、系统代理、删除会话、市场重启通道）。 */
 const PRODUCT_SPECS = [
   'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts',
   'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts',
   'packages/session/session-persistence-jsonl/tests/tokenscowork-session-delete.spec.ts',
+  'apps/desktop/tests/tokenscowork-restart.spec.ts',
 ]
 
 const PLAN = [
@@ -42,7 +44,8 @@ const PLAN = [
   'overlays   build/modules/{platform,product,brand,builtins,migration,runtime,session,market,plugins}/overlays.mjs, anchors fail loudly',
   'lock       git apply build/pipeline/product-lock.patch onto the pinned pnpm-lock.yaml',
   'install    pnpm install --frozen-lockfile',
-  'check      pnpm run build --profile local; market build; product specs (vitest) + outer node tests',
+  'check      pnpm run build --profile local; market typecheck + build + specs; product specs (vitest)',
+  'market     the same up to the market: packages/dsh-market typecheck + build + specs on the pinned DSH',
   'package    write apps/desktop/.env.<platform>; pnpm run package:desktop:<target> --build-version <product version>',
   'verify     build/pipeline/packaged-verify.mjs on the artifacts; copy installers, blockmaps, zips, feeds + SHA256SUMS',
 ]
@@ -59,6 +62,14 @@ async function stage(options = {}) {
   const counts = results.reduce((acc, item) => ({ ...acc, [item.status]: (acc[item.status] ?? 0) + 1 }), {})
   console.log(`stage ${stageDir()}: ${results.length} overlays ${JSON.stringify(counts)}`)
   return results
+}
+
+/** 市场包（packages/dsh-market，staging 里在产品工作区）的类型检查、构建与用例；用例逐个文件跑，省内存。 */
+function marketChecks(stageRoot, product) {
+  const dir = `tokenscowork/packages/${product.officialBase.market.directory}`
+  run('pnpm', ['--dir', dir, 'run', 'typecheck'], { cwd: stageRoot })
+  run('pnpm', ['--dir', dir, 'run', 'build'], { cwd: stageRoot })
+  run('pnpm', ['exec', 'vitest', 'run', '--root', dir, '--no-file-parallelism'], { cwd: stageRoot })
 }
 
 // CI=true: the upstream postinstall would install lefthook git hooks into the staging worktree.
@@ -126,11 +137,17 @@ async function main() {
       console.log(`product-lock.patch: ${lines} lines, ${bytes} bytes`)
       return
     }
+    case 'market':
+      await stage()
+      install(stageRoot)
+      run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
+      marketChecks(stageRoot, product)
+      return
     case 'check':
       await stage()
       install(stageRoot)
       run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
-      run('pnpm', ['--dir', `tokenscowork/packages/${product.officialBase.market.directory}`, 'run', 'build'], { cwd: stageRoot })
+      marketChecks(stageRoot, product)
       run('pnpm', ['exec', 'vitest', 'run', 'apps/desktop/tests/builtin-plugins.spec.ts',
         'packages/boot/app-boot/tests/tokenscowork-builtin-override.spec.ts',
         ...PRODUCT_SPECS], { cwd: stageRoot })

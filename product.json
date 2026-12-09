@@ -28,8 +28,9 @@
       "directory": "desktop-product"
     },
     "market": {
-      "package": "dsh-community-market",
-      "directory": "dsh-community-market"
+      "package": "@tokensapi/dsh-market",
+      "directory": "dsh-market",
+      "source": "packages/dsh-market"
     },
     "publisher": "TokensAPI",
     "home": {
