@@ -1,0 +1,24 @@
+# 覆盖模块（官方底座）
+
+每个模块的 `overlays.mjs` 是该模块全部覆盖的唯一登记处（字段：id、phase、upstream、kind、files + apply / copy / run、why、retireWhen），
+由 `pipeline/overlay-engine.mjs` 在 staging 上按 `platform → product → brand → builtins → migration → market → plugins` 执行。
+转换函数只用 `pipeline/anchors.mjs` 的锚点工具；锚点数量不对立即报 `[覆盖 id] 文件：原因`。`node build/build.mjs doctor` 体检全部覆盖。
+
+## 0.7.x（anywhere-labs 2.0.18 底座）的 113 条覆盖去向（T0124，2026-12-10，对照 dsh-v0.2.3-alpha.4）
+
+| 去向 | 条数 | 内容 |
+|---|---|---|
+| 已删：上游已解决 / 目标不存在 / 只属于 anywhere-labs 壳 | 29 | platform 12（mac ad-hoc 签名、entitlements、primary-runtime 锁、Windows ACL 三条、fs-ext 架构、Store AppUserModelId、uv 检查、mac 单架构 / 验收 / entitlement 架构）；runtime 13（dsh / pnpm 版本 ×3、日志脱敏 ×2、restart-requestable、gui-stderr、cli smoke、resolver 用例、open-external、profile-runtime-series、rpc-scope（上游已修）、streaming-tool-arguments（pi-ai 1.8 已增量解析））；session.row-context-menu（0.2.3 自带右键菜单）；updates.profile-menu-check；branding.profile-terminal-check；market.plugin-page-hide-remote-control |
+| 已由新模块承担 | 21 | product / brand / platform：品牌文案与图标、打包身份、NSIS 资源与升级、卸载保留数据、更新源、关遥测 / 账户 / 反馈 / 官方品牌（产品 bundle）、会话日志上报关闭、系统提示词身份与 harness-dev-context、setup wizard → 欢迎页关闭、插件依赖对齐 0.2.3、公证交给官方流程；version-updates 退役 ×3（官方 electron-updater 接替） |
+| 已移植（源码改动） | 1 | branding.turn-status-copy → brand.turn-status-copy |
+| 待产品决定 | 3 | Microsoft Store（windows-store-package / assets / manifest）：官方打包没有 appx 目标，本分支不出商店包；要继续上架需要另加打包目标 |
+| 插件工作 | 49 | T0125：市场 46 条（39 条已烘进 `market/dsh-community-market` 源码；桌面侧 7 条改为：注册到官方插件页「发现」标签、关官方 experimental 市场、去插件页 npm / git / 路径安装入口与重复的侧栏「插件」、Desktop 提供重启服务）；T0126：loop-guard 发布后在产品 bundle 关 `repeat-tool-reminder`、会话 ID 请求头改用 0.2.3 插件钩子 `llm-pi-ai/request-headers`；登录插件侧栏账号行对齐（登录插件不在 T0126 名单，需指定负责人） |
+| 仍需源码改动、尚未移植 | 10 | 见下 |
+
+### 尚未移植（0.8.0 前要决定做或不做）
+1. `runtime.output-limit`：pi-ai 1.8.0 `dist/api/simple-options.js` `clampMaxTokensToContext` 仍按字符估算（replay 的 usage 为空），改在上游 `patches/@earendil-works__pi-ai@1.8.0.patch` 上叠加（改后需 refresh-lock）。旧锚点已不存在。
+2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
+3. `session.agent-handles` + `session.delete-*`（4 条）：0.2.3 没有删除会话功能；`packages/api/session-controller/src/agent.ts` 仍丢弃 agent handle。删除会话可作为产品 bundle 的新代码（右键菜单 `target: 'session'` + 宿主路由），依赖 handle 修复。
+4. `platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`：0.2.3 不读系统代理（模型请求同样受影响）；建议在 Electron 主进程解析一次系统代理并以 `HTTPS_PROXY` 传给宿主进程。
+5. `updates.manual-check-notes`：官方更新对话框不显示更新说明；在 `apps/desktop/src/update-dialog.ts` / `update-presentation.ts` 展示 electron-updater 的 `releaseNotes`（与 T0127 一起做）。
+6. `runtime.web-search-settings`：`packages/settings/settings/src/index.ts` 的 `LEGACY_SECTION_ENTRIES` 缺 `free-search`；只影响从 0.5 直升的用户，0.8 迁移只复制会话与凭据时可不做。
