@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+/* ====================================================================
+ * 无头冒烟：真实 `dsh web` 宿主（staging 构建产物）+ 无头 Chromium，不启动桌面应用。
+ * 用法：node build/pipeline/web-smoke.mjs --home <夹具 Harness 目录> --shots <截图目录>
+ *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>]
+ * 先 `node build/build.mjs check`。夹具目录会被重建；profile「web」装入与桌面端相同的
+ * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装）。
+ * 流程：登录网关（无 DeepSeek 欢迎 / 预览说明）→ 粘贴 API Key 进工作区 → 模型选择器
+ * → 侧栏「插件」市场发现页。Key 只在页面输入框里使用，从不打印；只请求目录与模型列表，
+ * 不发对话。结果打印为 JSON 行，截图存档。
+ * ==================================================================== */
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES, readProduct, stageDir } from './paths.mjs'
+
+const { values } = parseArgs({ options: { home: { type: 'string' }, shots: { type: 'string' }, 'key-file': { type: 'string' } } })
+const product = readProduct()
+const stage = stageDir()
+const home = resolve(values.home)
+const shots = resolve(values.shots)
+const results = []
+const log = (name, ok, detail = '') => {
+  results.push({ name, ok, detail })
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`}`)
+}
+const shell = process.platform === 'win32'
+const pnpm = (args, cwd) => {
+  const result = spawnSync('pnpm', args, { cwd, stdio: 'inherit', shell, env: { ...process.env, CI: 'true' } })
+  if (result.status !== 0) throw new Error(`pnpm ${args.join(' ')} failed in ${cwd}`)
+}
+
+function readKey(path) {
+  if (path === undefined) return undefined
+  const match = /^\s+TOKENSAPI_API_KEY:\s*(\S+)\s*$/mu.exec(readFileSync(path, 'utf8'))
+  if (!match) throw new Error('TOKENSAPI_API_KEY not found in the key file')
+  const value = match[1].replace(/^(["'])(.*)\1$/u, '$2')
+  if (!/^sk-\S+$/u.test(value)) throw new Error('unexpected key shape')
+  return value
+}
+
+/* 1. 夹具 Harness 目录与 profile */
+rmSync(home, { recursive: true, force: true })
+const tarballs = join(home, '..', `${home.split(/[\\/]/u).pop()}-tarballs`)
+rmSync(tarballs, { recursive: true, force: true })
+mkdirSync(tarballs, { recursive: true })
+for (const dir of builtinPackageDirs(product)) pnpm(['pack', '--pack-destination', tarballs], join(stage, PRODUCT_PACKAGES, dir))
+const packed = readdirSync(tarballs)
+const dependencies = {}
+for (const name of builtinPackages(product)) {
+  const prefix = name.replace(/^@/u, '').replace('/', '-')
+  const file = packed.find(item => item.startsWith(`${prefix}-`) && item.endsWith('.tgz'))
+  if (file === undefined) throw new Error(`no tarball for ${name}`)
+  dependencies[name] = `file:${join(tarballs, file).replaceAll('\\', '/')}`
+}
+const profile = join(home, 'profiles', 'web')
+mkdirSync(profile, { recursive: true })
+writeFileSync(join(profile, 'package.json'), `${JSON.stringify({
+  name: 'dsh-profile-web', private: true, dependencies,
+  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product)] } },
+}, undefined, 2)}\n`)
+writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
+pnpm(['install', '--no-frozen-lockfile'], profile)
+
+/* 2. dsh web 宿主 */
+const cli = join(stage, 'apps/cli/lib/bin.js')
+const host = spawn(process.execPath, [cli, '--profile', 'web', '--no-open', '--port', '0'], {
+  cwd: home, env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
+})
+let hostLog = ''
+const url = await new Promise((resolveUrl, reject) => {
+  const timer = setTimeout(() => reject(new Error(`dsh web printed no URL in 180 s:\n${hostLog.slice(-2000)}`)), 180_000)
+  const read = chunk => {
+    hostLog += chunk
+    const match = /(https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/\S*)/u.exec(hostLog)
+    if (match) { clearTimeout(timer); resolveUrl(match[1]) }
+  }
+  host.stdout.on('data', read)
+  host.stderr.on('data', read)
+  host.on('exit', code => { clearTimeout(timer); reject(new Error(`dsh web exited ${code}:\n${hostLog.slice(-2000)}`)) })
+})
+const stopHost = () => {
+  // 只按本进程 PID 结束（含它启动的子进程），不按进程名。
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(host.pid), '/T', '/F'], { stdio: 'ignore' })
+  else host.kill('SIGTERM')
+}
+
+/* 3. 无头浏览器 */
+const pnpmStore = join(stage, 'node_modules/.pnpm')
+// 稳定版 playwright-core（预发布版的浏览器通常没下载）。
+const playwrightDir = readdirSync(pnpmStore).filter(name => /^playwright-core@\d+\.\d+\.\d+$/u.test(name)).sort().pop()
+const { chromium } = await import(pathToFileURL(join(pnpmStore, playwrightDir, 'node_modules/playwright-core/index.mjs')).href)
+mkdirSync(shots, { recursive: true })
+let browser
+try {
+  browser = await chromium.launch({ headless: true })
+} catch (error) {
+  stopHost()
+  throw error
+}
+const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, locale: 'zh-CN' })
+const pageErrors = []
+page.on('pageerror', error => pageErrors.push(String(error).slice(0, 300)))
+page.on('console', message => { if (message.type() === 'error') pageErrors.push(message.text().slice(0, 300)) })
+page.on('response', response => { if (response.status() >= 400) pageErrors.push(`HTTP ${response.status()} ${new URL(response.url()).pathname}`) })
+const text = async () => (await page.locator('body').innerText().catch(() => '')).replace(/\s+/gu, ' ')
+const shot = name => page.screenshot({ path: join(shots, `${name}.png`) })
+const key = readKey(values['key-file'])
+
+try {
+  await page.goto(url, { waitUntil: 'load', timeout: 120_000 })
+  const gateway = page.getByText('登录 TokensAPI', { exact: true }).first()
+  const gatewayShown = await gateway.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false)
+  await shot('01-gateway')
+  log('page title', await page.title() === product.product.name, await page.title())
+  log('login gateway (TokensAPI) is the first screen', gatewayShown)
+  const first = await text()
+  log('first screen has no DeepSeek wording', !/DeepSeek/u.test(first), first.match(/.{0,30}DeepSeek.{0,30}/u)?.[0] ?? '')
+  log('no DeepSeek welcome / preview notice', !(await page.getByRole('button', { name: '继续', exact: true }).isVisible().catch(() => false))
+    && !first.includes('开始使用'))
+
+  if (key === undefined) {
+    log('workspace / model / plugins', true, 'skipped: no --key-file')
+  } else {
+    // 桌面端是「账号登录」在前；网页宿主不支持浏览器登录时直接给出 API Key 表单。
+    const useKey = page.getByText('改用 API Key 临时登录', { exact: true })
+    if (await useKey.isVisible().catch(() => false)) await useKey.click()
+    const input = page.locator('input').last()
+    await input.fill(key)
+    await page.getByRole('button', { name: '验证并继续' }).click()
+    const passed = await gateway.waitFor({ state: 'hidden', timeout: 60_000 }).then(() => true).catch(() => false)
+    await page.waitForTimeout(4000)
+    await shot('02-workspace')
+    log('API key accepted, workspace shown', passed)
+    const workspace = await text()
+    log('workspace has no DeepSeek Harness wording', !workspace.includes('DeepSeek Harness'))
+
+    // 输入框右下角的模型按钮（model-manager 接管后默认 deepseek-v4.1-flash）。
+    const modelButton = page.getByText(/^(?:deepseek|qwen|glm|kimi)[a-z0-9.-]*(?: · TokensAPI)?$/u).last()
+    const modelShown = await modelButton.waitFor({ state: 'visible', timeout: 30_000 }).then(() => true).catch(() => false)
+    log('model selector shows a TokensAPI model', modelShown, modelShown ? (await modelButton.innerText()).trim() : '')
+    if (modelShown) {
+      await modelButton.click()
+      await page.waitForTimeout(1500)
+      // 0.2.3 的选择器先列「模型 / 智能体团队协作」，模型清单在二级菜单。
+      const modelRow = page.getByText('模型', { exact: true }).last()
+      if (await modelRow.isVisible().catch(() => false)) await modelRow.click()
+      await page.waitForTimeout(2500)
+      await shot('03-model-selector')
+      const listed = (await text()).match(/[a-z0-9.-]+-(?:flash|pro|plus|max|turbo|next)[a-z0-9.-]*/giu) ?? []
+      log('model list opened', listed.length > 0, [...new Set(listed)].slice(0, 8))
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(800)
+    }
+
+    const plugins = page.locator('nav, aside').getByText('插件', { exact: true })
+    log('sidebar plugin entries', await plugins.count() > 0, await plugins.count())
+    await plugins.first().click({ timeout: 15_000 })
+    const card = page.getByText('连接中心').first()
+    const t0 = Date.now()
+    const loaded = await card.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false)
+    await page.waitForTimeout(1500)
+    await shot('04-plugins-discover')
+    log('market discover lists catalog cards', loaded, `${Date.now() - t0} ms`)
+    const market = await text()
+    log('key-only plugins visible with the key', ['润洲', '航班', '暗房'].some(name => market.includes(name)),
+      ['润洲', '航班', '暗房'].filter(name => market.includes(name)))
+  }
+} finally {
+  // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126），不判失败。
+  const unknownErrors = pageErrors.filter(item => !/\/modlens\/paste$|^Failed to load resource: .* status of \d+/u.test(item))
+  log('no unexpected page errors', unknownErrors.length === 0, pageErrors.slice(0, 5))
+  await browser.close()
+  stopHost()
+  writeFileSync(join(shots, 'web-smoke.json'), `${JSON.stringify({ url: url.replace(/[?#].*$/u, ''), results }, undefined, 2)}\n`)
+  const warnings = hostLog.split('\n').filter(line => /\b(?:WARN|ERROR|error)\b/u.test(line)).slice(0, 20)
+  writeFileSync(join(shots, 'host-warnings.txt'), `${warnings.join('\n')}\n`)
+  const failed = results.filter(item => !item.ok)
+  console.log(`\nweb-smoke: ${results.length - failed.length}/${results.length} passed; screenshots in ${shots}`)
+  process.exitCode = failed.length ? 1 : 0
+}
