@@ -1,367 +1,130 @@
 name: 发布 · 桌面应用
 
+# next/official-base：TokensCowork 跑在官方 DeepSeek Harness 桌面端上（0.8 线）。
+# 在 T0127（更新服务端）与 T0129（集成测试 / 预发布）完成前只开放 rehearse：
+# 出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，存为构建附件，
+# 不建 Release、不打 tag。build / promote 在本分支直接拒绝。
+
 on:
   workflow_dispatch:
     inputs:
       operation:
-        description: '操作：build 构建预发布；promote 将已有预发布转为稳定版；rehearse 只构建安装包不发布（调流程用）'
+        description: '操作：本分支只支持 rehearse（只构建安装包不发布）；build / promote 待 0.8.0 发布流程接好后开放'
         required: true
-        default: build
+        default: rehearse
         type: choice
-        options: [build, promote, rehearse]
+        options: [rehearse, build, promote]
       tag:
-        description: '目标版本；转稳定版必填 vX.Y.Z，构建时留空使用 VERSION'
+        description: '目标版本（本分支不使用）'
         required: false
         type: string
-  push:
-    tags:
-      - "v*"
 
 permissions:
   contents: read
 
 concurrency:
-  # 手动构建、tag 构建与晋级共用锁，避免重复提交公证或争用 latest。
-  group: product-release
+  group: product-rehearse-official-base
   cancel-in-progress: false
 
 env:
-  DSH_TELEMETRY_DISABLED: "1"
+  DSH_TELEMETRY_DISABLED: '1'
 
 jobs:
   metadata:
-    name: 准备 · 校验发布目标
+    name: 准备 · 版本与覆盖体检
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.version.outputs.tag }}
-      release_notes: ${{ steps.version.outputs.release_notes }}
-      prerelease: ${{ steps.version.outputs.prerelease }}
-      operation: ${{ steps.version.outputs.operation }}
-      commit: ${{ steps.version.outputs.commit }}
+      build_version: ${{ steps.version.outputs.build_version }}
     steps:
-      - name: 准备 · 获取源码与标签
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: 准备 · 配置 Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22.23.2'
-
-      - name: 检查 · 版本与发布说明
-        id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_OPERATION: ${{ inputs.operation || 'build' }}
-          RELEASE_TAG: ${{ inputs.tag }}
+      - name: 检查 · 只允许演练
         shell: bash
         run: |
-          set -euo pipefail
-          bash scripts/set-version.sh --check
-          corepack yarn test:release
-          corepack yarn test:ci
-          corepack yarn product:release:check
+          if [[ "${{ inputs.operation }}" != "rehearse" ]]; then
+            echo "next/official-base only supports operation=rehearse until the 0.8.0 release flow (T0127/T0129) is wired" >&2
+            exit 1
+          fi
 
-  # 内置插件回归不再是独立任务：T0047 后每个插件的 test:cases 都带需要 staging 宿主的 HOST 用例，
-  # 而宿主只在 Windows 质量门禁里装配，所以回归作为该门禁的最后一步执行（build.mjs win-check）。
-  build-packages:
-    name: ${{ matrix.name }}
-    needs: metadata
-    if: needs.metadata.outputs.operation == 'build' || needs.metadata.outputs.operation == 'rehearse'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    concurrency:
-      # 安装包按运行和架构隔离，互不阻塞。
-      group: product-package-${{ github.run_id }}-${{ matrix.platform }}-${{ matrix.arch }}
-      cancel-in-progress: false
-    strategy:
-      # 任一安装包失败即取消其余构建；全量插件回归在转稳定版时执行。
-      fail-fast: true
-      matrix:
-        include:
-          # 质量门禁与 Windows 打包并行：门禁约 4 分钟，原先串在打包前面。
-          # 发布任务等矩阵全部通过，任一门禁失败仍然不发布。
-          - name: 检查 · Windows 质量门禁
-            platform: windows-check
-            arch: amd64
-            runner: windows-2022
-          - name: 构建 · Windows AMD64 安装包
-            platform: windows
-            arch: amd64
-            runner: windows-2022
-          - name: 构建 · macOS ARM64 安装包
-            platform: macos
-            arch: arm64
-            runner: macos-15
-            electron_arch: arm64
-            binary_arch: arm64
-          # Intel 包也在 Apple Silicon runner 上打：macos-15-intel 的 CPU 慢 3–4 倍
-          #（安装 3 分钟、签名 2.5 分钟、DMG 4.7 分钟），而上游通用包本就在一台机器上
-          # 交叉编译两个架构。x64 产物的启动 smoke 靠 Rosetta 跑。
-          - name: 构建 · macOS AMD64 安装包
-            platform: macos
-            arch: amd64
-            runner: macos-15
-            electron_arch: x64
-            binary_arch: x86_64
-    steps:
-      - name: 准备 · 获取固定源码
+      - name: 准备 · 获取源码与固定子模块
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.metadata.outputs.commit }}
           persist-credentials: false
           submodules: recursive
-          # 内置插件 tokens-session-log 是私有仓库；github.token 只能读本仓库，子模块检出要用 RELEASE_TOKEN。
+          # 内置插件仓库有私有的；github.token 只能读本仓库。
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - name: 准备 · 配置 Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '22.23.2'
+          node-version: '24'
 
-      - name: 准备 · 固定 Harness 提交
-        # Desktop gitlink 可能不同于产品 pin；全新检出必须在装配前获取固定对象。
+      - name: 检查 · 版本、构建代码测试与覆盖体检
+        id: version
         shell: bash
         run: |
           set -euo pipefail
-          commit="$(node -p "require('./product.json').desktop.deepseekHarnessCommit")"
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-          git -C desktop/deepseek-harness fetch --no-tags --no-recurse-submodules origin "$commit"
-          git -C desktop/deepseek-harness checkout --detach "$commit"
-          git -C desktop/deepseek-harness submodule update --init --recursive
+          bash scripts/set-version.sh --check
+          node --test --test-concurrency=1 "build/**/*.test.mjs"
+          # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
+          node build/build.mjs doctor
+          version="$(cat VERSION | tr -d '\r\n')"
+          # 演练构建号：产品版本 + 日期 + 运行号，相邻两次演练可直接比较（增量更新实测用）。
+          build_version="${version}.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "build_version=${build_version}" >> "$GITHUB_OUTPUT"
+          echo "Rehearsal ${build_version} on $(node -p "require('./product.json').harness.tag")"
 
-      - name: 准备 · 恢复构建缓存
-        uses: actions/cache@v5
-        continue-on-error: true
+  package:
+    name: ${{ matrix.name }}
+    needs: metadata
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    strategy:
+      # 演练要看到每个平台各自的结果，一个失败不取消其他。
+      fail-fast: false
+      matrix:
+        include:
+          - name: 演练 · Windows x64 安装包（未签名）
+            target: win-x64
+            runner: windows-2022
+          - name: 演练 · macOS ARM64 安装包（签名 + 公证）
+            target: mac-arm64
+            runner: macos-15
+          # 与官方一致：Intel 包在 Apple Silicon 上交叉打包，打包后冒烟经 Rosetta 运行 x64 产物。
+          - name: 演练 · macOS x64 安装包（签名 + 公证）
+            target: mac-x64
+            runner: macos-15
+    steps:
+      - name: 准备 · Windows 长路径
+        if: runner.os == 'Windows'
+        run: git config --system core.longpaths true
+
+      - name: 准备 · 获取源码与固定子模块
+        uses: actions/checkout@v7
         with:
-          # 仅缓存下载内容；源码、依赖安装树和已签名产物每次重新生成。
-          path: |
-            ~/.yarn/berry/cache
-            ~/AppData/Local/Yarn/Berry/cache
-            ~/.cache/node-gyp
-            ~/Library/Caches/node-gyp
-            ~/AppData/Local/node-gyp/Cache
-            ~/.electron-gyp
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-            ~/AppData/Local/electron/Cache
-            ~/AppData/Local/electron-builder/Cache
-            .build/desktop/dsh-plugin-desktop/.desktop-build/downloads
-          key: desktop-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/pipeline/product.yarn.lock') }}
-          restore-keys: |
-            desktop-build-v1-${{ runner.os }}-${{ runner.arch }}-
+          persist-credentials: false
+          submodules: recursive
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
-      - name: 准备 · pnpm 垫片（插件回归用）
-        if: matrix.platform == 'windows-check'
-        # 模型管理 / 联网搜索的 vitest 全局准备直接执行裸 `pnpm build`；Node 自带的 corepack 只给 `corepack` 命令，
-        # 不启用 pnpm 垫片，少了它 vitest 一条用例都收不到、功能用例全部 blocked。沿用独立回归任务时期的做法。
-        run: npm install --global corepack@0.35.0 --force
-
-      - name: 检查 · Windows 质量门禁
-        if: matrix.platform == 'windows-check'
-        env:
-          # 插件契约门禁要克隆市场插件仓库，其中会议转写是私有仓库；RELEASE_TOKEN 能读它，github.token 只能读本仓库。
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
-        run: |
-          corepack yarn test:uninstall
-          corepack yarn test:build
-          corepack yarn product:check:win
-
-      - name: 报告 · 保存插件契约与回归报告
-        if: always() && matrix.platform == 'windows-check'
-        uses: actions/upload-artifact@v7
+      - name: 准备 · 配置 Node.js
+        uses: actions/setup-node@v7
         with:
-          name: plugin-gate-reports-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .build/plugin-host-contracts/*/report.json
-            .build/plugin-tests/*/report.json
-          if-no-files-found: ignore
-          retention-days: 14
+          node-version: '24'
 
-      - name: 构建 · Windows 打包
-        if: matrix.platform == 'windows'
-        run: corepack yarn product:dist:win
-
-      - name: 检查 · Windows 文件占用升级恢复
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = "Stop"
-
-          function Invoke-Installer {
-            param(
-              [Parameter(Mandatory = $true)][string]$Path,
-              [Parameter(Mandatory = $true)][string[]]$InstallerArguments
-            )
-            $process = Start-Process -FilePath $Path -ArgumentList $InstallerArguments -WindowStyle Hidden -PassThru
-            try {
-              Wait-Process -Id $process.Id -Timeout 300 -ErrorAction Stop
-            } catch {
-              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-              throw "Windows installer did not finish within five minutes: $Path"
-            }
-            return $process.ExitCode
-          }
-
-          function Assert-InstalledVersion {
-            param(
-              [Parameter(Mandatory = $true)][string]$InstallDirectory,
-              [Parameter(Mandatory = $true)][string]$ExpectedVersion,
-              [Parameter(Mandatory = $true)][string]$ProductName
-            )
-            $executable = Join-Path $InstallDirectory "$ProductName.exe"
-            if (-not (Test-Path -LiteralPath $executable)) {
-              throw "Installed executable is missing: $executable"
-            }
-            $actualVersion = (Get-Item -LiteralPath $executable).VersionInfo.FileVersion
-            if ($actualVersion -ne $ExpectedVersion) {
-              throw "Installed version is $actualVersion, expected $ExpectedVersion"
-            }
-          }
-
-          $currentVersion = "${{ needs.metadata.outputs.version }}"
-          $currentInstallers = @(Get-ChildItem ".build/desktop/dsh-plugin-desktop/dist" -Filter "TokensCowork-*-x64-Setup.exe" -File -ErrorAction Stop)
-          if ($currentInstallers.Count -ne 1) {
-            throw "Expected exactly one current Windows installer, found $($currentInstallers.Count)"
-          }
-
-          $previousTag = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq ".tag_name").Trim()
-          if ($previousTag -notmatch '^v(.+)$') {
-            throw "Latest stable release has an invalid tag: $previousTag"
-          }
-          $previousVersion = $Matches[1]
-          $previousPattern = "*-$previousVersion-windows-amd64-installer.exe"
-          $previousDirectory = Join-Path $env:RUNNER_TEMP "TokensCowork-previous-stable"
-          New-Item -ItemType Directory -Path $previousDirectory -Force | Out-Null
-          gh release download $previousTag --repo $env:GITHUB_REPOSITORY --pattern $previousPattern --dir $previousDirectory
-          $previousInstallers = @(Get-ChildItem -LiteralPath $previousDirectory -Filter "*-windows-amd64-installer.exe" -File)
-          if ($previousInstallers.Count -ne 1) {
-            throw "Expected exactly one previous Windows installer, found $($previousInstallers.Count)"
-          }
-          $previousInstaller = $previousInstallers[0].FullName
-          $previousProductName = if ($previousInstallers[0].Name -like "TokensCowork-*") { "TokensCowork" } else { "TokensHarness" }
-
-          $installDir = Join-Path $env:RUNNER_TEMP "TokensCowork-install-smoke"
-          $installArguments = @("/S", "/currentuser", "/D=$installDir")
-          $startedAt = Get-Date
-          $previousExitCode = Invoke-Installer -Path $previousInstaller -InstallerArguments $installArguments
-          if ($previousExitCode -ne 0) {
-            throw "Previous stable installer failed with exit code $previousExitCode"
-          }
-          Assert-InstalledVersion -InstallDirectory $installDir -ExpectedVersion $previousVersion -ProductName $previousProductName
-
-          # Reproduce the real failure mode: the old uninstaller cannot move one busy output file.
-          # The current installer must stop without corrupting the old installation.
-          $lockedFile = Join-Path $installDir "chrome_100_percent.pak"
-          $lock = [System.IO.File]::Open($lockedFile, "Open", "Read", "None")
-          try {
-            $blockedExitCode = Invoke-Installer -Path $currentInstallers[0].FullName -InstallerArguments $installArguments
-          } finally {
-            $lock.Dispose()
-          }
-          if ($blockedExitCode -eq 0) {
-            throw "Locked-file upgrade incorrectly reported success"
-          }
-          Assert-InstalledVersion -InstallDirectory $installDir -ExpectedVersion $previousVersion -ProductName $previousProductName
-
-          # Once the file is released, the installer must automatically uninstall the old version
-          # and complete the upgrade without requiring a manual directory cleanup.
-          $upgradeExitCode = Invoke-Installer -Path $currentInstallers[0].FullName -InstallerArguments $installArguments
-          if ($upgradeExitCode -ne 0) {
-            throw "Windows upgrade smoke failed with exit code $upgradeExitCode"
-          }
-          Assert-InstalledVersion -InstallDirectory $installDir -ExpectedVersion $currentVersion -ProductName "TokensCowork"
-
-          $elapsed = (Get-Date) - $startedAt
-          $installedFiles = @(Get-ChildItem -LiteralPath $installDir -File -Recurse).Count
-          Write-Host "Windows upgrade smoke: $previousVersion -> $currentVersion, $installedFiles files in $([math]::Round($elapsed.TotalSeconds, 1)) seconds"
-
-      - name: 准备 · Windows 发布附件
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $version = "${{ needs.metadata.outputs.version }}"
-          $dist = ".build/desktop/dsh-plugin-desktop/dist"
-          $installers = @(Get-ChildItem -LiteralPath $dist -Filter "TokensCowork-*-x64-Setup.exe" -File)
-          if ($installers.Count -ne 1) {
-            throw "Expected exactly one Windows installer, found $($installers.Count)"
-          }
-          $releaseName = "TokensCowork-$version-windows-amd64-installer.exe"
-          $releasePath = Join-Path $dist $releaseName
-          Move-Item -LiteralPath $installers[0].FullName -Destination $releasePath
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $releasePath).Hash.ToLowerInvariant()
-          "$hash  $releaseName" | Set-Content -Encoding ascii "$dist/TokensCowork-$version-windows-amd64-SHA256SUMS.txt"
-          @(
-            "version=$version"
-            "git_sha=$env:GITHUB_SHA"
-            "platform=windows"
-            "architecture=amd64"
-            "signing=unsigned"
-          ) | Set-Content -Encoding ascii "$dist/TokensCowork-$version-windows-amd64-BUILD-INFO.txt"
-
-      - name: 报告 · 保存 Windows 安装包
-        if: matrix.platform == 'windows'
-        uses: actions/upload-artifact@v7
+      - name: 准备 · pnpm（版本取 deepseek-harness 的 packageManager）
+        uses: pnpm/action-setup@v5
         with:
-          name: desktop-windows-amd64-${{ needs.metadata.outputs.version }}
-          path: |
-            .build/desktop/dsh-plugin-desktop/dist/*-windows-amd64-installer.exe
-            .build/desktop/dsh-plugin-desktop/dist/*-windows-amd64-SHA256SUMS.txt
-            .build/desktop/dsh-plugin-desktop/dist/*-windows-amd64-BUILD-INFO.txt
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
+          package_json_file: deepseek-harness/package.json
 
-      # Microsoft Store 商店包：build.mjs win 用同一份 win-unpacked 打出的 appx（MSIX 格式，未签名，商店收包后签）。
-      # 只给 Partner Center 上传用，不进 GitHub Release：制品名故意不以 desktop- 开头，发布任务按 desktop-* 收集附件时不会带上它。
-      - name: 报告 · 保存 Microsoft Store 商店包
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $version = "${{ needs.metadata.outputs.version }}"
-          $dist = ".build/desktop/dsh-plugin-desktop/dist"
-          $packages = @(Get-ChildItem -LiteralPath $dist -Filter "TokensCowork-*-x64-Store.appx" -File)
-          if ($packages.Count -ne 1) {
-            throw "Expected exactly one Microsoft Store package, found $($packages.Count)"
-          }
-          $storeName = "TokensCowork-$version-windows-amd64-store.msix"
-          $storePath = Join-Path $dist $storeName
-          Move-Item -LiteralPath $packages[0].FullName -Destination $storePath
-          node build/pipeline/store-package-verify.mjs $storePath
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $storePath).Hash.ToLowerInvariant()
-          "$hash  $storeName" | Set-Content -Encoding ascii "$dist/TokensCowork-$version-windows-amd64-store-SHA256SUMS.txt"
-
-      - name: 报告 · 上传 Microsoft Store 商店包
-        if: matrix.platform == 'windows'
-        uses: actions/upload-artifact@v7
+      - name: 准备 · .NET SDK（Windows Computer Use 助手）
+        if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@v5
         with:
-          name: store-windows-amd64-${{ needs.metadata.outputs.version }}
-          path: |
-            .build/desktop/dsh-plugin-desktop/dist/*-windows-amd64-store.msix
-            .build/desktop/dsh-plugin-desktop/dist/*-windows-amd64-store-SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
-          compression-level: 0
+          dotnet-version: '10.0.x'
 
-      - name: 准备 · 选择 macOS 签名方式
-        if: matrix.platform == 'macos'
-        id: signing
-        shell: bash
-        env:
-          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: printf 'mode=%s\n' "$(node build/modules/platform/mac-signing-resolve.mjs)" >> "${GITHUB_OUTPUT}"
-
-      - name: 准备 · Rosetta（在 Apple Silicon 上验证 Intel 包）
-        if: matrix.platform == 'macos' && matrix.electron_arch == 'x64'
+      - name: 准备 · Rosetta（在 Apple Silicon 上冒烟 Intel 包）
+        if: matrix.target == 'mac-x64'
         shell: bash
         run: |
           set -euo pipefail
@@ -370,235 +133,123 @@ jobs:
           fi
           arch -x86_64 /usr/bin/true
 
-      - name: 构建 · macOS 签名、公证与打包
-        if: matrix.platform == 'macos'
+      - name: 准备 · 工具链情况
+        shell: bash
+        run: |
+          node --version; pnpm --version
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+            dotnet --version
+            "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property displayName || true
+          else
+            xcodebuild -version | head -1
+          fi
+
+      - name: 构建 · 装配、安装、打包与安装包核对
         shell: bash
         env:
-          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: DSH_MAC_ARCH="${{ matrix.electron_arch }}" corepack yarn product:dist:mac:auto
+          APPLE_CERT_BASE64: ${{ runner.os == 'macOS' && secrets.APPLE_CERT_BASE64 || '' }}
+          APPLE_CERT_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERT_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+        run: node build/build.mjs package --target "${{ matrix.target }}" --build-version "${{ needs.metadata.outputs.build_version }}"
 
-      - name: 报告 · 保存签名应用与公证编号
-        if: always() && matrix.platform == 'macos' && steps.signing.outputs.mode == 'signed'
+      - name: 检查 · 从 0.7.x 升级替换与卸载保留数据（Windows）
+        if: matrix.target == 'win-x64'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $product = Get-Content product.json -Raw | ConvertFrom-Json
+          $guid = $product.product.windowsInstallerGuid
+          $expected = '${{ needs.metadata.outputs.build_version }}'
+          function Invoke-Installer([string]$Path, [string[]]$Arguments) {
+            $process = Start-Process -FilePath $Path -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+            if (-not $process.WaitForExit(600000)) { Stop-Process -Id $process.Id -Force; throw "installer timed out: $Path" }
+            return $process.ExitCode
+          }
+          function Get-Registration {
+            $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$guid}"
+            if (-not (Test-Path $key)) { $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$guid" }
+            if (-not (Test-Path $key)) { return $null }
+            return Get-ItemProperty $key
+          }
+          # 1. 装上最新的 0.7.x 稳定版（旧底座）。
+          $previousTag = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq '.tag_name').Trim()
+          $previousDir = Join-Path $env:RUNNER_TEMP 'previous'
+          New-Item -ItemType Directory -Force $previousDir | Out-Null
+          gh release download $previousTag --repo $env:GITHUB_REPOSITORY --pattern '*-windows-amd64-installer.exe' --dir $previousDir
+          $previous = Get-ChildItem $previousDir -Filter '*.exe' | Select-Object -First 1
+          $code = Invoke-Installer $previous.FullName @('/S', '/currentuser')
+          if ($code -ne 0) { throw "0.7.x installer exited $code" }
+          $before = Get-Registration
+          if ($null -eq $before) { throw '0.7.x registration missing' }
+          Write-Host "installed $previousTag at $($before.InstallLocation) ($($before.DisplayVersion))"
+          # 0.7.x 的用户数据（未启动应用，这里放标记文件代替）。
+          $userData = Join-Path $env:APPDATA 'TokensCowork'
+          New-Item -ItemType Directory -Force $userData | Out-Null
+          Set-Content (Join-Path $userData 'rehearsal-marker.txt') 'from 0.7.x'
+          # 2. 新安装包静默安装：同一 NSIS GUID，应替换旧版。
+          $current = Get-ChildItem '.build/artifacts/win-x64' -Filter '*.exe' | Select-Object -First 1
+          $code = Invoke-Installer $current.FullName @('/S')
+          if ($code -ne 0) { throw "0.8 installer exited $code" }
+          $after = Get-Registration
+          if ($null -eq $after) { throw 'registration missing after upgrade' }
+          Write-Host "after upgrade: $($after.DisplayName) $($after.DisplayVersion) at $($after.InstallLocation)"
+          if ($after.DisplayVersion -ne $expected) { throw "registered version $($after.DisplayVersion), expected $expected" }
+          $exe = Join-Path $after.InstallLocation 'TokensCowork.exe'
+          if (-not (Test-Path $exe)) { throw "missing $exe" }
+          $registrations = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'TokensCowork*' })
+          if ($registrations.Count -ne 1) { throw "expected one TokensCowork registration, found $($registrations.Count)" }
+          if (-not (Test-Path (Join-Path $userData 'rehearsal-marker.txt'))) { throw 'upgrade removed user data' }
+          # 3. 卸载：程序删除，用户数据保留。
+          $uninstaller = $after.UninstallString.Trim('"') -replace '"? /.*$', ''
+          # NSIS uninstallers relaunch from %TEMP% and return early; the file system is the source of truth.
+          $code = Invoke-Installer $uninstaller @('/S')
+          $deadline = (Get-Date).AddMinutes(3)
+          while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
+          if (Test-Path $exe) { throw 'uninstall left the executable' }
+          if (-not (Test-Path (Join-Path $userData 'rehearsal-marker.txt'))) { throw 'uninstall removed user data' }
+          Write-Host "upgrade $previousTag -> $expected replaced the installation; uninstall kept $userData"
+
+      - name: 报告 · 保存安装包、blockmap / zip 与核对报告
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: mac-notarization-${{ matrix.arch }}-${{ needs.metadata.outputs.version }}
-          path: |
-            .build/mac-recovery/${{ matrix.electron_arch }}/signed-app.zip
-            .build/mac-recovery/${{ matrix.electron_arch }}/notarization.json
+          name: rehearsal-${{ matrix.target }}-${{ needs.metadata.outputs.build_version }}
+          path: .build/artifacts/${{ matrix.target }}/
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 0
+
+      - name: 报告 · 保存打包日志
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rehearsal-logs-${{ matrix.target }}-${{ github.run_id }}
+          path: .build/official/apps/desktop/.desktop-build/packaging-runs/
+          include-hidden-files: true
           if-no-files-found: ignore
-          retention-days: 14
-          compression-level: 0
-
-      - name: 检查 · macOS 安装包与发布附件
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.metadata.outputs.version }}"
-          arch="${{ matrix.arch }}"
-          signing="${{ steps.signing.outputs.mode }}"
-          dist=".build/desktop/dsh-plugin-desktop/dist"
-          packages=()
-          while IFS= read -r -d '' package; do packages+=("${package}"); done < <(find "${dist}" -type f -name '*.dmg' -print0)
-          if [[ "${#packages[@]}" -ne 1 ]]; then
-            echo "Expected exactly one macOS DMG" >&2
-            exit 1
-          fi
-          app_binary="$(find "${dist}" -type f -path '*/TokensCowork.app/Contents/MacOS/TokensCowork' -print -quit)"
-          test -n "${app_binary}"
-          app_path="${app_binary%/Contents/MacOS/TokensCowork}"
-          lipo -archs "${app_binary}" | tr ' ' '\n' | grep -qx "${{ matrix.binary_arch }}"
-          codesign --display --verbose=4 "${app_path}"
-          codesign --verify --deep --strict --verbose=4 "${app_path}"
-          if [[ "${signing}" == "signed" ]]; then
-            spctl --assess --type execute --verbose=4 "${app_path}"
-            xcrun stapler validate "${app_path}"
-            signing="developer-id-notarized"
-          else
-            signing="ad-hoc"
-          fi
-          hdiutil verify "${packages[0]}"
-          release_name="TokensCowork-${version}-macos-${arch}-installer.dmg"
-          mv "${packages[0]}" "${dist}/${release_name}"
-          (
-            cd "${dist}"
-            shasum -a 256 "${release_name}" > "TokensCowork-${version}-macos-${arch}-SHA256SUMS.txt"
-          )
-          {
-            printf 'version=%s\n' "${version}"
-            printf 'git_sha=%s\n' "${GITHUB_SHA}"
-            printf 'platform=darwin\n'
-            printf 'architecture=%s\n' "${arch}"
-            printf 'signing=%s\n' "${signing}"
-          } > "${dist}/TokensCowork-${version}-macos-${arch}-BUILD-INFO.txt"
-
-      - name: 报告 · 保存 macOS 安装包
-        if: matrix.platform == 'macos'
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-macos-${{ matrix.arch }}-${{ needs.metadata.outputs.version }}
-          path: |
-            .build/desktop/dsh-plugin-desktop/dist/*-macos-${{ matrix.arch }}-installer.dmg
-            .build/desktop/dsh-plugin-desktop/dist/*-macos-${{ matrix.arch }}-SHA256SUMS.txt
-            .build/desktop/dsh-plugin-desktop/dist/*-macos-${{ matrix.arch }}-BUILD-INFO.txt
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-
-  publish-release:
-    name: 发布 · 预发布版本
-    needs: [metadata, build-packages]
-    # 演练只产出安装包附件，不建 Release；任一安装包失败仍然不发布。
-    if: needs.metadata.outputs.operation == 'build'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-    steps:
-      - name: 准备 · 获取源码与标签
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.metadata.outputs.commit }}
-          fetch-depth: 0
-
-      - name: 准备 · 获取三平台安装包
-        uses: actions/download-artifact@v8
-        with:
-          pattern: desktop-*-${{ needs.metadata.outputs.version }}
-          path: release-assets
-          merge-multiple: true
-
-      - name: 检查 · 核对或创建版本标签
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${GH_TOKEN:-}" ]]; then
-            echo "RELEASE_TOKEN is required to publish as the designated GitHub account" >&2
-            exit 1
-          fi
-          tag="${{ needs.metadata.outputs.tag }}"
-          existing_sha="$(git rev-list -n 1 "${tag}^{commit}" 2>/dev/null || true)"
-          if [[ -n "${existing_sha}" && "${existing_sha}" != "${GITHUB_SHA}" ]]; then
-            echo "Tag ${tag} points to ${existing_sha}, not ${GITHUB_SHA}" >&2
-            exit 1
-          fi
-          if [[ -z "${existing_sha}" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "${tag}" "${GITHUB_SHA}" -m "TokensCowork ${tag}"
-            git push origin "refs/tags/${tag}"
-          fi
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "GitHub Release ${tag} already exists" >&2
-            exit 1
-          fi
-
-      # 插件清单资产：从本 tag 的 product.json 抽取默认启用插件的
-      # 展示名、介绍、版本与仓库主页，供下载页渲染"内置插件"。
-      - name: 准备 · 生成插件清单与发布正文
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.metadata.outputs.version }}"
-          node scripts/generate-plugin-manifest.mjs > "release-assets/TokensCowork-${version}-plugins.json"
-          node scripts/generate-plugin-manifest.mjs --release-notes "${{ needs.metadata.outputs.release_notes }}" > release-assets/release-notes.md
-          cat "release-assets/TokensCowork-${version}-plugins.json"
-
-      - name: 发布 · 校验附件并创建预发布
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${{ needs.metadata.outputs.version }}"
-          tag="${{ needs.metadata.outputs.tag }}"
-          release_notes="release-assets/release-notes.md"
-          packages=(
-            "release-assets/TokensCowork-${version}-windows-amd64-installer.exe"
-            "release-assets/TokensCowork-${version}-macos-arm64-installer.dmg"
-            "release-assets/TokensCowork-${version}-macos-amd64-installer.dmg"
-          )
-          build_info=(
-            "release-assets/TokensCowork-${version}-windows-amd64-BUILD-INFO.txt"
-            "release-assets/TokensCowork-${version}-macos-arm64-BUILD-INFO.txt"
-            "release-assets/TokensCowork-${version}-macos-amd64-BUILD-INFO.txt"
-          )
-          for asset in "${packages[@]}" "${build_info[@]}" "${release_notes}"; do
-            test -f "${asset}"
-          done
-          checksums="release-assets/TokensCowork-${version}-SHA256SUMS.txt"
-          (
-            cd release-assets
-            sha256sum \
-              "$(basename "${packages[0]}")" \
-              "$(basename "${packages[1]}")" \
-              "$(basename "${packages[2]}")" \
-              > "$(basename "${checksums}")"
-          )
-          release_flags=()
-          if [[ "${{ needs.metadata.outputs.prerelease }}" == "true" ]]; then
-            release_flags+=(--prerelease)
-          fi
-          gh release create "${tag}" \
-            "${packages[@]}" \
-            "${checksums}" \
-            "release-assets/TokensCowork-${version}-plugins.json" \
-            "${release_flags[@]}" \
-            --title "TokensCowork ${tag}" \
-            --target "${GITHUB_SHA}" \
-            --notes-file "${release_notes}"
-
-  promote-release:
-    name: 发布 · 转稳定版
-    # 晋级复用该 tag 构建时的安装包；插件契约与功能回归都已在那次构建的 Windows 门禁里通过。
-    needs: [metadata]
-    if: needs.metadata.outputs.operation == 'promote'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
-      RELEASE_SOURCE_COMMIT: ${{ needs.metadata.outputs.commit }}
-    steps:
-      - name: 准备 · 获取源码
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: 准备 · 配置 Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22.23.2'
-      - name: 发布 · 复核目标并晋级稳定版
-        run: |
-          set -euo pipefail
-          test -n "${GH_TOKEN:-}"
-          corepack yarn product:release:promote "${RELEASE_TAG}" --apply
+          retention-days: 7
 
   summary:
-    name: 报告 · 发布结果
+    name: 报告 · 演练结果
     if: always()
-    needs: [metadata, build-packages, publish-release, promote-release]
+    needs: [metadata, package]
     runs-on: ubuntu-24.04
     steps:
-      - name: 报告 · 汇总发布结果
+      - name: 报告 · 汇总
         shell: bash
         run: |
           {
-            echo '## TokensCowork Desktop Build'
+            echo '## TokensCowork rehearsal on the official desktop base'
             echo
-            echo '| Package | Result | Artifact |'
-            echo '| --- | --- | --- |'
-            echo '| Three platform packages | `${{ needs.build-packages.result }}` | `desktop-{windows-amd64,macos-arm64,macos-amd64}-${{ needs.metadata.outputs.version }}` |'
-            echo '| Pre-release publication | `${{ needs.publish-release.result }}` | `${{ needs.metadata.outputs.tag }}` |'
-            echo '| Stable promotion | `${{ needs.promote-release.result }}` | 复用已有安装包 |'
+            echo '| Item | Result |'
+            echo '| --- | --- |'
+            echo '| Version + overlay doctor | `${{ needs.metadata.result }}` |'
+            echo '| Packages (Windows unsigned, macOS signed + notarized) | `${{ needs.package.result }}` |'
             echo
-            echo 'Pre-release builds run three package jobs in parallel with the Windows quality gate, which ends with every plugin'"'"'s real-host contracts and the built-in plugin regression against the staged host. Any package or gate failure cancels remaining builds and blocks publication. Stable promotion reuses the installers and gate results of the original source commit. Saved macOS recovery artifacts retain the original notarization submission.'
-            echo
-            echo 'macOS uses Developer ID signing and notarization when the complete secret set exists; otherwise it uses ad-hoc signing. BUILD-INFO files record the selected mode.'
-          } >> "${GITHUB_STEP_SUMMARY}"
+            echo 'Artifacts: `rehearsal-<target>-${{ needs.metadata.outputs.build_version }}` (installer, blockmap / zip, SHA256SUMS, packaged-verify.json). Nothing is published or tagged.'
+          } >> "$GITHUB_STEP_SUMMARY"
