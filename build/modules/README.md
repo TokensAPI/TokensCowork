@@ -16,7 +16,7 @@
 | 仍需源码改动、尚未移植 | 10 | 见下 |
 
 ### 尚未移植（0.8.0 前要决定做或不做）
-1. `runtime.output-limit`：pi-ai 1.8.0 `dist/api/simple-options.js` `clampMaxTokensToContext` 仍按字符估算（replay 的 usage 为空），改在上游 `patches/@earendil-works__pi-ai@1.8.0.patch` 上叠加（改后需 refresh-lock）。旧锚点已不存在。
+1. ~~`runtime.output-limit`~~ **已移植（T0130）**：`modules/runtime` 在上游 `patches/@earendil-works__pi-ai@1.8.0.patch` 末尾叠加 `dist/api/simple-options.js` 的 hunk（没有上报用量时发送配置上限），锁里的 patch 哈希由 product-lock.patch 带上；staging 用例 `tokenscowork-output-limit.spec.ts` 随 check 运行。
 2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
 3. `session.agent-handles` + `session.delete-*`（4 条）：0.2.3 没有删除会话功能；`packages/api/session-controller/src/agent.ts` 仍丢弃 agent handle。删除会话可作为产品 bundle 的新代码（右键菜单 `target: 'session'` + 宿主路由），依赖 handle 修复。
 4. `platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`：0.2.3 不读系统代理（模型请求同样受影响）；建议在 Electron 主进程解析一次系统代理并以 `HTTPS_PROXY` 传给宿主进程。

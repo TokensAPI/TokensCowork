@@ -19,7 +19,7 @@ export * from './anchors.mjs'
 export const phases = ['prepare']
 
 /** 同一阶段内按此顺序执行；不同模块修改同一文件时，后者读取前者的结果。 */
-export const modules = ['platform', 'product', 'brand', 'builtins', 'migration', 'market', 'plugins']
+export const modules = ['platform', 'product', 'brand', 'builtins', 'migration', 'runtime', 'session', 'market', 'plugins']
 
 export const kinds = ['customization', 'compatibility', 'workaround']
 

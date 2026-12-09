@@ -25,6 +25,7 @@ build/
    ├─ brand/      用户可见文案与图标（assets/ 预生成，generate-artwork.mjs 重新生成）
    ├─ builtins/   内置插件在线更新：resolveBundleDir profile 优先 + 启动对账
    ├─ migration/  产品 Harness 目录 ~/.tokenscowork 与 0.7.x 数据迁移
+   ├─ runtime/    模型请求运行时：输出上限（pi-ai patch 上叠加 hunk）
    ├─ market/     产品插件市场源码（T0125 独立成插件仓库前暂放这里）
    └─ plugins/    内置插件按 product.json pin 从子模块导入 + DSH 0.2.3 适配（T0126 回写插件仓库）
 ```

@@ -30,9 +30,14 @@ const TARGETS = {
   'mac-x64': { platform: 'darwin', script: 'package:desktop:mac:x64' },
 }
 
+/** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、删除会话）。 */
+const PRODUCT_SPECS = [
+  'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts',
+]
+
 const PLAN = [
   'stage      git worktree of deepseek-harness at product.json harness.commit → .build/official (reset each run)',
-  'overlays   build/modules/{platform,product,brand,builtins,migration,market,plugins}/overlays.mjs, anchors fail loudly',
+  'overlays   build/modules/{platform,product,brand,builtins,migration,runtime,session,market,plugins}/overlays.mjs, anchors fail loudly',
   'lock       git apply build/pipeline/product-lock.patch onto the pinned pnpm-lock.yaml',
   'install    pnpm install --frozen-lockfile',
   'check      pnpm run build --profile local; market build; product specs (vitest) + outer node tests',
@@ -125,7 +130,8 @@ async function main() {
       run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
       run('pnpm', ['--dir', `tokenscowork/packages/${product.officialBase.market.directory}`, 'run', 'build'], { cwd: stageRoot })
       run('pnpm', ['exec', 'vitest', 'run', 'apps/desktop/tests/builtin-plugins.spec.ts',
-        'packages/boot/app-boot/tests/tokenscowork-builtin-override.spec.ts'], { cwd: stageRoot })
+        'packages/boot/app-boot/tests/tokenscowork-builtin-override.spec.ts',
+        ...PRODUCT_SPECS], { cwd: stageRoot })
       return
     case 'package': {
       const target = TARGETS[values.target]
