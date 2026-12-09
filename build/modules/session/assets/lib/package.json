@@ -1,0 +1,4 @@
+{
+  "//": "Lets the outer tests load lib/*.js as ESM; the shipped manifest is written by build/modules/session/overlays.mjs.",
+  "type": "module"
+}

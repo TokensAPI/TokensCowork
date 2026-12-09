@@ -18,7 +18,7 @@
 ### 尚未移植（0.8.0 前要决定做或不做）
 1. ~~`runtime.output-limit`~~ **已移植（T0130）**：`modules/runtime` 在上游 `patches/@earendil-works__pi-ai@1.8.0.patch` 末尾叠加 `dist/api/simple-options.js` 的 hunk（没有上报用量时发送配置上限），锁里的 patch 哈希由 product-lock.patch 带上；staging 用例 `tokenscowork-output-limit.spec.ts` 随 check 运行。
 2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
-3. `session.agent-handles` + `session.delete-*`（4 条）：0.2.3 没有删除会话功能；`packages/api/session-controller/src/agent.ts` 仍丢弃 agent handle。删除会话可作为产品 bundle 的新代码（右键菜单 `target: 'session'` + 宿主路由），依赖 handle 修复。
-4. `platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`：0.2.3 不读系统代理（模型请求同样受影响）；建议在 Electron 主进程解析一次系统代理并以 `HTTPS_PROXY` 传给宿主进程。
+3. ~~`session.agent-handles` + `session.delete-*`~~ **已移植（T0130）**：`modules/session`——功能在产品 bundle（`lib/index.js` 宿主私有路由 `POST /tokens/session/delete`、`lib/client.js` 会话右键「删除」+ 确认框、`lib/session-delete.js` 删除步骤），唯一的上游源码改动是 `session.agent-handles`（dsh-agent 记下 handle 并加 `tokensReleaseAgent`）。staging 用例在真实 JSONL 存储上跑，web-smoke 有删除一步。
+4. ~~`platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`~~ **已移植（T0130）**：`platform.system-proxy`——Electron 主进程起 127.0.0.1 转发代理，以 `HTTP(S)_PROXY` 交给宿主，每条连接按 URL 问 Chromium 系统代理（PAC / 绕过 / 运行中切换），覆盖模型、网页、市场全部出站；用户显式代理变量优先。
 5. `updates.manual-check-notes`：官方更新对话框不显示更新说明；在 `apps/desktop/src/update-dialog.ts` / `update-presentation.ts` 展示 electron-updater 的 `releaseNotes`（与 T0127 一起做）。
 6. `runtime.web-search-settings`：`packages/settings/settings/src/index.ts` 的 `LEGACY_SECTION_ENTRIES` 缺 `free-search`；只影响从 0.5 直升的用户，0.8 迁移只复制会话与凭据时可不做。

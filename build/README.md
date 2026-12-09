@@ -19,13 +19,14 @@ build/
 │  ├─ mac-signing.mjs     从 APPLE_* Secrets 取 Developer ID 身份（不打印私钥）
 │  └─ packaged-verify.mjs 安装包核对（只读，不运行应用）
 └─ modules/
-   ├─ platform/   卸载保留用户数据；inspector 目录改名重试（Windows Defender）
+   ├─ platform/   系统代理桥（宿主跟随操作系统代理 / PAC）；卸载保留用户数据；inspector 目录改名重试（Windows Defender）
    ├─ product/    产品名 / Electron 包名 / 安装包名 / NSIS GUID、产品版本线、关强更、更新源、
    │              不出 DeepSeek 欢迎页、不抢 dsh://、产品 bundle（patch 关掉 DeepSeek 服务）、产品包进工作区与包集
    ├─ brand/      用户可见文案与图标（assets/ 预生成，generate-artwork.mjs 重新生成）
    ├─ builtins/   内置插件在线更新：resolveBundleDir profile 优先 + 启动对账
    ├─ migration/  产品 Harness 目录 ~/.tokenscowork 与 0.7.x 数据迁移
    ├─ runtime/    模型请求运行时：输出上限（pi-ai patch 上叠加 hunk）
+   ├─ session/    永久删除会话：产品 bundle 的宿主路由 + 右键菜单；dsh-agent 保留 AgentHandle
    ├─ market/     产品插件市场源码（T0125 独立成插件仓库前暂放这里）
    └─ plugins/    内置插件按 product.json pin 从子模块导入 + DSH 0.2.3 适配（T0126 回写插件仓库）
 ```

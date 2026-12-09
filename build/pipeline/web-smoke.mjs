@@ -5,7 +5,7 @@
  *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>]
  * 先 `node build/build.mjs check`。夹具目录会被重建；profile「web」装入与桌面端相同的
  * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装）。
- * 流程：登录网关（无 DeepSeek 欢迎 / 预览说明）→ 粘贴 API Key 进工作区 → 模型选择器
+ * 流程：登录网关（无 DeepSeek 欢迎 / 预览说明）→ 粘贴 API Key 进工作区 → 模型选择器 → 删除夹具会话
  * → 侧栏「插件」市场发现页。Key 只在页面输入框里使用，从不打印；只请求目录与模型列表，
  * 不发对话。结果打印为 JSON 行，截图存档。
  * ==================================================================== */
@@ -62,7 +62,77 @@ writeFileSync(join(profile, 'package.json'), `${JSON.stringify({
   dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...builtinPackages(product)] } },
 }, undefined, 2)}\n`)
 writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
-pnpm(['install', '--no-frozen-lockfile'], profile)
+// --force: the product tarballs keep one name per version, and pnpm would otherwise reuse an earlier pack's content.
+pnpm(['install', '--no-frozen-lockfile', '--force'], profile)
+
+/*
+ * 1b. 删除会话的夹具：用上游 JSONL 后端（staging 源码，tsx 运行）在夹具 Harness 目录里写三个会话——
+ * 要删的顶层会话、它的子智能体会话、一个保留会话；cwd 是一个夹具项目目录，首次启动时工作区注册表
+ * 按会话头把它们归到这个项目的工作区。全程不调用模型。
+ */
+const FIXTURE = { remove: 'session-tcw-delete-fixture', child: 'session-tcw-delete-fixture-sub', keep: 'session-tcw-keep-fixture' }
+const FIXTURE_TITLE = { remove: 'TCW 删除夹具', keep: 'TCW 保留夹具' }
+const fixtureProject = join(home, '..', `${home.split(/[\\/]/u).pop()}-project`)
+rmSync(fixtureProject, { recursive: true, force: true })
+mkdirSync(fixtureProject, { recursive: true })
+const jsonlPackage = join(stage, 'packages/session/session-persistence-jsonl')
+const fixtureScript = join(jsonlPackage, 'tokenscowork-web-smoke-fixture.ts')
+writeFileSync(fixtureScript, `
+import { Context } from '@deepseek-ai/cordis'
+import * as Jsonl from './src/index.ts'
+import { meta, oneTurnLog } from '../session-persistence/tests/contract.ts'
+const [root, cwd] = process.argv.slice(2)
+const sessions = JSON.parse(process.env.TCW_FIXTURE_SESSIONS ?? '[]')
+const ctx = new Context()
+const fiber = await ctx.plugin(Jsonl, { root })
+for (const { id, title, parent } of sessions) {
+  const header = { ...meta(id, cwd), createdAt: Date.now(), ...parent ? { origin: 'subagent', parentSession: parent, delegationDepth: 1 } : {} }
+  const handle = await ctx.sessionPersistence.create(header)
+  const log = structuredClone(oneTurnLog())
+  log[1].data.content[0].text = title
+  log.push({ type: 'session/title', seq: log.length, time: 7, data: { title, messageSeqs: [], source: { kind: 'user' } } })
+  await handle.append(log)
+  await handle.close()
+}
+await fiber.dispose()
+console.log('fixture sessions written')
+`)
+try {
+  const tsx = join(stage, 'node_modules/.bin', process.platform === 'win32' ? 'tsx.CMD' : 'tsx')
+  const fixtureSessions = JSON.stringify([
+    { id: FIXTURE.remove, title: FIXTURE_TITLE.remove },
+    { id: FIXTURE.child, title: `${FIXTURE_TITLE.remove} 子任务`, parent: FIXTURE.remove },
+    { id: FIXTURE.keep, title: FIXTURE_TITLE.keep },
+  ])
+  // JSON goes through the environment: Windows shell quoting would mangle it as an argument.
+  const written = spawnSync(tsx, [fixtureScript, join(home, 'sessions'), fixtureProject],
+    { cwd: jsonlPackage, stdio: 'inherit', shell, env: { ...process.env, TCW_FIXTURE_SESSIONS: fixtureSessions } })
+  if (written.status !== 0) throw new Error('writing the session fixture failed')
+} finally {
+  rmSync(fixtureScript, { force: true })
+}
+/** 会话目录 = sessions/<项目>/<id>；返回仍在磁盘上的夹具 id。 */
+const storedFixtures = () => {
+  const root = join(home, 'sessions')
+  const found = new Set()
+  for (const project of existsSync(root) ? readdirSync(root) : []) {
+    for (const id of readdirSync(join(root, project))) if (Object.values(FIXTURE).includes(id)) found.add(id)
+  }
+  return [...found].sort()
+}
+/** storages 下工作区注册表的文件里是否还提到某个 id（投影缓存等派生数据不算）。 */
+const registryMentions = (id) => {
+  const hits = []
+  const walk = (dir) => {
+    for (const entry of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (/workspace/iu.test(path) && readFileSync(path, 'utf8').includes(id)) hits.push(path.slice(home.length + 1))
+    }
+  }
+  walk(join(home, 'storages'))
+  return hits
+}
 
 /* 2. dsh web 宿主 */
 const cli = join(stage, 'apps/cli/lib/bin.js')
@@ -153,6 +223,51 @@ try {
       log('model list opened', listed.length > 0, [...new Set(listed)].slice(0, 8))
       await page.keyboard.press('Escape')
       await page.waitForTimeout(800)
+    }
+
+    /* 删除会话：打开夹具会话（Agent 进入活动状态），右键「删除」→ 确认框「永久删除」→ 磁盘与注册表核对。 */
+    log('fixture sessions on disk before delete', storedFixtures().length === 3, storedFixtures())
+    // 冷会话的标题投影还没缓存，侧栏先显示「未命名」：逐个打开，按对话内容找到要删的那一行（打开也让它的 Agent 进入活动状态）。
+    const fixtureRows = page.getByText(/^(?:未命名|TCW 删除夹具|TCW 保留夹具)$/u)
+    await fixtureRows.first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {})
+    const rowsBefore = await fixtureRows.count()
+    let fixtureRow
+    for (let index = 0; index < rowsBefore && fixtureRow === undefined; index++) {
+      await fixtureRows.nth(index).click()
+      await page.waitForTimeout(3000)
+      const main = await page.locator('main').innerText().catch(() => '') || await text()
+      if (main.includes(FIXTURE_TITLE.remove)) fixtureRow = fixtureRows.nth(index)
+    }
+    const rowShown = fixtureRow !== undefined
+    log('fixture session listed in the sidebar and opened', rowShown, `${rowsBefore} fixture rows`)
+    if (rowShown) {
+      await fixtureRow.click({ button: 'right' })
+      const deleteItem = page.getByRole('menuitem', { name: '删除', exact: true })
+      const menuShown = await deleteItem.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true).catch(() => false)
+      await shot('05-session-menu')
+      log('session context menu offers 删除', menuShown)
+      if (menuShown) {
+        await deleteItem.click()
+        const confirm = page.locator('[data-tokenscowork-action="confirm-session-delete"]')
+        const dialogShown = await confirm.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true).catch(() => false)
+        await shot('06-session-delete-confirm')
+        log('confirmation names the session and says it cannot be undone', dialogShown
+          && (await text()).includes(`“${FIXTURE_TITLE.remove}”`) && (await text()).includes('无法恢复'))
+        if (dialogShown) {
+          await confirm.click()
+          const closed = await confirm.waitFor({ state: 'hidden', timeout: 30_000 }).then(() => true).catch(() => false)
+          await page.waitForTimeout(2000)
+          await shot('07-session-deleted')
+          const after = await text()
+          log('dialog closed without an error', closed && !after.includes('删除失败'), after.match(/删除失败.{0,80}/u)?.[0] ?? '')
+          log('deleted session left the sidebar, the kept one stayed', await fixtureRows.count() === rowsBefore - 1,
+            `${rowsBefore} → ${await fixtureRows.count()} rows`)
+          log('session and its subagent child removed from disk, kept session intact',
+            JSON.stringify(storedFixtures()) === JSON.stringify([FIXTURE.keep]), storedFixtures())
+          log('workspace registry no longer names the deleted session',
+            registryMentions(FIXTURE.remove).length === 0, registryMentions(FIXTURE.remove))
+        }
+      }
     }
 
     const plugins = page.locator('nav, aside').getByText('插件', { exact: true })
