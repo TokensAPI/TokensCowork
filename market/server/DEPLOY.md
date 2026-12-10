@@ -50,6 +50,23 @@ location = /v1/session-logs {
 
 没加这一段之前，超过 1 MiB 的批次会被 Nginx 回 `413`，客户端会把单批减半重发，日志照样能传完，只是批数变多。
 
+### 应用更新源（0.8.0 起，走 market.tokensapi.ai）
+
+官方底座的 TokensCowork（0.8.0 起）把更新源写死为市场域名 `https://market.tokensapi.ai`（product.json
+`officialBase.updates.origin`），请求 `/dsh-desk/feeds/<target>/<渠道>.yml`（见 SERVICE-API.md「应用更新源」），
+由市场服务自己的路由回答（`market-worker.js` → `services/app-feed.js`）。不另开域名：
+
+- **Nginx 不用改**：上面的 `location /` 已把整站代理到 4880，`/dsh-desk/feeds/` 随之到达市场服务；yml 请求是
+  `GET` / `HEAD`、没有请求体，默认 1m 上限不受影响。2026-12-10 实测 `https://market.tokensapi.ai/dsh-desk/feeds/win-x64/stable.yml`
+  已由市场服务回 JSON `404`（`cache-control: no-store`、`vary: Authorization, Cookie`），即请求到达了 node 服务，只是当时线上还没有这条路由。
+- **前面没有 CDN 缓存**：响应头只有 `Server: nginx`，没有 Cloudflare / CDN 缓存头。回答因人而异（灰度），响应带
+  `Cache-Control: no-store`；以后若给市场域名加 CDN，`/dsh-desk/feeds/` 这个前缀必须设为不缓存（或回源直通）。
+- 安装包与 blockmap 不经过市场（yml 里是 GitHub Release 的下载地址）。
+- yml 请求可能带 `Authorization: Bearer <Key>`（客户端能取到 Key 时才带，只发往这个更新源），与市场其他接口同一把 Key、同一个域名，不新增 Key 的去向。
+
+上线前（需用户同意）先用 `curl -H 'x-client-version: 0.0.1' https://market.tokensapi.ai/dsh-desk/feeds/win-x64/stable.yml`
+确认返回 `version: "0.0.1"` 一类的 YAML。
+
 Registry 域名继续代理到 4873。TLS、DNS 和 Nginx 由运维维护，不在市场 CI 中修改。
 不要再使用两个服务共用 npm 域名的旧分流规则。
 

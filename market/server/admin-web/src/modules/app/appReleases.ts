@@ -7,8 +7,30 @@ export { STATUS, scopePlan, scopeText, releaseUserLabel, type ReleaseScope, type
  * The app versions in staged rollout, as /api/v1/app-releases answers them, and how the console
  * words them. DOM-free, so it is tested directly.
  */
+/**
+ * `official`: 0.8.0 and later, on the official DeepSeek Harness base, updated through the feed
+ * (/dsh-desk/feeds/...); `legacy`: 0.7.x and earlier, updated through /v1/app/update. Both follow the
+ * same rollout operations.
+ */
+export type AppBase = 'official' | 'legacy'
+/** The targets an official release can carry an update feed for. */
+export const FEED_TARGETS = [
+  { id: 'win-x64', name: 'Windows x64' },
+  { id: 'mac-arm64', name: 'macOS arm64' },
+  { id: 'mac-x64', name: 'macOS x64' },
+] as const
+/** The feed line of the detail page: which targets the release reaches, which lack a feed. */
+export function feedText(feeds: readonly string[]) {
+  const missing = FEED_TARGETS.filter((target) => !feeds.includes(target.id))
+  if (!missing.length) return '三个平台的更新清单齐全'
+  if (missing.length === FEED_TARGETS.length) return 'GitHub Release 里还没有更新清单，0.8.x 的应用收不到这个版本'
+  return `缺 ${missing.map((target) => target.name).join('、')} 的更新清单，这些平台的应用收不到这个版本`
+}
+export const BASE_BADGE = { text: '新底座', title: '0.8.0 起的官方 DeepSeek Harness 底座，应用从更新源按同一套规则拿到这个版本' }
+
 export interface AppRelease {
   version: string
+  base: AppBase
   status: ReleaseStatus
   percent: number
   note: string
@@ -34,6 +56,7 @@ export interface Installations {
 }
 export interface AvailableRelease {
   version: string
+  base: AppBase
   prerelease: boolean
   publishedAt: string | null
 }
@@ -48,6 +71,8 @@ export interface ReleaseInfo extends ReleaseBrief {
   highlights: { title: string; items: string[] }[]
   components: { name: string; version: string }[]
   installers: { name: string; size: number | null; url: string | null }[]
+  /** Targets whose update feed the release carries (official base only). */
+  feeds: string[]
 }
 
 export const loadAppReleases = () => request<{ items: AppRelease[]; installations: Installations }>('/api/v1/app-releases')

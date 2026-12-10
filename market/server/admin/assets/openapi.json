@@ -55,7 +55,7 @@
     },
     {
       "name": "版本发布",
-      "description": "桌面应用新版本的灰度发布：先发 / 暂缓组织、放量比例、暂停，以及各版本安装数。平台管理员专用。应用调用的 `GET /v1/app/update`（回答「给这台安装哪个版本」）不在本文档内，见 SERVICE-API.md。"
+      "description": "桌面应用新版本的灰度发布：先发 / 暂缓组织、放量比例、暂停，以及各版本安装数。平台管理员专用。应用调用的 `GET /v1/app/update`（0.7.x，回答「给这台安装哪个版本」）与 `GET /dsh-desk/feeds/<target>/<渠道>.yml`（0.8.0 起的官方底座更新源，按同一套规则生成 electron-updater 的 yml）不在本文档内，见 SERVICE-API.md。"
     },
     {
       "name": "插件版本发布",
@@ -4400,12 +4400,21 @@
                         "type": "object",
                         "required": [
                           "version",
+                          "base",
                           "prerelease",
                           "publishedAt"
                         ],
                         "properties": {
                           "version": {
                             "type": "string"
+                          },
+                          "base": {
+                            "type": "string",
+                            "enum": [
+                              "official",
+                              "legacy"
+                            ],
+                            "description": "底座：`official` = 0.8.0 起的官方 DeepSeek Harness 底座，客户端走更新源 `GET /dsh-desk/feeds/<target>/<渠道>.yml`；`legacy` = 0.7.x 及更早，客户端走 `GET /v1/app/update`。两者同一套灰度操作。"
                           },
                           "prerelease": {
                             "type": "boolean"
@@ -6351,6 +6360,7 @@
         "type": "object",
         "required": [
           "version",
+          "base",
           "status",
           "percent",
           "note",
@@ -6369,6 +6379,14 @@
             "examples": [
               "0.8.0"
             ]
+          },
+          "base": {
+            "type": "string",
+            "enum": [
+              "official",
+              "legacy"
+            ],
+            "description": "底座：`official` = 0.8.0 起的官方 DeepSeek Harness 底座，客户端走更新源 `GET /dsh-desk/feeds/<target>/<渠道>.yml`；`legacy` = 0.7.x 及更早，客户端走 `GET /v1/app/update`。两者同一套灰度操作。"
           },
           "status": {
             "$ref": "#/components/schemas/AppReleaseStatus"
@@ -6527,6 +6545,7 @@
         "type": "object",
         "required": [
           "version",
+          "base",
           "prerelease",
           "publishedAt",
           "summary"
@@ -6537,6 +6556,14 @@
             "examples": [
               "0.8.0"
             ]
+          },
+          "base": {
+            "type": "string",
+            "enum": [
+              "official",
+              "legacy"
+            ],
+            "description": "底座：`official` = 0.8.0 起的官方 DeepSeek Harness 底座，客户端走更新源 `GET /dsh-desk/feeds/<target>/<渠道>.yml`；`legacy` = 0.7.x 及更早，客户端走 `GET /v1/app/update`。两者同一套灰度操作。"
           },
           "prerelease": {
             "type": "boolean",
@@ -6567,7 +6594,8 @@
               "url",
               "highlights",
               "components",
-              "installers"
+              "installers",
+              "feeds"
             ],
             "properties": {
               "name": {
@@ -6649,6 +6677,18 @@
                       ]
                     }
                   }
+                }
+              },
+              "feeds": {
+                "type": "array",
+                "description": "这一版 GitHub Release 带了更新清单（`TokensCowork-<版本>-<target>.yml`）的平台；只有这些平台的 0.8.x 客户端能从更新源拿到它。`legacy` 版本恒为空。",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "win-x64",
+                    "mac-arm64",
+                    "mac-x64"
+                  ]
                 }
               }
             }

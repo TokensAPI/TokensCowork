@@ -9,7 +9,7 @@ import { useRequest } from '@/core/useRequest'
 import { ElButton, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import { loadOrganizations, loadUsers, type Organization } from '@/shared/directory'
 import {
-  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS,
+  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS, BASE_BADGE, feedText,
   type AppRelease, type AvailableRelease, type Installations, type ReleaseBrief, type ReleaseInfo, type ReleaseStatus,
 } from '@/modules/app/appReleases'
 import { ICONS } from '@/components/icons'
@@ -86,7 +86,8 @@ const typing = computed(() => !!create.listError || create.choice === MANUAL || 
 const createVersion = computed(() => (typing.value ? create.typed.trim() : create.choice))
 const createDirty = computed(() => create.open && (create.typed.trim() !== '' || create.note.trim() !== ''))
 const versionError = (value: string) => (STABLE_VERSION.test(value.replace(/^v/u, '')) ? '' : '版本号须为稳定版格式 x.y.z')
-const choiceLabel = (item: AvailableRelease) => `${item.version} · ${item.prerelease ? '预发布' : '正式版'}${item.publishedAt ? ` · ${day(item.publishedAt)}` : ''}`
+const choiceLabel = (item: AvailableRelease) =>
+  `${item.version} · ${item.prerelease ? '预发布' : '正式版'}${item.base === 'official' ? ` · ${BASE_BADGE.text}` : ''}${item.publishedAt ? ` · ${day(item.publishedAt)}` : ''}`
 async function openCreate() {
   Object.assign(create, { open: true, pending: false, error: '', choice: '', typed: '', note: '', available: [], listError: '', listLoading: true })
   try {
@@ -308,6 +309,7 @@ onBeforeUnmount(() => {
               <template #default="{ row: release }">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                   <span class="fw-bold font-monospace">{{ release.version }}</span>
+                  <span v-if="release.base === 'official'" class="badge bg-blue-lt" :title="BASE_BADGE.title">{{ BASE_BADGE.text }}</span>
                   <span v-if="briefOf(release.version)" :class="['badge', briefOf(release.version)!.prerelease ? 'bg-yellow-lt' : 'bg-green-lt']">{{ briefOf(release.version)!.prerelease ? '预发布' : '正式版' }}</span>
                   <span v-if="day(briefOf(release.version)?.publishedAt)" class="text-secondary small">{{ day(briefOf(release.version)?.publishedAt) }}</span>
                 </div>
@@ -348,7 +350,8 @@ onBeforeUnmount(() => {
         <div class="d-flex flex-wrap align-items-center gap-2">
           <h2 class="page-title font-monospace mb-0">{{ shownVersion }}</h2>
           <template v-if="current">
-            <span v-if="info.data" :class="['badge', info.data.prerelease ? 'bg-yellow-lt' : 'bg-green-lt']">{{ info.data.prerelease ? '预发布' : '正式版' }}</span>
+            <span v-if="current.base === 'official'" class="badge bg-blue-lt" :title="BASE_BADGE.title">{{ BASE_BADGE.text }}</span>
+            <span v-if="info.data":class="['badge', info.data.prerelease ? 'bg-yellow-lt' : 'bg-green-lt']">{{ info.data.prerelease ? '预发布' : '正式版' }}</span>
             <span :class="['badge', `bg-${STATUS[current.status].color}-lt`]">{{ STATUS[current.status].name }}</span>
           </template>
         </div>
@@ -391,6 +394,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-else class="card-body">
               <p class="text-secondary small mb-2">{{ info.data.prerelease ? '预发布' : '正式版' }}<template v-if="info.data.publishedAt"> · 发布于 {{ formatTime(Date.parse(info.data.publishedAt)) }}</template></p>
+              <p v-if="current.base === 'official'" class="small mb-2" data-test="release-feeds">更新源：{{ feedText(info.data.feeds) }}</p>
               <p v-if="info.data.summary" class="mb-3">{{ info.data.summary }}</p>
               <template v-if="shownHighlights.length">
                 <h4 class="scope-title">本次更新</h4>

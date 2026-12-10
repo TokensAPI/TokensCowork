@@ -1,4 +1,5 @@
 import { invalid } from './plugins.js'
+import { compareVersions } from './rollouts.js'
 
 /**
  * What the console shows about an app version, read from the GitHub release list
@@ -18,6 +19,22 @@ const MAX_POINTS = 60
 const MAX_COMPONENTS = 40
 const GITHUB = /^https:\/\/github\.com\//u
 const lists = new WeakMap()
+
+/**
+ * The app line on the official DeepSeek Harness base starts at 0.8.0: it updates itself through
+ * the feed (services/app-feed.js); 0.7.x and earlier keep asking GET /v1/app/update.
+ */
+export const OFFICIAL_BASE_FROM = '0.8.0'
+export const officialBase = version => RELEASE.test(version ?? '') && compareVersions(version, OFFICIAL_BASE_FROM) >= 0
+/** The feed's targets, as the official updater names its download directories. */
+export const FEED_TARGET_NAMES = ['win-x64', 'mac-arm64', 'mac-x64']
+/** The release asset holding one target's electron-builder feed. */
+export const feedAssetName = (version, target) => `TokensCowork-${version}-${target}.yml`
+/** The targets whose feed a release carries. */
+export function feedTargets(entry, version) {
+  const names = new Set((Array.isArray(entry?.assets) ? entry.assets : []).map(asset => asset?.name))
+  return FEED_TARGET_NAMES.filter(target => names.has(feedAssetName(version, target)))
+}
 
 /** The release list as GitHub publishes it; a 503 when it cannot be read. `fresh` skips the cache (and refills it). */
 export async function releaseList(env, { fresh = false } = {}) {
@@ -61,10 +78,22 @@ export function plainText(markdown) {
 // The notes' lines up to the English half: the bilingual notes put the Chinese first and mark the
 // English with an anchor <a name="release-notes-en"> and an `## What's New` heading (the language
 // switch above the Chinese links to that anchor too, so only the anchor itself counts).
+const ENGLISH_START = /^\s*<a\s+name=["']?release-notes-en|^\s*##\s+What's New/iu
 function chineseLines(body) {
   const lines = String(body ?? '').split(/\r?\n/u)
-  const end = lines.findIndex(line => /^\s*<a\s+name=["']?release-notes-en|^\s*##\s+What's New/iu.test(line))
+  const end = lines.findIndex(line => ENGLISH_START.test(line))
   return end === -1 ? lines : lines.slice(0, end)
+}
+// The English half, from its anchor (or its `## What's New` heading) on; none when the notes have no English.
+function englishLines(body) {
+  const lines = String(body ?? '').split(/\r?\n/u)
+  const start = lines.findIndex(line => ENGLISH_START.test(line))
+  return start === -1 ? [] : lines.slice(start)
+}
+// Where each language's points begin, and the components heading that ends them.
+const NOTES = {
+  zh: { lines: chineseLines, points: /^##\s+本次更新\s*$/u, components: /^###\s+内置组件/u },
+  en: { lines: englishLines, points: /^##\s+What's New\s*$/iu, components: /^###\s+Bundled Components/iu },
 }
 
 /** The first paragraph under the title: the release's one-line summary ('' when there is none). */
@@ -86,22 +115,24 @@ export function releaseSummary(body) {
 
 /**
  * The points under 「## 本次更新」, in their order: each `### 小节` with its `- 条目`; points before the
- * first sub-heading (older notes have none) form a section without a title.
+ * first sub-heading (older notes have none) form a section without a title. `language` 'en' reads
+ * the English half's `## What's New` instead (nothing when the notes have no English).
  */
-export function releaseHighlights(body) {
+export function releaseHighlights(body, language = 'zh') {
+  const notes = NOTES[language] ?? NOTES.zh
   const sections = []
   let inside = false, current = null, count = 0
-  for (const line of chineseLines(body)) {
+  for (const line of notes.lines(body)) {
     const text = line.trim()
     if (/^##\s/u.test(text)) {
-      inside = /^##\s+本次更新\s*$/u.test(text)
+      inside = notes.points.test(text)
       current = null
       continue
     }
     if (!inside) continue
     if (/^###\s/u.test(text)) {
       // The components table has a heading of its own inside 本次更新; it is not a point.
-      if (/^###\s+内置组件/u.test(text)) { current = null; inside = false; continue }
+      if (notes.components.test(text)) { current = null; inside = false; continue }
       current = { title: plainText(text.replace(/^###\s+/u, '')), items: [] }
       if (sections.length < MAX_SECTIONS) sections.push(current)
       continue
@@ -142,7 +173,7 @@ export function releaseComponents(body) {
 /** The installers attached to the release (checksums and manifests left out). */
 export function releaseInstallers(entry) {
   return (Array.isArray(entry?.assets) ? entry.assets : [])
-    .filter(asset => asset && typeof asset.name === 'string' && !/\.(?:txt|json|sig|asc|sha256)$/iu.test(asset.name))
+    .filter(asset => asset && typeof asset.name === 'string' && !/\.(?:txt|json|sig|asc|sha256|yml|blockmap)$/iu.test(asset.name))
     .map(asset => ({
       name: asset.name.slice(0, 200),
       size: Number.isSafeInteger(asset.size) ? asset.size : null,
@@ -155,17 +186,26 @@ const publishedAt = entry => (typeof entry.published_at === 'string' ? entry.pub
 
 /** One line per published stable-format version, newest list order kept: for the list of rollouts. */
 export function briefInfo(entry) {
-  return { version: releaseVersion(entry), prerelease: entry.prerelease === true, publishedAt: publishedAt(entry), summary: releaseSummary(entry.body) }
+  const version = releaseVersion(entry)
+  return { version, base: baseOf(version), prerelease: entry.prerelease === true, publishedAt: publishedAt(entry), summary: releaseSummary(entry.body) }
 }
 
-/** Everything the detail page shows about one version. */
+/** 'official' for the official-base line (0.8.0+, updated through the feed), 'legacy' for 0.7.x and earlier. */
+export const baseOf = version => (officialBase(version) ? 'official' : 'legacy')
+
+/**
+ * Everything the detail page shows about one version. `feeds` are the targets whose update feed
+ * the release carries (official base only; an official version missing one cannot reach that target).
+ */
 export function fullInfo(entry) {
+  const brief = briefInfo(entry)
   return {
-    ...briefInfo(entry),
+    ...brief,
     name: typeof entry.name === 'string' ? plainText(entry.name) : '',
     url: typeof entry.html_url === 'string' && GITHUB.test(entry.html_url) ? entry.html_url : null,
     highlights: releaseHighlights(entry.body),
     components: releaseComponents(entry.body),
     installers: releaseInstallers(entry),
+    feeds: brief.base === 'official' ? feedTargets(entry, brief.version) : [],
   }
 }
