@@ -82,3 +82,8 @@
 - id: compaction-basic
   config:
     maxTokens: 32768
+
+# The built-in loop guard (@tokens/dsh-loop-guard) replaces the upstream reminder
+# with near-duplicate detection and a hard stop; both on would remind twice (T0126).
+- id: repeat-tool-reminder
+  disabled: true

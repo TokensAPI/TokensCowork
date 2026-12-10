@@ -51,7 +51,7 @@ export default [
   {
     id: 'plugins.import',
     phase: 'prepare',
-    upstream: ['product', 'plugin:tokens-login', 'plugin:tokens-model-manager'],
+    upstream: ['product', 'plugin:tokens-login', 'plugin:tokens-model-manager', 'plugin:tokens-loop-guard'],
     kind: 'customization',
     run: ({ product, stage }) => {
       for (const plugin of builtinPlugins(product)) importPlugin(plugin, resolve(stage, dir(plugin.id)))

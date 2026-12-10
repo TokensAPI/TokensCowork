@@ -141,7 +141,7 @@ export function verifyPackage({ output, target, version, product = readProduct()
   }
   const bundlePatch = `dsh/node_modules/${product.officialBase.productBundle.package}/cordis.patch.yml`
   const disabled = asar.has(bundlePatch) ? [...asar.read(bundlePatch).toString('utf8').matchAll(/^- id: (\S+)\n {2}disabled: true$/gmu)].map(m => m[1]) : []
-  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek']) {
+  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'repeat-tool-reminder']) {
     check(`service row disabled: ${row}`, disabled.includes(row))
   }
   const main = asar.read('lib/main.js').toString('utf8')

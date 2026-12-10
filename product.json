@@ -136,7 +136,7 @@
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
       },
-      "officialBase": "adapt"
+      "officialBase": "builtin"
     },
     {
       "id": "tokens-session-log",
