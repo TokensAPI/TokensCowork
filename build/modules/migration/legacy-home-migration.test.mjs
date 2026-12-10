@@ -101,6 +101,27 @@ test('an existing product home is never touched again', t => {
   assert.deepEqual(Object.keys(tree(w.home)), ['sessions/new/session.v4.jsonl.zstd'])
 })
 
+test('a home holding only 0.7.x plugin data is migrated into, and that data is kept', t => {
+  const w = world(t)
+  // 0.7.x 的报告类插件把自己的数据放在 ~/.tokenscowork/<插件>，桌面端还没用过这个目录。
+  file(join(w.home, 'runzhou-report/reports/r1.json'), 'report')
+  file(join(w.home, 'skills/mine/SKILL.md'), 'already here')
+  const plugins = tree(w.home)
+  const before = tree(w.legacy)
+  const result = migrateLegacyHome(w.options)
+  assert.equal(result.status, 'migrated')
+  assert.ok(!result.copied.includes('skills') && result.skipped.includes('skills'), 'an entry already in the home is kept')
+  assert.deepEqual(tree(w.legacy), before, 'legacy home is only read')
+  const after = tree(w.home)
+  for (const [path, hash] of Object.entries(plugins)) assert.equal(after[path], hash, `${path} untouched`)
+  assert.equal(readFileSync(join(w.home, '.credentials.yaml'), 'utf8'), readFileSync(join(w.legacy, '.credentials.yaml'), 'utf8'))
+  assert.ok(after['sessions/--C-work--/session-1/session.v3.jsonl.zstd'])
+  const record = JSON.parse(readFileSync(join(w.home, MIGRATION_RECORD), 'utf8'))
+  assert.deepEqual(record.keptInHome, ['skills'])
+  assert.ok(!readdirSync(dirname(w.home)).some(name => name.includes('.migrating-')), 'no staging directory left')
+  assert.deepEqual(migrateLegacyHome(w.options), { status: 'skipped', reason: 'home-exists' }, 'migrated once')
+})
+
 test('the home recorded by the 0.7.x Recovery screen wins over ~/.dsh', t => {
   const w = world(t)
   const moved = legacyHome(w.root, 'D-data-dsh')

@@ -103,14 +103,27 @@ function archiveLegacyProfile(legacy: string, staging: string, profileName: stri
 }
 
 /**
- * Copy the legacy home into `options.home` when that home does not exist yet.
+ * Whether `home` already is the product's Harness home: a migration record or Harness data in it. 0.7.x plugins
+ * (such as report plugins) keep their own data in `~/.tokenscowork/<plugin>`, so the directory alone does not mean
+ * the desktop has used it yet.
+ */
+function isProductHome(home: string): boolean {
+  return existsSync(join(home, MIGRATION_RECORD)) || looksLikeHarnessHome(home)
+}
+
+/** Entries whose arrival makes a directory a Harness home; moved last into a home that already holds plugin data. */
+const HOME_MARKERS: readonly string[] = ['.credentials.yaml', 'profiles', 'sessions']
+
+/**
+ * Copy the legacy home into `options.home` when that home is not a Harness home yet. A home that holds only other
+ * data (0.7.x plugin directories) receives the copied entries next to that data; entries already there are kept.
  * Never throws: a failure is reported, the staging copy is removed, and the next start retries.
  */
 export function migrateLegacyHome(options: LegacyHomeMigrationOptions): LegacyHomeMigrationResult {
   const environment = options.environment ?? process.env
   if (environment.TOKENSCOWORK_SKIP_LEGACY_MIGRATION === '1') return { status: 'skipped', reason: 'disabled' }
   const home = resolve(options.home)
-  if (existsSync(home)) return { status: 'skipped', reason: 'home-exists' }
+  if (existsSync(home) && (!isDirectory(home) || isProductHome(home))) return { status: 'skipped', reason: 'home-exists' }
   const legacy = resolveLegacyHome(options)
   if (legacy === home) return { status: 'skipped', reason: 'same-home', from: legacy }
   if (!looksLikeHarnessHome(legacy)) return { status: 'skipped', reason: 'no-legacy-home', from: legacy }
@@ -159,8 +172,28 @@ export function migrateLegacyHome(options: LegacyHomeMigrationOptions): LegacyHo
       rollback: 'The legacy home was only read. Reinstalling TokensCowork 0.7.x continues on it unchanged; '
         + 'data created in this home after the migration is not visible there.',
     }, undefined, 2)}\n`, { mode: 0o600 })
-    renameSync(staging, home)
-    return { status: 'migrated', from: legacy, copied, skipped }
+    if (!existsSync(home)) {
+      renameSync(staging, home)
+      return { status: 'migrated', from: legacy, copied, skipped }
+    }
+    // The home already holds 0.7.x plugin data: move the copy in beside it, Harness markers and the record last, so an
+    // interrupted move is retried on the next start rather than taken for a finished home.
+    const entries = readdirSync(staging).filter(name => name !== MIGRATION_RECORD)
+      .sort((a, b) => Number(HOME_MARKERS.includes(a)) - Number(HOME_MARKERS.includes(b)) || a.localeCompare(b))
+    const kept: string[] = []
+    for (const name of entries) {
+      if (existsSync(join(home, name))) kept.push(name)
+      else renameSync(join(staging, name), join(home, name))
+    }
+    if (kept.length > 0) {
+      const recordPath = join(staging, MIGRATION_RECORD)
+      const record = JSON.parse(readFileSync(recordPath, 'utf8')) as Record<string, unknown>
+      writeFileSync(recordPath, `${JSON.stringify({ ...record, keptInHome: kept }, undefined, 2)}
+`, { mode: 0o600 })
+    }
+    renameSync(join(staging, MIGRATION_RECORD), join(home, MIGRATION_RECORD))
+    rmSync(staging, { recursive: true, force: true })
+    return { status: 'migrated', from: legacy, copied: copied.filter(name => !kept.includes(name)), skipped: [...skipped, ...kept] }
   } catch (error) {
     rmSync(staging, { recursive: true, force: true })
     return { status: 'failed', from: legacy, error: error instanceof Error ? error.message : String(error) }
