@@ -233,7 +233,7 @@ jobs:
           for relative in .credentials.yaml sessions/--Users-work--/rehearsal-session/session.v3.jsonl.zstd storages/workspace.json migration/0.7/profile/package.json; do
             test -f "${home}/${relative}" || { echo "migration did not carry ${relative}" >&2; exit 1; }
           done
-          cmp "${legacy}/.credentials.yaml" "${home}/.credentials.yaml"
+          grep -Eq "TOKENSAPI_API_KEY:[[:space:]]*[\"']?sk-rehearsal-fixture" "${home}/.credentials.yaml"
           test ! -e "${home}/runtime/0.2.1/dsh.js"
           grep -q '"@tokensapi/dsh-connect": "2.10.2"' "${home}/tokenscowork-migration.json"
           test "$(tree_hash "${legacy}")" = "${before}"
@@ -326,8 +326,10 @@ jobs:
               'storages/workspace.json', 'skills/rehearsal-skill/SKILL.md', 'migration/0.7/profile/package.json', 'migration/0.7/profile/cordis.patch.yml')) {
             if (-not (Test-Path (Join-Path $productHome $relative))) { throw "migration did not carry $relative" }
           }
-          if ((Get-FileHash (Join-Path $legacy '.credentials.yaml')).Hash -ne (Get-FileHash (Join-Path $productHome '.credentials.yaml')).Hash) {
-            throw 'migrated credentials differ (login / API Key would be lost)' }
+          # The new Host may rewrite the copied credentials document in its own format on first start; the Key must survive.
+          $credentials = Get-Content (Join-Path $productHome '.credentials.yaml') -Raw
+          Write-Host "credentials after first start (values hidden): $(($credentials -split "`n" | ForEach-Object { $_ -replace ':\s.*$', ': <hidden>' }) -join ' | ')"
+          if ($credentials -notmatch 'TOKENSAPI_API_KEY:\s*["'']?sk-rehearsal-fixture') { throw 'migrated credentials lost the TokensAPI Key (login would be lost)' }
           # runtime/ is the new desktop's own cache (it may create it on first start); only the 0.7.x file must not arrive.
           if ($migration.copied -contains 'runtime' -or (Test-Path (Join-Path $productHome 'runtime/0.2.1/dsh.js'))) { throw 'migration copied the 0.2.1 runtime cache' }
           if (Test-Path (Join-Path $productHome 'runtime')) { Write-Host "runtime/ after first start: $((Get-ChildItem (Join-Path $productHome 'runtime') -Name) -join ', ')" }
