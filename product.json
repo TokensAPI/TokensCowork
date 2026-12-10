@@ -39,7 +39,7 @@
       "legacyProfile": "desktop"
     },
     "updates": {
-      "origin": "https://download.tokensapi.ai",
+      "origin": "https://market.tokensapi.ai",
       "channel": "stable"
     }
   },

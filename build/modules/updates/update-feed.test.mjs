@@ -42,7 +42,7 @@ test('feed headers: locale when known; the Key only over https or to this machin
   const key = () => 'sk-test-123456'
   setTokensCoworkFeedLocale(() => 'zh-CN')
   try {
-    assert.deepEqual(tokensCoworkFeedHeaders(new URL('https://download.tokensapi.ai/dsh-desk/feeds/win-x64/stable.yml'), key),
+    assert.deepEqual(tokensCoworkFeedHeaders(new URL('https://market.tokensapi.ai/dsh-desk/feeds/win-x64/stable.yml'), key),
       { 'x-client-locale': 'zh-CN', authorization: 'Bearer sk-test-123456' })
     assert.deepEqual(tokensCoworkFeedHeaders(new URL('http://127.0.0.1:9/dsh-desk/feeds/win-x64/stable.yml'), key),
       { 'x-client-locale': 'zh-CN', authorization: 'Bearer sk-test-123456' })

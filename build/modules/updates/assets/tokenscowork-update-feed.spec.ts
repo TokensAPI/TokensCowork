@@ -55,7 +55,7 @@ describe('TokensCowork feed identity', () => {
     setTokensCoworkFeedLocale(() => 'en')
     const captured: RequestOptions[] = []
     const runtime: Record<string, unknown>[] = []
-    const updater = updaterFor('https://download.tokensapi.ai/dsh-desk/feeds/win-x64/', captured, runtime)
+    const updater = updaterFor('https://market.tokensapi.ai/dsh-desk/feeds/win-x64/', captured, runtime)
     installDesktopUpdateProvider(updater as object as AppUpdater, metadata)
     const { info, provider } = await updater.getUpdateInfoAndProvider()
     expect(captured[0]?.path).toMatch(/^\/dsh-desk\/feeds\/win-x64\/stable\.yml/u)
@@ -68,7 +68,7 @@ describe('TokensCowork feed identity', () => {
     expect(runtime[0]?.isUseMultipleRangeRequest).toBe(false)
     // The installer download goes out without the feed headers (electron-updater's own request headers only).
     const [file] = provider.resolveFiles(info)
-    expect(file?.url.href).toBe('https://download.tokensapi.ai/dsh-desk/feeds/win-x64/TokensCowork-0.8.1-win-x64.exe')
+    expect(file?.url.href).toBe('https://market.tokensapi.ai/dsh-desk/feeds/win-x64/TokensCowork-0.8.1-win-x64.exe')
     expect(JSON.stringify((provider as unknown as { requestHeaders: unknown }).requestHeaders ?? null)).not.toContain('sk-feed-fixture')
     expect(releaseNotesText(info.releaseNotes)).toBe('新功能\n• 增量更新')
   })
@@ -77,7 +77,7 @@ describe('TokensCowork feed identity', () => {
     home = mkdtempSync(join(tmpdir(), 'tcw-feed-'))
     process.env.DSH_HOME = home
     const captured: RequestOptions[] = []
-    const first = updaterFor('https://download.tokensapi.ai/dsh-desk/feeds/win-x64/', captured, [])
+    const first = updaterFor('https://market.tokensapi.ai/dsh-desk/feeds/win-x64/', captured, [])
     installDesktopUpdateProvider(first as object as AppUpdater, metadata)
     await first.getUpdateInfoAndProvider()
     expect(captured[0]?.headers).not.toHaveProperty('authorization')
