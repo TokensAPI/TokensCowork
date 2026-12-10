@@ -297,6 +297,8 @@ function testContext(): TestContext {
   const registrations: TestContext['registrations'] = []
   const context = {
     effect: (effect: () => unknown, label: string) => { effects.push({ effect, label }) },
+    // Optional services (pluginNavigation): not provided here, so the callback never runs.
+    inject: vi.fn(),
     locale: {
       register: vi.fn(),
       bind: vi.fn(() => vi.fn()),
