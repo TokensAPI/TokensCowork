@@ -83,7 +83,11 @@ export function verifyPackage({ output, target, version, product = readProduct()
     if (zip !== undefined) check('ZIP blockmap (differential download)', listing.includes(`${zip}.blockmap`), `${zip}.blockmap`)
   }
   const feeds = listing.filter(file => /^(?:latest|stable|develop|nightly)(?:-mac)?\.yml$/u.test(file))
-  check('update feed metadata', true, feeds.length ? feeds.join(', ') : 'none (unsigned builds carry no update feed)')
+  // Windows ships the feed signed or not (updates.unsigned-windows-feed); macOS updates need the signed ZIP.
+  const feedExpected = target === 'win-x64' || listing.some(file => file.endsWith('.zip'))
+  const channelFeed = `${product.officialBase.updates.channel}${target === 'win-x64' ? '' : '-mac'}.yml`
+  check('update feed metadata', feedExpected ? feeds.includes(channelFeed) : true,
+    feeds.length ? feeds.join(', ') : `none (unsigned macOS build carries no update feed)`)
 
   // 2. 应用身份
   const { appDir, resources } = locateApp(output, target)
@@ -121,7 +125,7 @@ export function verifyPackage({ output, target, version, product = readProduct()
     const text = readFileSync(updateConfig, 'utf8')
     check('update feed origin', text.includes(new URL(product.officialBase.updates.origin).origin) && !/deepseek\.com/u.test(text), text.replace(/\s+/gu, ' '))
   } else {
-    check('update feed origin', true, 'no app-update.yml (unsigned build: no automatic updates)')
+    check('update feed origin', !feedExpected, 'no app-update.yml (unsigned macOS build: no automatic updates)')
   }
 
   // 3. 内置插件与产品 bundle
@@ -143,7 +147,10 @@ export function verifyPackage({ output, target, version, product = readProduct()
   const main = asar.read('lib/main.js').toString('utf8')
   check('main bundles the built-in list', builtinPackages(product).every(pkg => main.includes(pkg)))
   check('main defaults to the product Harness home', main.includes(product.officialBase.home.directoryName))
-  check('main never claims dsh://', !main.includes("setAsDefaultProtocolClient('dsh')") && !main.includes('setAsDefaultProtocolClient("dsh")'))
+  check('updater: Key and UI language on feed requests, single-range downloads, release notes',
+    ['x-client-locale', 'TOKENSAPI_API_KEY', 'releaseNotes'].every(marker => main.includes(marker))
+    && /isUseMultipleRangeRequest:\s*(?:false|!1)/u.test(main))
+  check('main never claims dsh://',!main.includes("setAsDefaultProtocolClient('dsh')") && !main.includes('setAsDefaultProtocolClient("dsh")'))
 
   // 4. 用户可见文本：壳、窗口页面、网页前端
   const visible = [

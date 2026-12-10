@@ -37,11 +37,12 @@ const PRODUCT_SPECS = [
   'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts',
   'packages/session/session-persistence-jsonl/tests/tokenscowork-session-delete.spec.ts',
   'apps/desktop/tests/tokenscowork-restart.spec.ts',
+  'apps/desktop/tests/tokenscowork-update-feed.spec.ts',
 ]
 
 const PLAN = [
   'stage      git worktree of deepseek-harness at product.json harness.commit → .build/official (reset each run)',
-  'overlays   build/modules/{platform,product,brand,builtins,migration,runtime,session,market,plugins}/overlays.mjs, anchors fail loudly',
+  'overlays   build/modules/{platform,product,brand,builtins,migration,runtime,session,market,updates,plugins}/overlays.mjs, anchors fail loudly',
   'lock       git apply build/pipeline/product-lock.patch onto the pinned pnpm-lock.yaml',
   'install    pnpm install --frozen-lockfile',
   'check      pnpm run build --profile local; market typecheck + build + specs; product specs (vitest)',
