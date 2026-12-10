@@ -8,7 +8,7 @@
  * ==================================================================== */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { requireOnce } from '../../pipeline/anchors.mjs'
+import { insertAfter, replaceOnce, requireOnce } from '../../pipeline/anchors.mjs'
 
 const assets = resolve(import.meta.dirname, 'assets')
 
@@ -65,6 +65,35 @@ export function hasOutputLimit(simpleOptions) {
   return simpleOptions.includes(MARKER) && simpleOptions.includes('if (estimate.lastUsageIndex === null)')
 }
 
+/** Host：提供 desktopRuntime.openExternal（与 0.7.x runtime.open-external 同名同口径），经 Host 已有 IPC 交主进程。 */
+export function hostDesktopRuntime(source) {
+  const text = insertAfter(source, "import { installOperationDiagnostics } from './operation-diagnostics.ts'\n",
+    "import { provideTokensCoworkDesktopRuntime } from './tokenscowork-desktop-runtime.ts'\n", 'import')
+  return insertAfter(text, '  control.quitInspection = installDesktopQuitInspection(ctx)\n',
+    '  // TokensCowork: desktopRuntime.openExternal, the TokensAPI sign-in plugin\'s door to the default browser.\n'
+    + '  provideTokensCoworkDesktopRuntime(ctx, send)\n', 'quit inspection')
+}
+
+/** 主进程：认领 Host 的 open-external 消息，再次核对地址后交给 shell.openExternal。 */
+export function mainOpenExternalChannel(source) {
+  const text = insertAfter(source, "import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'\n",
+    "import { createTokensCoworkOpenExternalChannel } from './tokenscowork-open-external.ts'\n", 'import')
+  // Prefix anchor: market.desktop-restart-main adds its own channel after textures.channel the same way.
+  return replaceOnce(text, '      channels: [textures.channel',
+    '      channels: [textures.channel, createTokensCoworkOpenExternalChannel(url => shell.openExternal(url))',
+    'host channels')
+}
+
+/** 压缩摘要输出闸门：ACK / 拒答式短文本与空文本一样抛错，保留历史（0.7.x runtime.compaction-summary 的同一缺口）。 */
+export function summaryGate(source) {
+  const text = insertAfter(source, "import type { Agent } from '@deepseek-ai/dsh-agent'\n",
+    "import { assertUsableSummary } from './tokenscowork-summary-gate.ts'\n", 'import')
+  return insertAfter(text, "    throw new Error('summarization produced no text summary content')\n  }\n",
+    '  // TokensCowork: an acknowledgement or a refusal is no checkpoint either; keep the history (runtime.compaction-summary-gate).\n'
+    + "  assertUsableSummary(summary.map(block => block.text).join(''))\n",
+    'empty summary check')
+}
+
 export default [
   {
     id: 'runtime.output-limit',
@@ -78,5 +107,45 @@ export default [
     }),
     why: 'pi-ai 1.8 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断（0.7.x T0095 同一问题）。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：0.2.3 压缩阈值 = min(窗口×0.8, 窗口 − 逐模型声明的 maxTokens（路由级 defaultMaxTokens 不算，未声明为 0）− headroom 65536)，真实输入始终比窗口低至少 65536，容得下发送的 32768；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
     retireWhen: 'DSH 的 pi-ai 适配器把真实用量交给 pi-ai，或 pi-ai 不再以纯字符估算压低输出上限，且 tokenscowork-output-limit 用例在去掉本覆盖后仍得到配置上限时删除。',
+  },
+  {
+    id: 'runtime.open-external',
+    phase: 'prepare',
+    upstream: ['harness', 'plugin:tokens-login'],
+    kind: 'customization',
+    files: {
+      runtime: { path: 'apps/desktop-host/src/tokenscowork-desktop-runtime.ts', optional: true },
+      channel: { path: 'apps/desktop/src/tokenscowork-open-external.ts', optional: true },
+      spec: { path: 'apps/desktop/tests/tokenscowork-open-external.spec.ts', optional: true },
+      index: 'apps/desktop-host/src/index.ts',
+      main: 'apps/desktop/src/main.ts',
+    },
+    apply: ({ index, main }) => ({
+      runtime: readFileSync(resolve(assets, 'tokenscowork-desktop-runtime.ts'), 'utf8'),
+      channel: readFileSync(resolve(assets, 'tokenscowork-open-external.ts'), 'utf8'),
+      spec: readFileSync(resolve(assets, 'tokenscowork-open-external.spec.ts'), 'utf8'),
+      index: hostDesktopRuntime(index),
+      main: mainOpenExternalChannel(main),
+    }),
+    why: '与 0.7 一致，登录页可「账户登录」（默认浏览器，支持密码 / Google / 钱包 / 通行密钥）：内置登录插件只认 desktopRuntime.openExternal，官方 0.2.3 宿主没有这个服务，插件只能给出「当前版本不支持浏览器登录」（D2，T0132）。Host 只放行 HTTPS 与回环 HTTP，主进程再核对一次后交给 shell.openExternal。',
+    retireWhen: '上游提供插件可用的外部打开服务，或登录改为服务端设备授权流程后删除。',
+  },
+  {
+    id: 'runtime.compaction-summary-gate',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: {
+      gate: { path: 'packages/compaction/compaction-basic/src/tokenscowork-summary-gate.ts', optional: true },
+      spec: { path: 'packages/compaction/compaction-basic/tests/tokenscowork-summary-gate.spec.ts', optional: true },
+      summarizer: 'packages/compaction/compaction-basic/src/summarizer.ts',
+    },
+    apply: ({ summarizer }) => ({
+      gate: readFileSync(resolve(assets, 'tokenscowork-summary-gate.ts'), 'utf8'),
+      spec: readFileSync(resolve(assets, 'tokenscowork-summary-gate.spec.ts'), 'utf8'),
+      summarizer: summaryGate(summarizer),
+    }),
+    why: '真实压缩曾返回「好的」/「无法完成」之类 ACK、拒答短文本，被当成摘要替换掉整段历史（0.7.x runtime.compaction-summary）。0.2.3 只拒截断、出错、空文本；这里在同一处再拒 ACK / 拒答式短文本（≤400 字），保留历史、稍后再压，仍走复用 prompt cache 的原调用（E7，T0132）。',
+    retireWhen: '上游 summarizeWithLlm 自己拒绝 ACK / 拒答式摘要后删除。',
   },
 ]

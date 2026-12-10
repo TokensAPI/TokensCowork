@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { insertAfter, replaceOnce } from '../../pipeline/anchors.mjs'
-import { PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
+import { builtinPackages, PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
 
 const assets = resolve(import.meta.dirname, 'assets')
 const asset = name => readFileSync(resolve(assets, name), 'utf8')
@@ -28,7 +28,13 @@ export function hiddenBundles(source, product) {
     + '  // TokensCowork: the product market is the Plugins page\'s own Discover tab, and plugins come only from it, so the\n'
     + '  // market bundle and the experimental custom-index market have no page of their own.\n'
     + `  '${product.officialBase.market.package}',\n`
-    + "  '@deepseek-ai/dsh-experimental-plugin-market-bundle',\n])",
+    + "  '@deepseek-ai/dsh-experimental-plugin-market-bundle',\n"
+    + '  // TokensCowork: official extras that run on DeepSeek services (DeepSeek account / cloud speech, DeepSeek chat\n'
+    + '  // import, the official connectors); the product reaches models through TokensAPI only, as in 0.7.x.\n'
+    + "  '@deepseek-ai/dsh-experimental-voice-input-bundle',\n"
+    + "  '@deepseek-ai/dsh-read-aloud-bundle',\n"
+    + "  '@deepseek-ai/dsh-deepseek-chat-import',\n"
+    + "  '@deepseek-ai/dsh-client-ui-connectors',\n])",
     'HIDDEN_BUNDLES')
 }
 
@@ -53,29 +59,60 @@ export function addOpensDiscover(source) {
 }
 
 /**
- * pluginNavigation.selectTab：让市场把插件页的默认标签换成「发现」（0.7 升级后有插件待重装时），
- * 不打开面板；面板正开着时不动，免得把正在看「已安装」的人拉走。
+ * pluginNavigation.selectTab：市场把插件页的默认标签设为「发现」（与 0.7 一致：侧栏「插件」每次打开都是市场）。
+ * 面板关着时立即换；正开着时不动（免得把正在看「已安装」的人拉走），关闭后回到默认标签。
  */
 export function navigationSelectTab(source) {
   let text = replaceOnce(source,
     '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n',
     '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n'
     + '      /**\n'
-    + '       * TokensCowork: choose the tab the Plugins page shows when it is next opened, without opening it; ignored while\n'
-    + '       * the page is open. The market uses it to land 0.7.x upgraders on Discover, where the reinstall prompt is.\n'
+    + '       * TokensCowork: choose the tab the Plugins page opens on, without opening it. An open page stays where it is\n'
+    + '       * and returns to this tab once closed. The market makes Discover the default, as in 0.7.x.\n'
     + '       * @param tab - `installed` or the id of a `plugins.tab` entry.\n'
     + '       */\n'
     + '      selectTab(tab: string): void\n',
     'pluginNavigation type')
+  text = replaceOnce(text,
+    '      yield ctx.layout.panelInfo.subscribe(() => {\n'
+    + "        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })\n"
+    + '      })\n',
+    "      // TokensCowork: the tab a closed Plugins page returns to (selectTab); 'installed' until a plugin chooses another.\n"
+    + "      let defaultTab = 'installed'\n"
+    + '      yield ctx.layout.panelInfo.subscribe(() => {\n'
+    + '        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) {\n'
+    + "          instance.actions.setView({ kind: 'list' })\n"
+    + '          instance.actions.setTab(defaultTab)\n'
+    + '        }\n'
+    + '      })\n',
+    'panel close')
   return replaceOnce(text,
     '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n',
     '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n'
     + '        selectTab: (tab: string) => {\n'
+    + '          defaultTab = tab\n'
     + '          if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) return\n'
     + '          instance.actions.setTab(tab)\n'
     + "          instance.actions.setView({ kind: 'list' })\n"
     + '        },\n',
     'pluginNavigation provide')
+}
+
+/**
+ * 官方「已安装」不对产品插件做更新：市场装的插件（@tokensapi/）与内置插件的更新只走产品市场（私有 Registry +
+ * 灰度答案）；官方页会去 npm 公共源查版本、给出走错源的「更新」。listBundles 对这些包不报 update 方式，
+ * 官方页就不检查、不显示更新（启停、卸载不变）。
+ */
+export function productPluginsUpdateInMarket(source, product) {
+  const builtins = JSON.stringify([...builtinPackages(product)])
+  return replaceOnce(source,
+    '      const target = updateRefusal(bundle, bundle.name)\n'
+    + '      return typeof target === \'string\' ? bundle : { ...bundle, update: target.kind }\n',
+    '      // TokensCowork: the product market (private registry, rollout answers) updates its own and the built-in plugins.\n'
+    + `      if (bundle.name.startsWith('@tokensapi/') || ${builtins}.includes(bundle.name)) return bundle\n`
+    + '      const target = updateRefusal(bundle, bundle.name)\n'
+    + '      return typeof target === \'string\' ? bundle : { ...bundle, update: target.kind }\n',
+    'listing update kind')
 }
 
 export function hostDesktopActions(source) {
@@ -89,14 +126,15 @@ export function hostDesktopActions(source) {
 export function mainRestartChannel(source) {
   const text = insertAfter(source, "import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'\n",
     "import { createTokensCoworkRestartChannel } from './tokenscowork-restart.ts'\n", 'import')
-  return replaceOnce(text, '      channels: [textures.channel],\n',
+  // Prefix anchor: runtime.open-external adds its own channel right after textures.channel the same way.
+  return replaceOnce(text, '      channels: [textures.channel',
     '      channels: [textures.channel, createTokensCoworkRestartChannel({\n'
     + '        // TokensCowork: the market\'s "Restart now"; the ordinary quit confirmation asks only when tasks run.\n'
     + '        quitting: isQuitting,\n'
     // Annotated: an inferred return type would make main()'s inference circular (TS7022/7023).
     + '        confirm: (): Promise<boolean> => quitConfirmation.confirm(),\n'
     + '        relaunch: () => { app.relaunch(); quitWithoutConfirmation() },\n'
-    + '      })],\n',
+    + '      })',
     'host channels')
 }
 
@@ -118,7 +156,7 @@ export default [
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是插件页的「发现」标签，不再单独成卡片（也就不能在插件页被停用）；官方实验性「自定义插件索引」市场关闭且不可开启。',
+    why: '只留一个「插件」：市场是插件页的「发现」标签，不再单独成卡片（也就不能在插件页被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）。',
     retireWhen: '不删除：产品只从自己的市场装插件。',
   },
   {
@@ -138,8 +176,18 @@ export default [
     kind: 'customization',
     files: { index: 'packages/client/ui-plugin-manager/src/client/index.ts' },
     apply: ({ index }) => ({ index: navigationSelectTab(index) }),
-    why: '0.7.x 升级用户有插件待重装时，插件页第一次打开就是「发现」（重装提示在那里），而不是默认的「已安装」（T0125 遗留 3）。',
+    why: '与 0.7 一致，侧栏「插件」每次打开都是市场「发现」（T0132）；正在看「已安装」时不打断，关闭后回到「发现」。0.7.x 升级用户的重装提示也在这里（T0125 遗留 3）。',
     retireWhen: '上游插件页支持由其他插件指定默认标签后改用官方接口。',
+  },
+  {
+    id: 'market.plugins-page-market-updates',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
+    apply: ({ manager }, { product }) => ({ manager: productPluginsUpdateInMarket(manager, product) }),
+    why: '与 0.7 一致，产品插件只在市场更新（私有 Registry + 灰度）；官方「已安装」对它们去 npm 公共源查版本，会给出走错源的「更新」（G16，T0132）。',
+    retireWhen: '上游插件管理器支持按来源 Registry 查更新后改为配置。',
   },
   {
     id: 'market.desktop-actions-host',

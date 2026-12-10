@@ -159,3 +159,55 @@ test('a failed copy leaves neither a home nor a staging directory, and a crashed
   assert.ok(!existsSync(join(dirname(w.home), '.tokenscowork.migrating-99999')), 'leftover staging removed')
   assert.ok(!existsSync(join(w.home, 'sessions/partial')))
 })
+
+test('allow-listed 0.7.x profile settings go to settings.yaml for the Host to import; routes and wiring do not', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tcw-migration-settings-'))
+  try {
+    const legacy = legacyHome(root)
+    file(join(legacy, 'profiles/desktop/cordis.patch.yml'), [
+      '- id: llm-pi-ai',
+      '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+      '  config:',
+      '    providers:',
+      '      tokensapi:',
+      '        baseURL: https://tokensapi.ai/v1',
+      '- id: ui-theme',
+      '  name: "@deepseek-ai/dsh-client-ui-theme"',
+      '  config:',
+      '    preference: dark',
+      '- id: ui-settings',
+      '  config:',
+      '    enabled: false',
+      '- id: tokens-dsh-web-search',
+      '  config: { provider: auto }',
+      '- id: tokens-session-log',
+      '  disabled: true',
+      '- insert:',
+      '    - id: tokens-loop-guard',
+      '      config:',
+      '        remindAfter: 3',
+      '- id: ui-chat',
+      '  config:',
+      '    busySend: queue',
+      '    notes: |',
+      '      line one',
+      '',
+      '      line two',
+      '',
+    ].join('\n'))
+    const home = join(root, 'user', '.tokenscowork')
+    const result = migrateLegacyHome({ home, userData: join(root, 'userData'), homeDirectory: join(root, 'user') })
+    assert.equal(result.status, 'migrated')
+    const settings = readFileSync(join(home, 'settings.yaml'), 'utf8')
+    assert.match(settings, /^ui-theme:\n {2}preference: dark$/mu)
+    assert.match(settings, /^tokens-dsh-web-search: \{ provider: auto \}$/mu)
+    assert.match(settings, /^ui-chat:\n {2}busySend: queue\n {2}notes: \|\n {4}line one\n\n {4}line two$/mu)
+    for (const absent of ['llm-pi-ai', 'baseURL', 'ui-settings:', 'tokens-session-log', 'tokens-loop-guard']) {
+      assert.ok(!settings.includes(absent), `${absent} must not be imported`)
+    }
+    const record = JSON.parse(readFileSync(join(home, MIGRATION_RECORD), 'utf8'))
+    assert.deepEqual(record.settings, { imported: ['ui-theme', 'tokens-dsh-web-search', 'ui-chat'] })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -87,3 +87,25 @@
 # with near-duplicate detection and a hard stop; both on would remind twice (T0126).
 - id: repeat-tool-reminder
   disabled: true
+
+# Official DeepSeek model routes: the API-key route and the DeepSeek account
+# route (mounted on the desktop profile). Models come from TokensAPI only, as in
+# 0.7.x; a person's own providers still come from the Models page (llm-pi-ai).
+- id: llm-deepseek
+  disabled: true
+
+- id: llm-deepseek-account
+  disabled: true
+
+# Remote connection (pairing another device with this Host); the product offers
+# no remote or phone access, as in 0.7.x.
+- id: remote-connection
+  disabled: true
+
+# "Personalized recommendations" cards under answers (pages built for "your DSH
+# needs"); 0.7.x had none, and official plugin recommendations are off above.
+- id: creation-recommendations
+  disabled: true
+
+- id: client-ui-creation-recommendations
+  disabled: true

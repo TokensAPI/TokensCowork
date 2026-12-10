@@ -9,6 +9,11 @@
  *   storages (workspace list, session caches, market state), skills, agent presets and plugin data directories;
  * - not copied: the 0.2.1 profile packages (rebuilt by the new desktop for 0.2.3; its package list and patch layer
  *   are archived under `migration/0.7/` for later reinstall), runtime caches, backups and the anonymous telemetry id;
+ * - personal settings: the `config` of allow-listed rows of the legacy profile's patch layer (appearance and other
+ *   interface preferences, the built-in plugins' own settings) goes into `settings.yaml`, which DSH 0.2.3 imports into
+ *   the new profile on its first start, checking each section against the running plugin's schema; a section it
+ *   rejects is logged and left in `settings.yaml.imported`, and the Host starts either way. Model routes, credentials,
+ *   enable / disable state and every other row stay in the archive only;
  * - the legacy home is only read, never written: reinstalling 0.7.x keeps working on untouched data (rollback).
  *
  * The copy goes to a sibling staging directory and is renamed into place, so an interrupted copy leaves no
@@ -103,6 +108,78 @@ function archiveLegacyProfile(legacy: string, staging: string, profileName: stri
 }
 
 /**
+ * Rows whose `config` is carried from the 0.7.x profile patch into the new profile: interface preferences that both
+ * DSH lines name the same, and the built-in TokensCowork plugins' own settings. Model routes (llm-*), the default
+ * model, credentials, web providers and Host wiring are left out on purpose: their 0.2.1 values can stop 0.2.3 from
+ * working, and the built-in plugins write them again.
+ */
+export const IMPORTED_SETTINGS: readonly string[] = Object.freeze([
+  'ui-theme', 'ui-chat', 'ui-conversation', 'ui-trajectory', 'ui-session', 'ui-settings-general',
+  'ui-permission-presets', 'ui-shortcuts', 'ui-agent-preset', 'client-locale',
+  'tokens-dsh-web-search', 'tokens-session-log', 'tokens-loop-guard', 'dsh-tokensapi-ui',
+])
+
+/** DSH 0.2.3 moves the sections of this file into the active profile once, then renames it (dsh-settings). */
+export const SETTINGS_DOCUMENT = 'settings.yaml'
+
+/**
+ * Turn the top-level `- id: X` / `config:` rows of a profile patch into `settings.yaml` sections, for allow-listed ids
+ * only. Text-level on purpose: the rows a profile patch holds are the settings forms' own output (block style, two
+ * spaces), and anything unexpected is simply not carried -- the Host validates every section it imports again.
+ * @param patch - the legacy profile's `cordis.patch.yml`.
+ * @param allowed - entry ids to carry.
+ * @returns the document text and the ids it holds (empty when nothing qualifies).
+ */
+export function settingsFromProfilePatch(patch: string, allowed: readonly string[] = IMPORTED_SETTINGS): { text: string; ids: string[] } {
+  const lines = patch.replaceAll('\r\n', '\n').split('\n')
+  const blocks: string[][] = []
+  for (const line of lines) {
+    if (line.startsWith('- ')) blocks.push([line])
+    else if (blocks.length > 0) blocks.at(-1)?.push(line)
+  }
+  const sections: string[] = []
+  const ids: string[] = []
+  for (const block of blocks) {
+    const id = /^- id:\s*(["']?)([A-Za-z0-9@/._-]+)\1\s*$/u.exec(block[0] ?? '')?.[2]
+    if (id === undefined || !allowed.includes(id) || ids.includes(id)) continue
+    const at = block.findIndex(line => /^ {2}config:/u.test(line))
+    if (at === -1) continue
+    const inline = block[at]?.slice('  config:'.length).trim() ?? ''
+    if (inline !== '') {
+      if (!/^\{.*\}$/u.test(inline)) continue
+      sections.push(`${id}: ${inline}`)
+      ids.push(id)
+      continue
+    }
+    const body: string[] = []
+    for (const line of block.slice(at + 1)) {
+      if (line.trim() === '') { body.push(''); continue }
+      if (!line.startsWith('    ')) break
+      body.push(line.slice(2))
+    }
+    while (body.at(-1) === '') body.pop()
+    if (body.length === 0) continue
+    sections.push(`${id}:\n${body.join('\n')}`)
+    ids.push(id)
+  }
+  return { text: sections.length === 0 ? '' : `# Imported from the TokensCowork 0.7.x profile (allow-listed rows only).\n${sections.join('\n')}\n`, ids }
+}
+
+/** Write `settings.yaml` from the archived 0.7.x profile patch unless the home already carries one. */
+function importLegacySettings(staging: string): Record<string, unknown> {
+  const archived = join(staging, LEGACY_PROFILE_ARCHIVE, 'cordis.patch.yml')
+  if (!existsSync(archived)) return { imported: [] }
+  if (existsSync(join(staging, SETTINGS_DOCUMENT))) return { imported: [], reason: 'settings.yaml copied from the legacy home' }
+  try {
+    const { text, ids } = settingsFromProfilePatch(readFileSync(archived, 'utf8'))
+    if (ids.length > 0) writeFileSync(join(staging, SETTINGS_DOCUMENT), text, { mode: 0o600 })
+    return { imported: ids }
+  } catch (error) {
+    return { imported: [], error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
  * Whether `home` already is the product's Harness home: a migration record or Harness data in it. 0.7.x plugins
  * (such as report plugins) keep their own data in `~/.tokenscowork/<plugin>`, so the directory alone does not mean
  * the desktop has used it yet.
@@ -162,6 +239,7 @@ export function migrateLegacyHome(options: LegacyHomeMigrationOptions): LegacyHo
       copied.push(name)
     }
     const profile = archiveLegacyProfile(legacy, staging, options.legacyProfile ?? 'desktop')
+    const settings = importLegacySettings(staging)
     writeFileSync(join(staging, MIGRATION_RECORD), `${JSON.stringify({
       schemaVersion: 1,
       migratedAt: (options.now ?? (() => new Date()))().toISOString(),
@@ -169,6 +247,7 @@ export function migrateLegacyHome(options: LegacyHomeMigrationOptions): LegacyHo
       copied,
       skipped: reasons,
       legacyProfile: profile,
+      settings,
       rollback: 'The legacy home was only read. Reinstalling TokensCowork 0.7.x continues on it unchanged; '
         + 'data created in this home after the migration is not visible there.',
     }, undefined, 2)}\n`, { mode: 0o600 })

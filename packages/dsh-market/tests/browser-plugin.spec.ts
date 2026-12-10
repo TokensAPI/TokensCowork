@@ -178,27 +178,16 @@ describe('community market browser plugin', () => {
     expect(b.entries('plugins.tab')).toHaveLength(0)
   })
 
-  it('opens the Plugins page on Discover while 0.7.x plugins wait for reinstall, and not once answered', async () => {
-    const answers = [
-      { packages: [{ packageName: '@tokensapi/dsh-connect', previousSpec: '2.10.2' }], handled: false },
-      { packages: [{ packageName: '@tokensapi/dsh-connect', previousSpec: '2.10.2' }], handled: true },
-      { packages: [], handled: false },
-    ]
-    for (const [index, answer] of answers.entries()) {
-      const b = bench()
-      b.declare('plugins.tab')
-      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(answer), {
-        status: 200, headers: { 'content-type': 'application/json' } }))
-      const selectTab = vi.fn()
-      b.apply()
-      b.provideNavigation({ selectTab, openList: vi.fn(), openBundle: vi.fn() })
-      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(1) })
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(String(fetch.mock.calls[0]?.[0])).toBe('/api/community-market/migration')
-      if (index === 0) expect(selectTab).toHaveBeenCalledWith(DISCOVER_TAB_ID)
-      else expect(selectTab).not.toHaveBeenCalled()
-      b.dispose()
-      vi.restoreAllMocks()
-    }
+  it('makes Discover the Plugins page default, without asking the market Host first', () => {
+    const b = bench()
+    b.declare('plugins.tab')
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const selectTab = vi.fn()
+    b.apply()
+    b.provideNavigation({ selectTab, openList: vi.fn(), openBundle: vi.fn() })
+    expect(selectTab).toHaveBeenCalledWith(DISCOVER_TAB_ID)
+    expect(fetch).not.toHaveBeenCalled()
+    b.dispose()
+    vi.restoreAllMocks()
   })
 })

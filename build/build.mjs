@@ -31,13 +31,16 @@ const TARGETS = {
   'mac-x64': { platform: 'darwin', script: 'package:desktop:mac:x64' },
 }
 
-/** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、系统代理、删除会话、市场重启通道）。 */
+/** 覆盖复制进 staging、随 check 运行的产品用例（输出上限、系统代理、删除会话、市场重启通道、更新源、浏览器登录通道、压缩摘要闸门）。 */
 const PRODUCT_SPECS = [
   'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts',
   'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts',
   'packages/session/session-persistence-jsonl/tests/tokenscowork-session-delete.spec.ts',
   'apps/desktop/tests/tokenscowork-restart.spec.ts',
   'apps/desktop/tests/tokenscowork-update-feed.spec.ts',
+  'apps/desktop/tests/tokenscowork-open-external.spec.ts',
+  'apps/desktop/tests/tokenscowork-update-prompt.spec.ts',
+  'packages/compaction/compaction-basic/tests/tokenscowork-summary-gate.spec.ts',
 ]
 
 const PLAN = [

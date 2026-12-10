@@ -323,6 +323,25 @@ async function brandFlow() {
 }
 
 /**
+ * 0.7 对齐（T0132）：设置里没有「远程连接」、没有「个性化推荐」；模型清单只有 TokensAPI 一组（没有官方 DeepSeek 提供方）。
+ */
+async function parityFlow() {
+  await page.keyboard.press('Escape')
+  const more = page.locator('nav, aside').getByText(/^(?:···\s*)?更多$/u).last()
+  if (await visible(more, 10_000)) await more.click()
+  const item = page.getByRole('menuitem', { name: /设置/u }).first()
+  if (await visible(item, 5_000)) await item.click()
+  await page.waitForTimeout(3000)
+  const settings = await text()
+  log('settings opened', settings.includes('通用设置'))
+  log('no remote connection settings section', !settings.includes('远程连接'))
+  log('no personalized recommendations setting', !/个性化推荐|个性化需求/u.test(settings))
+  await shot('08-settings-general')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(500)
+}
+
+/**
  * 联网搜索（T0126 回归）：插件在 0.2.3 宿主上挂出设置桥，并经它自己的 provider 真搜一次（必应 / DuckDuckGo，
  * 不经 TokensAPI）。
  */
@@ -350,8 +369,14 @@ async function marketFlow() {
   await plugins.first().click({ timeout: 15_000 })
   const discoverTab = page.getByRole('tab', { name: '发现', exact: true })
   log('Plugins page has the Discover tab', await visible(discoverTab, 30_000))
+  // As in 0.7.x, "插件" opens on Discover (T0132).
+  log('Plugins page opens on Discover', await discoverTab.getAttribute('aria-selected').catch(() => null) === 'true')
+  await page.getByRole('tab', { name: '已安装', exact: true }).click()
+  await page.waitForTimeout(3000)
   const installedText = await text()
   log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
+  log('no DeepSeek-service extras on the Plugins page (voice input, read aloud, connectors, chat import)',
+    !/语音输入|语音朗读|连接器|DeepSeek 对话|登录 DeepSeek/u.test(installedText), installedText.match(/.{0,20}(?:语音输入|语音朗读|连接器|登录 DeepSeek).{0,20}/u)?.[0] ?? '')
   await page.waitForTimeout(4000)
   await shot('10-plugins-installed')
   // 内置插件（product.json officialBase = builtin）在夹具 profile 里是直接依赖：都应在已安装清单中、已加载且无错误。
@@ -540,6 +565,9 @@ try {
       await shot('03-model-selector')
       const listed = (await text()).match(/[a-z0-9.-]+-(?:flash|pro|plus|max|turbo|next)[a-z0-9.-]*/giu) ?? []
       log('model list opened', listed.length > 0, [...new Set(listed)].slice(0, 8))
+      const menu = await text()
+      log('model list has only TokensAPI models (no official DeepSeek provider)', menu.includes('TokensAPI')
+        && !/DeepSeek 官方|DeepSeek 账号|deepseek-official|DeepSeek API/u.test(menu), menu.match(/.{0,20}(?:DeepSeek 官方|DeepSeek 账号|DeepSeek API).{0,20}/u)?.[0] ?? '')
       await page.keyboard.press('Escape')
       await page.waitForTimeout(800)
     }
@@ -589,6 +617,7 @@ try {
       }
     }
 
+    await parityFlow()
     await marketFlow()
     if (values.chat) await chatFlow()
   }

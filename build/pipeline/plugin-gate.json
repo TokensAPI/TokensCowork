@@ -1,0 +1,18 @@
+{
+  "comment": "插件真实宿主回归门禁（J1，0.7.x plugin-host-contracts.json 的后继）：内置插件按 product.json 的 pin；市场插件按本机同级检出的分支（适配 DSH 0.2.3 的在 next/dsh-0.2.3）。没有对应脚本的插件必须在 exempt 里写明原因。",
+  "exempt": {
+    "contracts": {
+      "dsh-tokensapi-ui": "品牌 / 主题插件，无 agent 会话；只注册 slots、样式与 RPC 通道，由插件仓库自己的用例与网页冒烟（品牌、技能通道）验收",
+      "tokens-loop-guard": "纯工具调用护栏，无 check:host；真实宿主行为由 T0126 无头宿主探针验收（第 3、5 次提醒，第 8 次起阻断）"
+    },
+    "cases": {
+      "tokens-loop-guard": "只有 vitest 单测（npm test 即单测）"
+    }
+  },
+  "market": [
+    { "id": "tokens-connect", "package": "@tokensapi/dsh-connect", "local": "../tokens_DshConnect_code" },
+    { "id": "tokens-meeting-transcription", "package": "@tokensapi/dsh-meeting-transcription", "local": "../tokens_DshMeetingTranscription_code" },
+    { "id": "tokens-plugin-check", "package": "@tokensapi/dsh-plugin-check", "local": "../tokens_DshPluginCheck_code" },
+    { "id": "tokens-progressive-tools", "package": "@tokensapi/dsh-progressive-tools", "local": "../tokens_DshProgressiveTools_code" }
+  ]
+}

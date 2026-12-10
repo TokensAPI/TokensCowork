@@ -27,8 +27,11 @@
 #   已装的是 0.8 时两者共用 ~/.tokenscowork，必须先退出它，或加 -Force 由脚本关闭。
 # - -Sandbox：数据都在 .build\dev-sandbox-official\（删掉即重置），不迁移，首启是全新用户。
 #
-# 0.7.x 的开发脚本（-Watch、-CheckPlugins、-TestPlugins、-TestMarketPlugins）在 release/0.7 分支；
-# 0.8 的插件回归用 node build\build.mjs check 与 build\pipeline\web-smoke.mjs。
+# 插件回归（与 0.7.x 同名开关，在装配 / 构建之后、启动之前跑；任何一个插件红就停下不启动）：
+#   -CheckPlugins       内置插件 + 市场插件在这个 staging 的真实宿主上跑契约用例（npm run check:host）
+#   -TestPlugins        内置插件的功能回归（npm run test:cases，宿主用例同样用这个 staging）
+#   -TestMarketPlugins  只跑市场插件的契约用例
+#   都是 node build\pipeline\plugin-gate.mjs（报告在 .build\plugin-gate\）。-Watch 仍只有 0.7.x（release/0.7）有。
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
@@ -44,6 +47,7 @@ param(
   [switch]$RealData,
   # 0.7 专有，0.8 上没有对应：给出说明后退出。
   [switch]$Watch,
+  # 插件回归（build\pipeline\plugin-gate.mjs），在启动前跑。
   [switch]$CheckPlugins,
   [switch]$TestPlugins,
   [switch]$TestMarketPlugins
@@ -67,9 +71,9 @@ if ($Sandbox -and $RealData) {
   Write-Host 'dev-desktop: -Sandbox 与 -RealData 互斥。' -ForegroundColor Red
   exit 1
 }
-if ($Watch -or $CheckPlugins -or $TestPlugins -or $TestMarketPlugins) {
-  Write-Host 'dev-desktop: -Watch / -CheckPlugins / -TestPlugins / -TestMarketPlugins 是 0.7.x 开发脚本的开关，0.8 没有对应。' -ForegroundColor Red
-  Write-Host '            0.8：插件与市场回归用 node build\build.mjs check；0.7.x 维护请在 release/0.7 分支的检出上运行该分支的脚本。' -ForegroundColor Yellow
+if ($Watch) {
+  Write-Host 'dev-desktop: -Watch 是 0.7.x 开发脚本的开关，0.8 没有对应。' -ForegroundColor Red
+  Write-Host '            0.8：改了覆盖直接重跑本脚本（按内容指纹自动重新装配）；0.7.x 维护请在 release/0.7 分支的检出上运行该分支的脚本。' -ForegroundColor Yellow
   exit 1
 }
 
@@ -209,6 +213,15 @@ if ($needStage -or $needInstall -or $needBuild) {
     }
     Invoke-Node @((Join-Path $root 'build\pipeline\dev-desktop.mjs'), 'stamp') | Out-Null
   }
+}
+
+# ---- 1b. 插件回归（-CheckPlugins / -TestPlugins / -TestMarketPlugins）------------
+$gates = @()
+if ($CheckPlugins) { $gates += 'contracts' }
+if ($TestMarketPlugins -and -not $CheckPlugins) { $gates += 'contracts --kind market' }
+if ($TestPlugins) { $gates += 'cases' }
+foreach ($gate in $gates) {
+  Invoke-Step "插件回归：plugin-gate $gate（真实宿主 = 这个 staging）" $root "node build\pipeline\plugin-gate.mjs $gate"
 }
 
 # ---- 2. 数据目录 ----------------------------------------------------------

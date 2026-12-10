@@ -88,6 +88,46 @@ export function unsignedWindowsFeed(source) {
     'update config')
 }
 
+/**
+ * 0.7.x 的更新提醒规则：后台检查发现大版本（第一或第二位变化）时每个版本弹一次确认框（「稍后」不再弹，重启后也不弹），
+ * 其余只改状态角标；确认框多一个「查看完整说明」打开该版本的发布页。须在 updates.release-notes 之后执行。
+ */
+export function majorPrompt(source) {
+  let text = insertAfter(source, "import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'\n",
+    "import { releasePageUrl, TokensCoworkUpdatePrompts, viewNotesLabel } from './tokenscowork-update-prompt.ts'\n", 'import')
+  text = replaceOnce(text, '  const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {\n'
+    + '    updateJournal?.state(state)\n    updateState = state\n',
+    '  // TokensCowork: sees every update state; wired below once the update prompt exists (big-update reminder).\n'
+    + '  let tokensCoworkUpdateObserver: ((state: DesktopUpdateState) => void) | undefined\n'
+    + '  const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {\n'
+    + '    updateJournal?.state(state)\n    updateState = state\n'
+    + '    tokensCoworkUpdateObserver?.(state)\n',
+    'publishUpdate')
+  text = replaceOnce(text, '  const openUpdatePrompt = (manual = false): Promise<void> => {\n',
+    '  // TokensCowork: `confirm` asks before downloading even without release notes (the big-update reminder).\n'
+    + '  const openUpdatePrompt = (manual = false, confirm = false): Promise<void> => {\n',
+    'openUpdatePrompt signature')
+  text = replaceOnce(text, '        if (manual || releaseNotes !== undefined) {\n',
+    '        if (manual || confirm || releaseNotes !== undefined) {\n', 'confirm condition')
+  text = replaceOnce(text, '            buttons: [locale.messages.updateDownload], cancelId: 1 })\n',
+    '            // TokensCowork: "View full notes" opens this version\'s release page and keeps the confirmation open.\n'
+    + '            buttons: [locale.messages.updateDownload, viewNotesLabel(currentDesktopLocale().id)], cancelId: 2,\n'
+    + "            keepOpenAction: { index: 1, run: () => { void shell.openExternal(releasePageUrl(state.version ?? '')) } } })\n",
+    'available dialog buttons')
+  return replaceOnce(text, '  let authenticationOperation: Promise<DesktopPolicyState | undefined> | undefined\n',
+    '  // TokensCowork: a background check that finds a big update (0.8.x → 0.9.0) confirms once for that version;\n'
+    + '  // other versions stay on the status indicator, as with the 0.7.x update plugin.\n'
+    + "  const tokensCoworkPrompts = new TokensCoworkUpdatePrompts(join(app.getPath('userData'), 'tokenscowork-update-prompts.json'))\n"
+    + '  tokensCoworkUpdateObserver = (state) => {\n'
+    + "    if (state.phase !== 'available' || state.version === undefined || isMandatory()) return\n"
+    + '    if (!tokensCoworkPrompts.shouldPrompt(app.getVersion(), state.version)) return\n'
+    + '    tokensCoworkPrompts.remember(state.version)\n'
+    + '    setImmediate(() => { void openUpdatePrompt(false, true) })\n'
+    + '  }\n'
+    + '  let authenticationOperation: Promise<DesktopPolicyState | undefined> | undefined\n',
+    'authenticationOperation')
+}
+
 export default [
   {
     id: 'updates.feed-identity',
@@ -130,5 +170,23 @@ export default [
     apply: ({ config }) => ({ config: unsignedWindowsFeed(config) }),
     why: '上游未签名构建不带更新源（无 app-update.yml，更新检查直接报「没有更新源」）；Windows 证书（T0128）未到，0.8.x Windows 用户仍要能自动更新。',
     retireWhen: 'Windows 代码签名接入（T0128）后删除。',
+  },
+  {
+    id: 'updates.major-prompt',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: {
+      source: { path: `${desktop}/src/tokenscowork-update-prompt.ts`, optional: true },
+      spec: { path: `${desktop}/tests/tokenscowork-update-prompt.spec.ts`, optional: true },
+      main: `${desktop}/src/main.ts`,
+    },
+    apply: ({ main }, { product }) => ({
+      source: asset('tokenscowork-update-prompt.ts').replace('__TOKENSCOWORK_REPOSITORY__', product.product.repository),
+      spec: asset('tokenscowork-update-prompt.spec.ts'),
+      main: majorPrompt(main),
+    }),
+    why: '与 0.7.x 更新插件一致：大版本（第二位数字变化）后台检查弹一次、「稍后」不再弹，其余只在状态角标；官方更新器任何版本都只改角标。确认框加「查看完整说明」打开该版本发布页（H3 / H4，T0132）。',
+    retireWhen: '不删除：产品的更新提醒规则。上游提供同类策略配置后改用配置。',
   },
 ]
