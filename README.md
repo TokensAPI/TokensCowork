@@ -50,8 +50,11 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1
 | `-Force` | 已安装的 0.8 TokensCowork 正在运行（与真实数据模式共用 `~/.tokenscowork`）时由脚本关闭它；0.7.x 不冲突 |
 | `-DevTools` | 打开开发者工具 |
 | `-StageName official-xxx` | 另用一个 staging（`.build/official-xxx`），并行验证时用 |
+| `-CheckPlugins` | 启动前：内置插件 + 市场插件在这个 staging 的真实宿主上跑契约用例（`check:host`） |
+| `-TestPlugins` | 启动前：内置插件的功能回归（`test:cases`，宿主用例也用这个 staging） |
+| `-TestMarketPlugins` | 启动前：只跑市场插件的契约用例 |
 
-0.7 脚本的 `-Watch`、`-CheckPlugins`、`-TestPlugins`、`-TestMarketPlugins` 在 0.8 没有对应；插件与市场回归用 `node build/build.mjs check`，网页冒烟见 `build/pipeline/web-smoke.mjs`。
+插件回归开关都是 `node build/pipeline/plugin-gate.mjs contracts|cases`（报告在 `.build/plugin-gate/`；宿主根 `.build/official-host` 由 staging 生成）。0.7 脚本的 `-Watch` 在 0.8 没有对应。网页冒烟见 `build/pipeline/web-smoke.mjs`。
 
 ## 构建命令
 
@@ -63,6 +66,7 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1
 | `node build/build.mjs check` | 装配 + 安装 + 上游构建 + 市场包检查 + 产品用例，不打包（内存占用大，一次只跑一个） |
 | `node build/build.mjs market` | 同上到市场包为止 |
 | `node build/build.mjs refresh-lock` | 产品依赖或上游锁变化后重新生成 `build/pipeline/product-lock.patch` |
+| `node build/pipeline/plugin-gate.mjs contracts` / `cases` | 插件真实宿主回归门禁（先 `check`）：各插件按 pin 导出、安装后跑 `check:host` / `test:cases` |
 | `node build/build.mjs package --target win-x64` | 打包 + 安装包核对，产物在 `.build/artifacts/<target>/` |
 | `node --test --test-concurrency=1 "build/**/*.test.mjs"` | 外层用例 |
 | `bash scripts/set-version.sh --check` | 版本元数据一致性（VERSION、package.json、product.json、市场组件清单） |

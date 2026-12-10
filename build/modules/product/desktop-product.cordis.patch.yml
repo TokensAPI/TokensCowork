@@ -102,8 +102,15 @@
 - id: remote-connection
   disabled: true
 
-# "Personalized recommendations" cards under answers (pages built for "your DSH
-# needs"); 0.7.x had none, and official plugin recommendations are off above.
+# "Personalized recommendations" (个性化推荐) cards under answers and their
+# Settings switch: the two recommenders (pages built for "your DSH needs",
+# official plugins) and the card host. 0.7.x had none.
+- id: action-cards
+  disabled: true
+
+- id: client-ui-action-cards
+  disabled: true
+
 - id: creation-recommendations
   disabled: true
 
