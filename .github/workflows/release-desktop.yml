@@ -79,7 +79,12 @@ jobs:
             build_version="${version}"
           else
             # 演练构建号：产品版本 + 日期 + 运行号，相邻两次演练可直接比较（增量更新实测用）。
-            build_version="${version}.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+            # 必须是 semver（上游 desktop-build-version 校验）：预发布版本直接接在后面，正式版本按上游测试构建的写法加 -test。
+            if [[ "${version}" == *-* ]]; then
+              build_version="${version}.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+            else
+              build_version="${version}-test.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+            fi
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
