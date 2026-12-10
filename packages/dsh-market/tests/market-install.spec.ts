@@ -655,14 +655,16 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
     const home = mkdtempSync(join(tmpdir(), 'market-migration-spec-'))
     try {
       const profileIn = () => ({ name: 'desktop', dir: profileDir, home })
-      const service = new MarketInstallService(profileIn, manager([
+      const profileManager = manager([
         bundle('@tokensapi/dsh-connect'),
         // A 0.7.x plugin 0.8 now ships counts as present.
         bundle('@tokensapi/dsh-login', { availability: 'installation', installed: false, removable: false }),
-      ]), { verify: vi.fn() })
+      ])
+      const service = new MarketInstallService(profileIn, profileManager, { verify: vi.fn() })
       const signal = new AbortController().signal
-      // A home not migrated from 0.7.x offers nothing.
+      // A home not migrated from 0.7.x offers nothing, without listing the profile (costly on DSH 0.2.3).
       await expect(service.readMigration(signal)).resolves.toEqual({ packages: [], handled: false })
+      expect(profileManager.listBundles).not.toHaveBeenCalled()
 
       writeFileSync(join(home, 'tokenscowork-migration.json'), JSON.stringify({ legacyProfile: { found: true, dependencies: {
         '@deepseek-ai/dsh-base': '0.2.1-rc.2',
@@ -677,9 +679,13 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
         { packageName: 'dsh-tokensapi-ui', previousSpec: 'file:../vendor/ui.tgz' },
       ] })
 
+      expect(profileManager.listBundles).toHaveBeenCalledTimes(1)
+
       await service.settleMigration('dismissed')
       expect(JSON.parse(readFileSync(join(home, 'migration', '0.7', 'market-reinstall.json'), 'utf8'))).toMatchObject({ outcome: 'dismissed' })
-      await expect(service.readMigration(signal)).resolves.toMatchObject({ handled: true })
+      // Answered: nothing is offered and the profile is not listed again.
+      await expect(service.readMigration(signal)).resolves.toEqual({ packages: [], handled: true })
+      expect(profileManager.listBundles).toHaveBeenCalledTimes(1)
     } finally {
       rmSync(home, { recursive: true, force: true })
     }

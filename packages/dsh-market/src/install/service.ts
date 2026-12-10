@@ -603,11 +603,20 @@ export class MarketInstallService {
   /**
    * The 0.7.x plugins this profile lacks, and whether the person already answered the reinstall prompt.
    * A profile outside a Harness home (no migration record) reports nothing.
+   *
+   * Every page load asks this. The profile listing it needs is costly on DSH 0.2.3: the first one after a Host start
+   * resolves each bundle's metadata synchronously and holds the Host's event loop for 10 s or more, stalling every
+   * other request on the page. So the record is read first, and the profile is listed only while the record still
+   * has plugins to offer and the person has not answered.
    */
   async readMigration(signal: AbortSignal): Promise<MarketMigrationResponse> {
     const home = this.migrationHome()
     if (home === undefined) return { packages: [], handled: false }
     const operationSignal = this.operationSignal(signal)
+    const recorded = await readMarketMigration(home, new Set())
+    operationSignal.throwIfAborted()
+    if (recorded.handled) return { packages: [], handled: true }
+    if (recorded.packages.length === 0) return recorded
     const bundles = await this.listBundles()
     operationSignal.throwIfAborted()
     // Shipped bundles count as present: a 0.7.x plugin that 0.8 now ships is not reinstalled into the profile.

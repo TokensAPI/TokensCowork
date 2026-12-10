@@ -250,7 +250,7 @@ export interface MarketLegacyPackage {
 
 /** TokensCowork: the 0.7.x plugins to offer for reinstalling, and whether the person already answered. */
 export interface MarketMigrationResponse {
-  /** Missing 0.7.x plugins; empty when the home was not migrated from 0.7.x or nothing is missing. */
+  /** Missing 0.7.x plugins; empty when the home was not migrated from 0.7.x, nothing is missing, or the person already answered. */
   readonly packages: readonly MarketLegacyPackage[]
   /** The person already reinstalled or dismissed; Discover shows no prompt. */
   readonly handled: boolean
