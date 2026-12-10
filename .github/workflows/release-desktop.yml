@@ -234,7 +234,7 @@ jobs:
             test -f "${home}/${relative}" || { echo "migration did not carry ${relative}" >&2; exit 1; }
           done
           cmp "${legacy}/.credentials.yaml" "${home}/.credentials.yaml"
-          test ! -e "${home}/runtime/0.2.1"
+          test ! -e "${home}/runtime/0.2.1/dsh.js"
           grep -q '"@tokensapi/dsh-connect": "2.10.2"' "${home}/tokenscowork-migration.json"
           test "$(tree_hash "${legacy}")" = "${before}"
           echo "${previous_tag} -> ${new_version}: same bundle id, first start migrated ~/.dsh, ~/.dsh unchanged"
@@ -328,7 +328,9 @@ jobs:
           }
           if ((Get-FileHash (Join-Path $legacy '.credentials.yaml')).Hash -ne (Get-FileHash (Join-Path $productHome '.credentials.yaml')).Hash) {
             throw 'migrated credentials differ (login / API Key would be lost)' }
-          if (Test-Path (Join-Path $productHome 'runtime/0.2.1')) { throw 'migration copied the 0.2.1 runtime cache' }
+          # runtime/ is the new desktop's own cache (it may create it on first start); only the 0.7.x file must not arrive.
+          if ($migration.copied -contains 'runtime' -or (Test-Path (Join-Path $productHome 'runtime/0.2.1/dsh.js'))) { throw 'migration copied the 0.2.1 runtime cache' }
+          if (Test-Path (Join-Path $productHome 'runtime')) { Write-Host "runtime/ after first start: $((Get-ChildItem (Join-Path $productHome 'runtime') -Name) -join ', ')" }
           if ($migration.legacyProfile.dependencies.'@tokensapi/dsh-connect' -ne '2.10.2') { throw 'migration record lost the 0.7.x market plugins (reinstall prompt)' }
           if ((Get-TreeHash $legacy) -ne $legacyBefore) { throw 'the 0.7.x home changed; rollback to 0.7.x would not be clean' }
           Write-Host "first start migrated ~/.dsh into $productHome; ~/.dsh unchanged"
