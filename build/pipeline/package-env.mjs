@@ -9,6 +9,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { adaptAppleReleaseEnvironment, selectMacSigningMode } from './mac-signing.mjs'
 
+/** Windows 安装包 7z 压缩级别（上游 DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL 只接受 3 或 7）。 */
+export const WINDOWS_COMPRESSION_LEVEL = '7'
+
 /** dotenv 值：单引号原样；含单引号时用双引号；两者都含则拒绝。 */
 export function dotenvValue(value) {
   const text = String(value)
@@ -39,7 +42,9 @@ export function writePackageEnvironment({ product, stage, platform, environment 
   const desktop = resolve(stage, 'apps/desktop')
   if (platform === 'win32') {
     const path = join(desktop, '.env.windows')
-    writeFileSync(path, renderDotenv({ ...sharedSettings(product), DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL: '3' }), { mode: 0o600 })
+    // 差分更新要求安装包内 7z 非固实、1 MB 字典（electron-builder 固定），能调的只有压缩级别：上游提供 3 / 7 两档。
+    // 0.8.0 的载荷实测 3 档 331.0 MB、7 档 305.3 MB；0.7.x 是固实 64 MB 字典、没有差分包，所以更小。
+    writeFileSync(path, renderDotenv({ ...sharedSettings(product), DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL: WINDOWS_COMPRESSION_LEVEL }), { mode: 0o600 })
     // Windows 代码签名证书尚未办理（T0128）：只出未签名安装包。
     return { path, signing: 'unsigned', cleanup: () => rmSync(path, { force: true }) }
   }

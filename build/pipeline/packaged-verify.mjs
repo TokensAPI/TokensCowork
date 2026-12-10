@@ -152,7 +152,18 @@ export function verifyPackage({ output, target, version, product = readProduct()
     && /isUseMultipleRangeRequest:\s*(?:false|!1)/u.test(main))
   check('main never claims dsh://',!main.includes("setAsDefaultProtocolClient('dsh')") && !main.includes('setAsDefaultProtocolClient("dsh")'))
 
-  // 4. 用户可见文本：壳、窗口页面、网页前端
+  // 4. 只带本平台本架构的原生文件（platform.foreign-native-files）
+  const own = { 'win-x64': 'win32-x64', 'mac-arm64': 'darwin-arm64', 'mac-x64': 'darwin-x64' }[target]
+  const subdirs = prefix => [...new Set(asar.list(prefix).map(path => path.slice(prefix.length + 1).split('/')[0]))].sort()
+  const prebuilds = subdirs('dsh/node_modules/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds')
+  check('frame-forwarding prebuilds: own platform only', prebuilds.length === 1 && prebuilds[0] === own, prebuilds.join(', ') || 'none')
+  if (target === 'win-x64') {
+    const conpty = asar.list('dsh/node_modules/node-pty/third_party/conpty').map(path => /\/(win10-[^/]+)\//u.exec(path)?.[1]).filter(Boolean)
+    const architectures = [...new Set(conpty)].sort()
+    check('node-pty ConPTY: x64 only', architectures.length === 1 && architectures[0] === 'win10-x64', architectures.join(', ') || 'none')
+  }
+
+  // 5. 用户可见文本：壳、窗口页面、网页前端
   const visible = [
     ...asar.list('lib').filter(path => /\.(?:c?js|html)$/u.test(path)),
     ...asar.list('renderer').filter(path => /\.(?:c?js|html)$/u.test(path)),

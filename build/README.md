@@ -15,11 +15,12 @@ build/
 │  ├─ overlay-engine.mjs  覆盖执行器（锚点失配报 [覆盖 id] 文件：原因）
 │  ├─ anchors.mjs         replaceOnce / insertAfter / requireText …
 │  ├─ product-lock.patch  上游 pnpm-lock.yaml 之上的产品依赖（refresh-lock 生成）
-│  ├─ package-env.mjs     写官方打包脚本读取的 apps/desktop/.env.windows / .env.macos
+│  ├─ package-env.mjs     写官方打包脚本读取的 apps/desktop/.env.windows / .env.macos（Windows 7z 压缩级别 7）
 │  ├─ mac-signing.mjs     从 APPLE_* Secrets 取 Developer ID 身份（不打印私钥）
 │  └─ packaged-verify.mjs 安装包核对（只读，不运行应用）
 └─ modules/
-   ├─ platform/   系统代理桥（宿主跟随操作系统代理 / PAC）；卸载保留用户数据；inspector 目录改名重试（Windows Defender）
+   ├─ platform/   系统代理桥（宿主跟随操作系统代理 / PAC）；卸载保留用户数据；inspector 目录改名重试（Windows Defender）；
+   │              安装包只带本平台本架构的原生文件（frame-forwarding prebuilds、ConPTY）
    ├─ product/    产品名 / Electron 包名 / 安装包名 / NSIS GUID、产品版本线（TOKENSCOWORK_VERSION 交给宿主）、关强更、更新源、
    │              不出 DeepSeek 欢迎页、不抢 dsh://、产品 bundle（patch 关掉 DeepSeek 服务）、产品包进工作区与包集
    ├─ brand/      用户可见文案与图标（assets/ 预生成，generate-artwork.mjs 重新生成）

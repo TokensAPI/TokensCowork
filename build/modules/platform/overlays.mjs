@@ -64,6 +64,27 @@ export function retryDevtoolsRename(source) {
     'DevTools directory rename')
 }
 
+/**
+ * 上游 runtime-file-policy 已按目标剔除 LibreOffice 引擎与 node-pty prebuilds，但漏了两处按平台分目录、
+ * 运行时只按 `${process.platform}-${process.arch}` 取一个的原生文件：libreoffice-kit 的
+ * frame-forwarding prebuilds（四个平台全带）与 node-pty 自带 ConPTY 的 win10-<arch> 目录（Windows 两个架构全带）。
+ * 规则加在上游复制过滤里，运行时描述文件（desktop-runtime.json）在复制之后生成，封存的就是剔除后的树。
+ */
+export function dropForeignNativeFiles(source) {
+  return insertBefore(source, "  if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'\n",
+    '  // TokensCowork: frame-forwarding loads prebuilds/${process.platform}-${process.arch} only; node-pty starts the\n'
+    + '  // bundled ConPTY of its own architecture only. Other platforms and architectures are dead weight in the installer.\n'
+    + "  if (name === '@deepseek-ai/libreoffice-kit' && entry.startsWith('frame-forwarding/prebuilds/')) {\n"
+    + "    const platform = entry.split('/')[2]\n"
+    + "    if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'frame-forwarding other platform'\n"
+    + '  }\n'
+    + "  if (name === 'node-pty' && target.platform === 'win32') {\n"
+    + '    const conpty = /^third_party\\/conpty\\/(?:[^/]+\\/)*?win10-([^/]+)(?:\\/|$)/u.exec(entry)\n'
+    + "    if (conpty !== null && conpty[1] !== target.arch) return 'node-pty ConPTY other architecture'\n"
+    + '  }\n',
+    'runtime file policy Koffi rule')
+}
+
 export default [
   {
     id: 'platform.system-proxy',
@@ -102,5 +123,15 @@ export default [
     apply: ({ script }) => ({ script: retryDevtoolsRename(script) }),
     why: 'T0123 本机出包 4 次有 3 次在 inspector DevTools 目录改名处 EPERM（Defender 扫描），重试后稳定。',
     retireWhen: '上游加入同类重试，或 CI / 本机连续出包不再出现 EPERM。',
+  },
+  {
+    id: 'platform.foreign-native-files',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { policy: 'apps/desktop/scripts/runtime-file-policy.ts' },
+    apply: ({ policy }) => ({ policy: dropForeignNativeFiles(policy) }),
+    why: '0.7.16 起安装包只带本平台本架构的原生文件。DSH 0.2.3 的复制过滤已剔除其他 LibreOffice 引擎与 node-pty prebuilds，仍漏 libreoffice-kit frame-forwarding 的 darwin-* / win32-arm64 prebuilds 与 node-pty ConPTY 的 win10-arm64（解压后 Windows 约 3.1 MB、macOS 约 2.9 MB）；运行时只按当前平台架构加载其中一个。',
+    retireWhen: '上游 runtime-file-policy 自己按目标剔除这两类目录后删除（doctor 显示无变化或锚点失配时复查）。',
   },
 ]
