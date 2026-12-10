@@ -4,14 +4,14 @@ name: 发布 · 桌面应用
 # rehearse：出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，Windows 上演练
 # 「装 0.7.x → 0.8 覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按 0.8.x Release 附件约定组装
 # 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
-# build（发 0.8.x 预发布）的发布任务已接好；本分支仍在准备任务里拒绝 build / promote，
-# 0.8.0 等用户点头后删掉那一行检查再开放。
+# build：发 0.8.x 预发布（GitHub Pre-release，后台「版本发布」默认草稿）；promote 仍拒绝，
+# 转正式版要用户点头后再开放。
 
 on:
   workflow_dispatch:
     inputs:
       operation:
-        description: '操作：本分支只支持 rehearse（只构建安装包不发布）；build / promote 待 0.8.0 发布流程接好后开放'
+        description: '操作：rehearse 只构建不发布；build 发预发布；promote 本分支暂不开放'
         required: true
         default: rehearse
         type: choice
@@ -41,11 +41,12 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
-      - name: 检查 · 只允许演练
+      - name: 检查 · 允许演练与预发布
         shell: bash
         run: |
-          if [[ "${{ inputs.operation }}" != "rehearse" ]]; then
-            echo "next/official-base only supports operation=rehearse until the 0.8.0 release flow (T0127/T0129) is wired" >&2
+          # 0.8.x 只发预发布；转正式版（promote）要用户点头后再开放。
+          if [[ "${{ inputs.operation }}" == "promote" ]]; then
+            echo "next/official-base does not promote yet: 0.8.x ships as a GitHub pre-release until the user approves" >&2
             exit 1
           fi
 
