@@ -452,12 +452,12 @@ PUT /api/v1/users/102/grants
 ### 应用更新源（0.8.0 起，官方底座）
 
 0.8.0 起的 TokensCowork 用官方 DeepSeek Harness 桌面端自带的 electron-updater 更新，更新源为
-`https://download.tokensapi.ai`（反代见 DEPLOY.md）。市场不放静态文件，而是按上面**同一套版本发布记录与规则**为每个调用者生成 yml。
+市场自己的域名 `https://market.tokensapi.ai`（与其他市场接口同一个服务，现有反代即可，见 DEPLOY.md）。市场不放静态文件，而是按上面**同一套版本发布记录与规则**为每个调用者生成 yml。
 
 **请求** `GET /dsh-desk/feeds/<target>/<渠道文件>`（匿名，`HEAD` 同样回答，其他方法 `405`）：
 
 - `target`：`win-x64`、`mac-arm64`、`mac-x64`；渠道文件：Windows `stable.yml` / `develop.yml` / `nightly.yml`，macOS `stable-mac.yml` / `develop-mac.yml` / `nightly-mac.yml`。其他组合 `404`（更新器报「找不到渠道文件」）。渠道只用于找文件，**不改变回答**。
-- 请求头（官方客户端只在 yml 请求上发送）：`x-client-device-id`（安装的 `.updaterId` UUID；缺时用 `x-user-staging-id`）= 分桶用的安装标识；`x-client-version` = 当前版本；可选 `Authorization: Bearer <Key>`（官方客户端目前不带，带了才按账号 / 组织名单）；可选 `X-Client-Locale`（否则看 `Accept-Language`）决定更新说明语言。其余 `x-client-*`、`x-dsh-config-version` 只是客户端标识，不影响回答。
+- 请求头（官方客户端只在 yml 请求上发送）：`x-client-device-id`（安装的 `.updaterId` UUID；缺时用 `x-user-staging-id`）= 分桶用的安装标识；`x-client-version` = 当前版本；可选 `Authorization: Bearer <Key>`（TokensCowork 0.8 客户端取得到 Key 时带，带了才按账号 / 组织名单）；可选 `X-Client-Locale`（否则看 `Accept-Language`）决定更新说明语言。其余 `x-client-*`、`x-dsh-config-version` 只是客户端标识，不影响回答。
 - 规则与 `/v1/app/update` 完全相同（用户暂缓 → 用户先发 → 组织暂缓 → 组织先发 → 比例；全量人人给；草稿、暂停谁都不给；几个版本成立给最高的；只给严格高于当前版本的）。分桶 `SHA-256(设备 ID + ":" + 版本号)`，与 0.7.x 的安装标识分桶同一算法。没有设备 ID 的请求不分桶，只拿全量版本。手动检查与后台检查是同一个请求，回答相同。
 - 只考虑 **0.8.0 及以上**、且 GitHub Release `v<版本>` 带有该平台更新清单 `TokensCowork-<版本>-<target>.yml` 的版本；0.7.x 永远不出现在这里。
 
