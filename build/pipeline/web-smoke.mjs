@@ -327,15 +327,17 @@ async function brandFlow() {
  */
 async function parityFlow() {
   await page.keyboard.press('Escape')
-  const more = page.locator('nav, aside').getByText(/^(?:···\s*)?更多$/u).last()
+  // The footer 「··· 更多」 (settings / account), the last 「更多」 on the page; the one at the top is the plugin menu.
+  const more = page.getByText(/^(?:···\s*)?更多$/u).last()
   if (await visible(more, 10_000)) await more.click()
   const item = page.getByRole('menuitem', { name: /设置/u }).first()
   if (await visible(item, 5_000)) await item.click()
   await page.waitForTimeout(3000)
   const settings = await text()
-  log('settings opened', settings.includes('通用设置'))
-  log('no remote connection settings section', !settings.includes('远程连接'))
-  log('no personalized recommendations setting', !/个性化推荐|个性化需求/u.test(settings))
+  const opened = settings.includes('通用设置')
+  log('settings opened', opened)
+  log('no remote connection settings section', opened && !settings.includes('远程连接'))
+  log('no personalized recommendations setting', opened && !/个性化推荐|个性化需求/u.test(settings))
   await shot('08-settings-general')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
