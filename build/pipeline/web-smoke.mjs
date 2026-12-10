@@ -2,7 +2,8 @@
 /* ====================================================================
  * 无头冒烟：真实 `dsh web` 宿主（staging 构建产物）+ 无头 Chromium，不启动桌面应用。
  * 用法：node build/pipeline/web-smoke.mjs --home <夹具 Harness 目录> --shots <截图目录>
- *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>] [--extra-tgz <插件 tarball> ...]
+ *         [--key-file <含 TOKENSAPI_API_KEY 的 credentials.yaml>] [--extra-tgz <插件 tarball> ...] [--chat]
+ * --chat：另跑一轮真实对话（看图、运行中、思考、会话日志上传；只在 20:00 后用）。
  * 先 `node build/build.mjs check`。夹具目录会被重建；profile「web」装入与桌面端相同的
  * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装），另装一个旧版连接中心
  * （npmjs 公开版本）并写入 0.7.x 迁移记录夹具。
@@ -24,6 +25,7 @@ import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES, readProduct, sta
 
 const { values } = parseArgs({ options: {
   home: { type: 'string' }, shots: { type: 'string' }, 'key-file': { type: 'string' }, 'extra-tgz': { type: 'string', multiple: true },
+  chat: { type: 'boolean', default: false },
 } })
 const product = readProduct()
 const stage = stageDir()
@@ -227,6 +229,65 @@ async function shotBoth(name) {
 const visible = (locator, timeout = 30_000) => locator.waitFor({ state: 'visible', timeout }).then(() => true).catch(() => false)
 const marketInstallations = () => page.evaluate(async () =>
   (await (await fetch('/api/community-market/installations', { cache: 'no-store' })).json()).installations ?? [])
+
+/**
+ * 真实对话一轮（--chat，只在 20:00 后用，量很小）：新会话里贴一张页面画的小图（写着 TCW 4729）并问图里的数字，
+ * 看「运行中」状态（截图）、回复里有没有这个数字（看图）、回复里有没有思考块，以及会话日志插件把这次会话
+ * 上传后在 <home>/tokens-session-log/watermarks.json 记下的水位。
+ */
+async function chatFlow() {
+  const SECRET = '4729'
+  const newChat = page.getByRole('button', { name: /新会话|新对话|New chat/u }).first()
+  if (await visible(newChat, 5_000)) await newChat.click().catch(() => {})
+  const composer = page.locator('[contenteditable="true"]').last()
+  if (!await visible(composer, 20_000)) { log('chat composer found', false); return }
+  await composer.click()
+  const pasted = await composer.evaluate(async (element, secret) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 120
+    const g = canvas.getContext('2d')
+    g.fillStyle = '#ffffff'
+    g.fillRect(0, 0, 320, 120)
+    g.fillStyle = '#000000'
+    g.font = 'bold 64px sans-serif'
+    g.fillText(`TCW ${secret}`, 12, 84)
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/png'))
+    const data = new DataTransfer()
+    data.items.add(new File([blob], 'tcw-secret.png', { type: 'image/png' }))
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    return true
+  }, SECRET).catch(error => String(error))
+  await page.waitForTimeout(1500)
+  const attached = await page.locator('img[src^="blob:"], img[src^="data:"], [data-attachment], [class*="ttachment"]').count()
+  log('image pasted into the composer', pasted === true && attached > 0, { attached })
+  await page.keyboard.type('图片里 TCW 后面的四位数字是多少？先想一想，再只回答这四位数字。')
+  await page.keyboard.press('Enter')
+  const running = page.locator('[data-chat-running]').first()
+  const runningShown = await visible(running, 30_000)
+  const status = runningShown ? (await running.innerText().catch(() => '')).replace(/\s+/gu, ' ').trim() : ''
+  log('running status shows while the model answers', runningShown, status)
+  if (runningShown) await shot('20-chat-running')
+  await running.waitFor({ state: 'detached', timeout: 240_000 }).catch(() => running.waitFor({ state: 'hidden', timeout: 1_000 }).catch(() => {}))
+  await page.waitForTimeout(1500)
+  const kinds = await page.locator('[data-chat-flow-kind]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-chat-flow-kind')))
+  const transcript = (await page.locator('main').innerText().catch(() => '')).replace(/\s+/gu, ' ')
+  log('the reply reads the number in the image', transcript.split('先想一想').slice(1).join(' ').includes(SECRET), transcript.slice(-200))
+  log('the reply carries a thinking block', kinds.some(kind => /reason|think/iu.test(kind ?? '')) || /思考|Thought|Thinking/u.test(transcript),
+    [...new Set(kinds)])
+  await shotBoth('21-chat-reply')
+  // 会话日志：插件在回合结束后上传，上传成功后写水位。
+  const watermarks = join(home, 'tokens-session-log', 'watermarks.json')
+  let uploaded = 0
+  for (let i = 0; i < 24 && uploaded === 0; i++) {
+    await page.waitForTimeout(5_000)
+    try {
+      const state = JSON.parse(readFileSync(watermarks, 'utf8'))
+      uploaded = Object.values(state.endpoints ?? {}).reduce((sum, sessions) => sum + Object.keys(sessions ?? {}).length, 0)
+    } catch { /* not written yet */ }
+  }
+  log('session log uploaded (watermark recorded)', uploaded > 0, `${uploaded} session(s)`)
+}
 
 /**
  * 品牌插件（T0126，dsh-tokensapi-ui）：占用官方品牌插槽——侧栏是 TokensCowork 字标 + 产品版本，没有鲸鱼与
@@ -511,6 +572,7 @@ try {
     }
 
     await marketFlow()
+    if (values.chat) await chatFlow()
   }
 } finally {
   // 页面错误单列：已知 model-manager 的 /modlens/paste 在网页宿主上 404（插件适配见 T0126）、连接中心客户端
