@@ -24,6 +24,7 @@ function bench() {
   const entries = new Map<string, TestEntry[]>()
   const injections: Injection[] = []
   const effects: (() => void)[] = []
+  const services: { callback: (scope: unknown) => void | (() => void); dispose?: (() => void) | undefined }[] = []
 
   const activate = (injection: Injection): void => {
     if (declarations.has(injection.name) && injection.active === undefined) injection.active = injection.factory()
@@ -74,6 +75,10 @@ function bench() {
       const dispose = factory()
       if (dispose !== undefined) effects.push(dispose)
     },
+    // Only pluginNavigation is injected; the callback runs when a test provides it.
+    inject(_names: readonly string[], callback: (scope: unknown) => void | (() => void)): void {
+      services.push({ callback })
+    },
   }
 
   return {
@@ -86,7 +91,14 @@ function bench() {
         for (const injection of injections.filter(value => value.name === name)) deactivate(injection)
       }
     },
+    provideNavigation(navigation: Record<string, unknown>): void {
+      for (const service of services) {
+        const dispose = service.callback({ ...ctx, pluginNavigation: navigation })
+        if (typeof dispose === 'function') service.dispose = dispose
+      }
+    },
     dispose(): void {
+      for (const service of services) service.dispose?.()
       for (const injection of injections) deactivate(injection)
       for (const dispose of effects.reverse()) dispose()
     },
@@ -164,5 +176,29 @@ describe('community market browser plugin', () => {
 
     b.dispose()
     expect(b.entries('plugins.tab')).toHaveLength(0)
+  })
+
+  it('opens the Plugins page on Discover while 0.7.x plugins wait for reinstall, and not once answered', async () => {
+    const answers = [
+      { packages: [{ packageName: '@tokensapi/dsh-connect', previousSpec: '2.10.2' }], handled: false },
+      { packages: [{ packageName: '@tokensapi/dsh-connect', previousSpec: '2.10.2' }], handled: true },
+      { packages: [], handled: false },
+    ]
+    for (const [index, answer] of answers.entries()) {
+      const b = bench()
+      b.declare('plugins.tab')
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(answer), {
+        status: 200, headers: { 'content-type': 'application/json' } }))
+      const selectTab = vi.fn()
+      b.apply()
+      b.provideNavigation({ selectTab, openList: vi.fn(), openBundle: vi.fn() })
+      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(1) })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(String(fetch.mock.calls[0]?.[0])).toBe('/api/community-market/migration')
+      if (index === 0) expect(selectTab).toHaveBeenCalledWith(DISCOVER_TAB_ID)
+      else expect(selectTab).not.toHaveBeenCalled()
+      b.dispose()
+      vi.restoreAllMocks()
+    }
   })
 })

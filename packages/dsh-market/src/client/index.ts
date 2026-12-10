@@ -3,6 +3,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: the `plugins.tab` slot and its owner props, declared by the official Plugins page.
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import { readMarketMigration } from './api.js'
 import type { MarketLocaleKey } from './locales.js'
 import { MarketTab } from './MarketTab.js'
 import { en, zh } from './locales.js'
@@ -38,4 +39,14 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => ({ readLocale }),
   }, MarketTab))
+  // After a 0.7.x upgrade with plugins still to reinstall, the Plugins page opens on Discover, where the reinstall
+  // prompt is, instead of Installed -- until the person answers the prompt (reinstall or dismiss).
+  ctx.inject(['pluginNavigation'], (scope: ClientContext) => {
+    const controller = new AbortController()
+    void readMarketMigration(controller.signal).then((migration) => {
+      if (controller.signal.aborted || migration.handled || migration.packages.length === 0) return
+      scope.pluginNavigation.selectTab(DISCOVER_TAB_ID)
+    }).catch(() => { /* No answer from the market host: the page keeps its default tab. */ })
+    return () => { controller.abort() }
+  })
 }

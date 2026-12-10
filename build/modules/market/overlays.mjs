@@ -52,6 +52,32 @@ export function addOpensDiscover(source) {
     'add plugin menu')
 }
 
+/**
+ * pluginNavigation.selectTab：让市场把插件页的默认标签换成「发现」（0.7 升级后有插件待重装时），
+ * 不打开面板；面板正开着时不动，免得把正在看「已安装」的人拉走。
+ */
+export function navigationSelectTab(source) {
+  let text = replaceOnce(source,
+    '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n',
+    '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n'
+    + '      /**\n'
+    + '       * TokensCowork: choose the tab the Plugins page shows when it is next opened, without opening it; ignored while\n'
+    + '       * the page is open. The market uses it to land 0.7.x upgraders on Discover, where the reinstall prompt is.\n'
+    + '       * @param tab - `installed` or the id of a `plugins.tab` entry.\n'
+    + '       */\n'
+    + '      selectTab(tab: string): void\n',
+    'pluginNavigation type')
+  return replaceOnce(text,
+    '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n',
+    '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n'
+    + '        selectTab: (tab: string) => {\n'
+    + '          if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) return\n'
+    + '          instance.actions.setTab(tab)\n'
+    + "          instance.actions.setView({ kind: 'list' })\n"
+    + '        },\n',
+    'pluginNavigation provide')
+}
+
 export function hostDesktopActions(source) {
   const text = insertAfter(source, "import { installOperationDiagnostics } from './operation-diagnostics.ts'\n",
     "import { provideTokensCoworkDesktopActions } from './tokenscowork-desktop-actions.ts'\n", 'import')
@@ -104,6 +130,16 @@ export default [
     apply: ({ page }) => ({ page: addOpensDiscover(page) }),
     why: '与 0.7.x 一致只从产品市场装插件：插件页「添加插件」打开「发现」，去掉 npm 包 / Git 仓库 / 本地目录安装入口。',
     retireWhen: '上游插件页支持由产品配置隐藏安装方式后改用配置。',
+  },
+  {
+    id: 'market.plugins-page-select-tab',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { index: 'packages/client/ui-plugin-manager/src/client/index.ts' },
+    apply: ({ index }) => ({ index: navigationSelectTab(index) }),
+    why: '0.7.x 升级用户有插件待重装时，插件页第一次打开就是「发现」（重装提示在那里），而不是默认的「已安装」（T0125 遗留 3）。',
+    retireWhen: '上游插件页支持由其他插件指定默认标签后改用官方接口。',
   },
   {
     id: 'market.desktop-actions-host',
