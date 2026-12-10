@@ -1,6 +1,6 @@
 # 产品构建（官方 DeepSeek Harness 桌面端底座）
 
-`next/official-base` 分支：TokensCowork 0.8 线以 `deepseek-harness` 子模块（官方 monorepo，`apps/desktop` 是桌面端）为底座。
+`master`（0.8 线；0.7.x 在 `release/0.7`）：TokensCowork 以 `deepseek-harness` 子模块（官方 monorepo，`apps/desktop` 是桌面端）为底座。
 子模块只读；产品改动全部是 `build/modules/*/overlays.mjs` 里登记的覆盖，作用在生成的 staging（默认 `.build/official`，
 子模块固定提交的 git worktree）上。跟上游只改子模块指针与 `product.json` 的 `harness` 段，然后重跑。
 
