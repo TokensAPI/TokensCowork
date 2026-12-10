@@ -1,6 +1,7 @@
 name: 发布 · 桌面应用
 
-# next/official-base：TokensCowork 跑在官方 DeepSeek Harness 桌面端上（0.8 线）。
+# master（0.8 线）：TokensCowork 跑在官方 DeepSeek Harness 桌面端上。0.7.x 的发布流水线在 release/0.7 分支
+# （同名工作流，`--ref release/0.7` 触发，或在该分支上推 v0.7.* 标签）。
 # rehearse：出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，Windows 上演练
 # 「装 0.7.x → 0.8 覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按 0.8.x Release 附件约定组装
 # 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
@@ -11,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: '操作：rehearse 只构建不发布；build 发预发布；promote 本分支暂不开放'
+        description: '操作：rehearse 只构建不发布；build 发预发布；promote 暂不开放（0.8.x 只发预发布）'
         required: true
         default: rehearse
         type: choice
         options: [rehearse, build, promote]
       tag:
-        description: '目标版本（本分支不使用）'
+        description: '目标版本（0.8 线不使用，版本取 VERSION）'
         required: false
         type: string
 
@@ -46,7 +47,7 @@ jobs:
         run: |
           # 0.8.x 只发预发布；转正式版（promote）要用户点头后再开放。
           if [[ "${{ inputs.operation }}" == "promote" ]]; then
-            echo "next/official-base does not promote yet: 0.8.x ships as a GitHub pre-release until the user approves" >&2
+            echo "the 0.8 line does not promote yet: 0.8.x ships as a GitHub pre-release until the user approves" >&2
             exit 1
           fi
 
