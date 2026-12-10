@@ -1,9 +1,11 @@
 name: 发布 · 桌面应用
 
 # next/official-base：TokensCowork 跑在官方 DeepSeek Harness 桌面端上（0.8 线）。
-# 在 T0127（更新服务端）与 T0129（集成测试 / 预发布）完成前只开放 rehearse：
-# 出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，存为构建附件，
-# 不建 Release、不打 tag。build / promote 在本分支直接拒绝。
+# rehearse：出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，Windows 上演练
+# 「装 0.7.x → 0.8 覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按 0.8.x Release 附件约定组装
+# 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
+# build（发 0.8.x 预发布）的发布任务已接好；本分支仍在准备任务里拒绝 build / promote，
+# 0.8.0 等用户点头后删掉那一行检查再开放。
 
 on:
   workflow_dispatch:
@@ -36,6 +38,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
       - name: 检查 · 只允许演练
@@ -69,9 +72,15 @@ jobs:
           # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
           node build/build.mjs doctor
           version="$(cat VERSION | tr -d '\r\n')"
-          # 演练构建号：产品版本 + 日期 + 运行号，相邻两次演练可直接比较（增量更新实测用）。
-          build_version="${version}.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+          if [[ "${{ inputs.operation }}" == "build" ]]; then
+            # 发布：应用版本 = 产品版本 = 标签，更新源与差分按它比较。
+            build_version="${version}"
+          else
+            # 演练构建号：产品版本 + 日期 + 运行号，相邻两次演练可直接比较（增量更新实测用）。
+            build_version="${version}.$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+          fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
           echo "build_version=${build_version}" >> "$GITHUB_OUTPUT"
           echo "Rehearsal ${build_version} on $(node -p "require('./product.json').harness.tag")"
 
@@ -171,7 +180,66 @@ jobs:
           hdiutil verify "$dmg"
           xcrun stapler validate "$dmg"
 
-      - name: 检查 · 从 0.7.x 升级替换与卸载保留数据（Windows）
+      - name: 检查 · 0.7.x → 0.8 替换应用与首次启动数据迁移（macOS）
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          arch_name="$([[ "${{ matrix.target }}" == "mac-arm64" ]] && echo arm64 || echo amd64)"
+          previous_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
+          work="${RUNNER_TEMP}/upgrade"; mkdir -p "${work}"
+          gh release download "${previous_tag}" --repo "${GITHUB_REPOSITORY}" --pattern "*-macos-${arch_name}-installer.dmg" --dir "${work}"
+          install_app() { # 和用户一样：挂载 DMG，把 TokensCowork.app 拖进「应用程序」替换旧版
+            local mount; mount="$(hdiutil attach -nobrowse -readonly "$1" | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -n 1)"
+            rm -rf /Applications/TokensCowork.app
+            cp -R "${mount}/TokensCowork.app" /Applications/
+            hdiutil detach "${mount}" -quiet
+          }
+          install_app "$(ls "${work}"/*.dmg)"
+          plist=/Applications/TokensCowork.app/Contents/Info.plist
+          old_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${plist}")"
+          echo "installed ${previous_tag}: ${old_id} $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${plist}")"
+          legacy="${HOME}/.dsh"; home="${HOME}/.tokenscowork"
+          test ! -e "${home}"
+          fixture() { mkdir -p "$(dirname "${legacy}/$1")"; printf '%s' "$2" > "${legacy}/$1"; }
+          fixture .credentials.yaml $'version: 1\nrefs:\n  TOKENSAPI_API_KEY: "sk-rehearsal-fixture"\n'
+          fixture sessions/--Users-work--/rehearsal-session/session.v3.jsonl.zstd 'zstd-v3 placeholder'
+          fixture storages/workspace.json '{"workspaces":["/Users/work"]}'
+          fixture profiles/desktop/package.json '{"name":"dsh-profile-desktop","dependencies":{"@tokensapi/dsh-connect":"2.10.2"}}'
+          fixture runtime/0.2.1/dsh.js 'old runtime'
+          tree_hash() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256); }
+          before="$(tree_hash "${legacy}")"
+          install_app "$(ls .build/artifacts/${{ matrix.target }}/*.dmg)"
+          new_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${plist}")"
+          new_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${plist}")"
+          new_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${plist}")"
+          echo "replaced with ${new_id} ${new_version} (${new_build})"
+          test "${new_id}" = "${old_id}"
+          [[ "${new_version}" == "${{ needs.metadata.outputs.build_version }}" || "${new_build}" == "${{ needs.metadata.outputs.build_version }}" ]]
+          test -f /Applications/TokensCowork.app/Contents/Resources/app-update.yml
+          # 首次启动：迁移在 main() 里、窗口之前完成；等迁移记录出现后结束本次启动的进程（按 PID）。
+          /Applications/TokensCowork.app/Contents/MacOS/TokensCowork > "${work}/first-start.log" 2>&1 &
+          app_pid=$!
+          for _ in $(seq 1 120); do [[ -f "${home}/tokenscowork-migration.json" ]] && break; kill -0 "${app_pid}" 2>/dev/null || break; sleep 2; done
+          sleep 5
+          pkill -TERM -P "${app_pid}" 2>/dev/null || true
+          kill -TERM "${app_pid}" 2>/dev/null || true
+          sleep 3
+          pkill -KILL -P "${app_pid}" 2>/dev/null || true
+          kill -KILL "${app_pid}" 2>/dev/null || true
+          if [[ ! -f "${home}/tokenscowork-migration.json" ]]; then tail -n 40 "${work}/first-start.log"; exit 1; fi
+          for relative in .credentials.yaml sessions/--Users-work--/rehearsal-session/session.v3.jsonl.zstd storages/workspace.json migration/0.7/profile/package.json; do
+            test -f "${home}/${relative}" || { echo "migration did not carry ${relative}" >&2; exit 1; }
+          done
+          cmp "${legacy}/.credentials.yaml" "${home}/.credentials.yaml"
+          test ! -e "${home}/runtime/0.2.1"
+          grep -q '"@tokensapi/dsh-connect": "2.10.2"' "${home}/tokenscowork-migration.json"
+          test "$(tree_hash "${legacy}")" = "${before}"
+          echo "${previous_tag} -> ${new_version}: same bundle id, first start migrated ~/.dsh, ~/.dsh unchanged"
+
+      - name: 检查 · 0.7.x → 0.8 升级替换、首次启动数据迁移与卸载保留数据（Windows）
         if: matrix.target == 'win-x64'
         shell: pwsh
         env:
@@ -203,10 +271,31 @@ jobs:
           $before = Get-Registration
           if ($null -eq $before) { throw '0.7.x registration missing' }
           Write-Host "installed $previousTag at $($before.InstallLocation) ($($before.DisplayVersion))"
-          # 0.7.x 的用户数据（未启动应用，这里放标记文件代替）。
+          # 0.7.x 的用户数据（未启动 0.7.x，按其真实布局放夹具）：Electron 用户数据 + ~/.dsh Harness 目录。
           $userData = Join-Path $env:APPDATA 'TokensCowork'
           New-Item -ItemType Directory -Force $userData | Out-Null
           Set-Content (Join-Path $userData 'rehearsal-marker.txt') 'from 0.7.x'
+          $legacy = Join-Path $env:USERPROFILE '.dsh'
+          $productHome = Join-Path $env:USERPROFILE '.tokenscowork'
+          if (Test-Path $productHome) { throw "$productHome exists before the upgrade" }
+          function Write-Fixture([string]$Relative, [string]$Text) {
+            $path = Join-Path $legacy $Relative
+            New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+            [IO.File]::WriteAllText($path, $Text)
+          }
+          Write-Fixture '.credentials.yaml' "version: 1`nrefs:`n  TOKENSAPI_API_KEY: `"sk-rehearsal-fixture`"`n"
+          Write-Fixture 'sessions/--C-work--/rehearsal-session/session.v3.jsonl.zstd' 'zstd-v3 placeholder'
+          Write-Fixture 'attachments/v1/objects/ab/cdef' 'blob'
+          Write-Fixture 'storages/workspace.json' '{"workspaces":["C:/work"]}'
+          Write-Fixture 'skills/rehearsal-skill/SKILL.md' '# rehearsal skill'
+          Write-Fixture 'profiles/desktop/package.json' '{"name":"dsh-profile-desktop","dependencies":{"@tokensapi/dsh-connect":"2.10.2","dsh-plugin-desktop":"2.0.18"}}'
+          Write-Fixture 'profiles/desktop/cordis.patch.yml' "- id: web-search`n  config: {}`n"
+          Write-Fixture 'runtime/0.2.1/dsh.js' 'old runtime'
+          function Get-TreeHash([string]$Root) {
+            Get-ChildItem $Root -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($Root.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" } | Out-String
+          }
+          $legacyBefore = Get-TreeHash $legacy
           # 2. 新安装包静默安装：同一 NSIS GUID，应替换旧版。
           $current = Get-ChildItem '.build/artifacts/win-x64' -Filter '*.exe' | Select-Object -First 1
           $code = Invoke-Installer $current.FullName @('/S')
@@ -220,7 +309,30 @@ jobs:
           $registrations = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'TokensCowork*' })
           if ($registrations.Count -ne 1) { throw "expected one TokensCowork registration, found $($registrations.Count)" }
           if (-not (Test-Path (Join-Path $userData 'rehearsal-marker.txt'))) { throw 'upgrade removed user data' }
-          # 3. 卸载：程序删除，用户数据保留。
+          $feedConfig = Join-Path $after.InstallLocation 'resources\app-update.yml'
+          if (-not (Test-Path $feedConfig)) { throw 'the installed 0.8 has no update feed (app-update.yml)' }
+          Write-Host "update feed: $((Get-Content $feedConfig -Raw) -replace '\s+', ' ')"
+          # 3. 首次启动：迁移在主进程 main() 里、窗口之前完成；等迁移记录出现后按 PID 结束本次启动的进程树。
+          $app = Start-Process -FilePath $exe -PassThru
+          $record = Join-Path $productHome 'tokenscowork-migration.json'
+          $deadline = (Get-Date).AddMinutes(4)
+          while (-not (Test-Path $record) -and -not $app.HasExited -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          Start-Sleep -Seconds 5
+          if (-not $app.HasExited) { taskkill /PID $app.Id /T /F | Out-Null }
+          if (-not (Test-Path $record)) { throw "first start wrote no migration record (exited: $($app.HasExited))" }
+          $migration = Get-Content $record -Raw | ConvertFrom-Json
+          Write-Host "migration: copied $($migration.copied -join ', '); from $($migration.from)"
+          foreach ($relative in @('.credentials.yaml', 'sessions/--C-work--/rehearsal-session/session.v3.jsonl.zstd', 'attachments/v1/objects/ab/cdef',
+              'storages/workspace.json', 'skills/rehearsal-skill/SKILL.md', 'migration/0.7/profile/package.json', 'migration/0.7/profile/cordis.patch.yml')) {
+            if (-not (Test-Path (Join-Path $productHome $relative))) { throw "migration did not carry $relative" }
+          }
+          if ((Get-FileHash (Join-Path $legacy '.credentials.yaml')).Hash -ne (Get-FileHash (Join-Path $productHome '.credentials.yaml')).Hash) {
+            throw 'migrated credentials differ (login / API Key would be lost)' }
+          if (Test-Path (Join-Path $productHome 'runtime/0.2.1')) { throw 'migration copied the 0.2.1 runtime cache' }
+          if ($migration.legacyProfile.dependencies.'@tokensapi/dsh-connect' -ne '2.10.2') { throw 'migration record lost the 0.7.x market plugins (reinstall prompt)' }
+          if ((Get-TreeHash $legacy) -ne $legacyBefore) { throw 'the 0.7.x home changed; rollback to 0.7.x would not be clean' }
+          Write-Host "first start migrated ~/.dsh into $productHome; ~/.dsh unchanged"
+          # 4. 卸载：程序删除，用户数据保留。
           $uninstaller = $after.UninstallString.Trim('"') -replace '"? /.*$', ''
           # NSIS uninstallers relaunch from %TEMP% and return early; the file system is the source of truth.
           $code = Invoke-Installer $uninstaller @('/S')
@@ -228,7 +340,8 @@ jobs:
           while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3 }
           if (Test-Path $exe) { throw 'uninstall left the executable' }
           if (-not (Test-Path (Join-Path $userData 'rehearsal-marker.txt'))) { throw 'uninstall removed user data' }
-          Write-Host "upgrade $previousTag -> $expected replaced the installation; uninstall kept $userData"
+          if (-not (Test-Path $record)) { throw 'uninstall removed the product Harness home' }
+          Write-Host "upgrade $previousTag -> $expected replaced the installation, migrated the data; uninstall kept $userData and $productHome"
 
       - name: 报告 · 保存安装包、blockmap / zip 与核对报告
         if: always()
@@ -250,10 +363,82 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  release:
+    name: 发布 · 0.8.x 附件（演练只组装核对；build 发预发布）
+    needs: [metadata, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: 准备 · 获取源码（含 0.7.x 更新插件，用来核对旧名安装包）
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - name: 准备 · 配置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: 准备 · 获取三平台安装包
+        uses: actions/download-artifact@v8
+        with:
+          pattern: rehearsal-*-${{ needs.metadata.outputs.build_version }}
+          path: release-input
+
+      - name: 构建 · 组装 Release 附件并核对
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.metadata.outputs.build_version }}"
+          node build/pipeline/release-assets.mjs --version "${version}" --from release-input --out release-assets
+          # 0.7.x 更新插件拿到 0.8 后按旧名选安装包（Windows / macOS arm64 / macOS x64 各一个）。
+          node --input-type=module -e "
+            import { readdirSync } from 'node:fs'
+            import { selectInstallerAsset } from './plugins/tokens_DshVersionUpdates_code/download.js'
+            const assets = readdirSync('release-assets').map(name => ({ name, url: 'https://example.invalid/' + name, size: 1, digest: null }))
+            for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64']]) {
+              const asset = selectInstallerAsset(assets, platform, arch)
+              if (!asset) throw new Error('0.7.x updater finds no installer for ' + platform + ' ' + arch)
+              console.log('0.7.x updater on ' + platform + ' ' + arch + ' downloads ' + asset.name)
+            }"
+          ls -l release-assets
+          cat release-assets/*.yml
+
+      - name: 报告 · 保存更新清单与校验和
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-plan-${{ needs.metadata.outputs.build_version }}
+          path: |
+            release-assets/*.yml
+            release-assets/*-SHA256SUMS.txt
+          retention-days: 14
+
+      - name: 发布 · 创建预发布（只在 build）
+        if: inputs.operation == 'build'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN:-}"
+          tag="${{ needs.metadata.outputs.tag }}"
+          notes="docs/releases/${tag}.md"
+          test -f "${notes}"
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "GitHub Release ${tag} already exists" >&2; exit 1
+          fi
+          # 0.8.x 一律先发预发布；转正式版要用户点头（promote）。
+          gh release create "${tag}" release-assets/* --repo "${GITHUB_REPOSITORY}" --prerelease \
+            --target "${GITHUB_SHA}" --title "TokensCowork ${tag}" --notes-file "${notes}"
+
   summary:
     name: 报告 · 演练结果
     if: always()
-    needs: [metadata, package]
+    needs: [metadata, package, release]
     runs-on: ubuntu-24.04
     steps:
       - name: 报告 · 汇总
@@ -265,7 +450,8 @@ jobs:
             echo '| Item | Result |'
             echo '| --- | --- |'
             echo '| Version + overlay doctor | `${{ needs.metadata.result }}` |'
-            echo '| Packages (Windows unsigned, macOS signed + notarized) | `${{ needs.package.result }}` |'
+            echo '| Packages (Windows unsigned, macOS signed + notarized), 0.7.x upgrade + first-start migration | `${{ needs.package.result }}` |'
+            echo '| Release assets (per-target feeds, 0.7.x installer names, SHA256SUMS) | `${{ needs.release.result }}` |'
             echo
-            echo 'Artifacts: `rehearsal-<target>-${{ needs.metadata.outputs.build_version }}` (installer, blockmap / zip, SHA256SUMS, packaged-verify.json). Nothing is published or tagged.'
+            echo 'Artifacts: `rehearsal-<target>-${{ needs.metadata.outputs.build_version }}` (installer, blockmap / zip, SHA256SUMS, packaged-verify.json); `release-plan-${{ needs.metadata.outputs.build_version }}` (feeds and checksums of the assembled release). Rehearsals publish and tag nothing.'
           } >> "$GITHUB_STEP_SUMMARY"
