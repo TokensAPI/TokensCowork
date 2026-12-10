@@ -56,6 +56,16 @@ test('rejects a tarball whose sha256 or integrity differs', async t => {
   assert.ok(!existsSync(bad.target))
 })
 
+test('copies files entries given as globs (session-log locale/*.json)', async t => {
+  const globbed = { ...manifest, files: ['lib', 'locale/*.json', 'docs/**/*.md'] }
+  const bytes = makeTarball(t, { ...files, 'package.json': JSON.stringify(globbed), 'locale/en.json': '{}', 'locale/zh.json': '{}',
+    'locale/notes.txt': '', 'locale/sub/x.json': '{}', 'docs/a/b.md': '', 'docs/c.md': '' })
+  const { base, plugin, fetchImpl, target } = setup(t, bytes)
+  await importArtifact(plugin, target, { base, fetchImpl })
+  for (const path of ['locale/en.json', 'locale/zh.json', 'docs/a/b.md', 'docs/c.md']) assert.ok(existsSync(join(target, path)), path)
+  for (const path of ['locale/notes.txt', 'locale/sub/x.json', 'cordis.patch.yml']) assert.ok(!existsSync(join(target, path)), path)
+})
+
 test('rejects a tarball without its built entry or with another version', async t => {
   const noLib = makeTarball(t, Object.fromEntries(Object.entries(files).filter(([path]) => path !== 'lib/index.js')))
   const missing = setup(t, noLib)

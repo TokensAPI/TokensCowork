@@ -13,8 +13,9 @@
  * Key 只在页面输入框里使用，从不打印；请求目录、模型列表与市场插件下载（经市场 Host），
  * 不发对话。结果打印为 JSON 行，截图存档。
  * --extra-tgz：再装入尚未内置的插件（插件分支 pnpm pack 的产物），一并进 profile bundles；与内置插件同名时
- * 换成该 tarball（验证尚未重新 stage 的插件分支）。品牌插件 dsh-tokensapi-ui 已内置（T0129，npm-tgz 导入），
- * 不再用 --extra-tgz 装它；内置或额外装了它都多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标）。
+ * 换成该 tarball（验证尚未重新 stage 的插件分支）。品牌插件 dsh-tokensapi-ui（npm-tgz 导入）、联网搜索与会话日志
+ * 已内置（T0129），不再用 --extra-tgz 装；装了品牌插件多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标），
+ * 装了联网搜索多走设置桥与真搜一次。插件页「已安装」清单须列出全部内置插件且无加载错误。
  * ==================================================================== */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -75,7 +76,8 @@ for (const file of values['extra-tgz'] ?? []) {
   dependencies[name] = `file:${tgz.replaceAll('\\', '/')}`
   extraPackages.push(name)
 }
-const withBrand = [...builtinPackages(product), ...extraPackages].includes('dsh-tokensapi-ui')
+const profilePackages = [...new Set([...builtinPackages(product), ...extraPackages])]
+const withBrand = profilePackages.includes('dsh-tokensapi-ui')
 // 市场夹具：连接中心装一个比市场当前答案旧的公开版本（npmjs，无需 Key），用来走「可更新 → 更新」。
 const OUTDATED = { name: '@tokensapi/dsh-connect', version: '2.7.0', title: '连接中心' }
 dependencies[OUTDATED.name] = OUTDATED.version
@@ -352,6 +354,14 @@ async function marketFlow() {
   log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
   await page.waitForTimeout(4000)
   await shot('10-plugins-installed')
+  // 内置插件（product.json officialBase = builtin）在夹具 profile 里是直接依赖：都应在已安装清单中、已加载且无错误。
+  const installedList = await marketInstallations().catch(() => [])
+  // 市场自身与产品 bundle 不进清单（市场只列插件），只核对 product.json 的内置插件。
+  const builtinPlugins = product.plugins.filter(plugin => plugin.officialBase === 'builtin').map(plugin => plugin.package)
+  const missingBuiltins = builtinPlugins.filter(name => !installedList.some(item => item.packageName === name
+    && item.installed !== false && item.enabled !== false && item.error === undefined))
+  log('installed list has every built-in plugin, loaded without errors', missingBuiltins.length === 0,
+    missingBuiltins.length === 0 ? installedList.map(item => `${item.packageName}@${item.version}`) : { missing: missingBuiltins })
   await discoverTab.click()
   const card = name => page.locator('.dshMarketCard', { hasText: name })
   const t0 = Date.now()
@@ -514,7 +524,7 @@ try {
     const workspace = await text()
     log('workspace has no DeepSeek Harness wording', !workspace.includes('DeepSeek Harness'))
     if (withBrand) await brandFlow()
-    if (extraPackages.includes('tokens-dsh-web-search')) await webSearchFlow()
+    if (profilePackages.includes('tokens-dsh-web-search')) await webSearchFlow()
 
     // 输入框右下角的模型按钮（model-manager 接管后默认 deepseek-v4.1-flash）。
     const modelButton = page.getByText(/^(?:deepseek|qwen|glm|kimi)[a-z0-9.-]*(?: · TokensAPI)?$/u).last()

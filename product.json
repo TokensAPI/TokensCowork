@@ -121,7 +121,7 @@
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
       },
-      "officialBase": "adapt"
+      "officialBase": "builtin"
     },
     {
       "id": "tokens-loop-guard",
@@ -145,7 +145,7 @@
       "description": "使用 TokensAPI 对话时，在后台把会话日志上传到 TokensCowork 服务，与模型请求和其他插件解耦，可在设置中关闭。",
       "path": "plugins/tokens_DshSessionLog_code",
       "repository": "https://github.com/TokensAPI/tokens_DshSessionLog_code.git",
-      "commit": "16cd303a4d11bacf61489a94f27670659d30332b",
+      "commit": "ed6f2605f613fff7ab267c20f1b163e40f7e334c",
       "package": "@tokensapi/dsh-session-log",
       "version": "0.1.4",
       "enabledByDefault": true,
@@ -153,7 +153,7 @@
       "runtimeDependencies": {
         "@deepseek-ai/schemastery": "^3.18.5"
       },
-      "officialBase": "adapt"
+      "officialBase": "builtin"
     }
   ]
 }

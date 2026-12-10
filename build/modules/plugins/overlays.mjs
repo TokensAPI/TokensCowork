@@ -5,7 +5,7 @@
  * ==================================================================== */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -84,8 +84,36 @@ function copyPublished(plugin, tree, target, { requireEntries }) {
   mkdirSync(target, { recursive: true })
   for (const entry of [...(manifest.files ?? []), 'package.json']) {
     const relative = entry.replace(/\/\*\*$/u, '')
-    if (existsSync(join(tree, relative))) cpSync(join(tree, relative), join(target, relative), { recursive: true })
+    if (/[*?]/u.test(relative)) {
+      // files 里的通配（如 session-log 的 locale/*.json）：按 npm 的含义逐个匹配文件。
+      const pattern = globPattern(relative)
+      for (const file of listFiles(tree)) {
+        if (pattern.test(file)) cpSync(join(tree, file), join(target, file), { recursive: true })
+      }
+    } else if (existsSync(join(tree, relative))) {
+      cpSync(join(tree, relative), join(target, relative), { recursive: true })
+    }
   }
+}
+
+/** package.json files 的通配转正则：`**` 跨目录，`*` / `?` 不跨目录。 */
+export function globPattern(glob) {
+  const source = glob.replace(/^\.\//u, '').split(/(\*\*\/?|\*|\?)/u).map(part => {
+    if (part === '**/') return '(?:.*/)?'
+    if (part === '**') return '.*'
+    if (part === '*') return '[^/]*'
+    if (part === '?') return '[^/]'
+    return part.replace(/[.+^${}()|[\]\\]/gu, '\\$&')
+  }).join('')
+  return new RegExp(`^${source}(?:/.*)?$`, 'u')
+}
+
+/** tree 下全部文件的相对路径（正斜杠）。 */
+function listFiles(tree, prefix = '') {
+  return readdirSync(join(tree, prefix), { withFileTypes: true }).flatMap(item => {
+    const relative = prefix === '' ? item.name : `${prefix}/${item.name}`
+    return item.isDirectory() ? listFiles(tree, relative) : [relative]
+  })
 }
 
 /**
@@ -133,7 +161,8 @@ export default [
   {
     id: 'plugins.import',
     phase: 'prepare',
-    upstream: ['product', 'plugin:dsh-tokensapi-ui', 'plugin:tokens-login', 'plugin:tokens-model-manager', 'plugin:tokens-loop-guard'],
+    upstream: ['product', 'plugin:dsh-tokensapi-ui', 'plugin:tokens-login', 'plugin:tokens-model-manager', 'plugin:tokens-dsh-web-search',
+      'plugin:tokens-loop-guard', 'plugin:tokens-session-log'],
     kind: 'customization',
     run: async ({ product, stage }) => {
       for (const plugin of builtinPlugins(product)) {
