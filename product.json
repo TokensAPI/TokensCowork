@@ -67,18 +67,19 @@
       "description": "为 Tokens Cowork 提供品牌视觉、主题皮肤、技能入口和侧栏界面扩展。",
       "path": "plugins/dsh-tokensapi-ui",
       "repository": "https://github.com/TokensAPI/dsh-tokensapi-ui.git",
-      "commit": "5edcb0154db4abcfe1439767c5f110df11ff24f3",
+      "commit": "50d1bb14d992ebcb3d4352918cf60906e817df49",
       "package": "dsh-tokensapi-ui",
-      "version": "0.2.31",
+      "version": "0.2.32-rc.1",
       "enabledByDefault": true,
       "patch": "cordis.patch.yml",
       "artifact": {
         "type": "npm-tgz",
-        "url": "https://github.com/TokensAPI/dsh-tokensapi-ui/releases/download/v0.2.31/dsh-tokensapi-ui-0.2.31.tgz",
-        "sha256": "7dfc89ad7dce4dda201fab4aa651d1a946344607360d51cd936d1c756ea82210"
+        "url": "https://github.com/TokensAPI/dsh-tokensapi-ui/releases/download/v0.2.32-rc.1/dsh-tokensapi-ui-0.2.32-rc.1.tgz",
+        "sha256": "1a39fa59eb29d24f5736e6a603653db868c8cebf7fa7d5652874cbb92b7d8bcb",
+        "integrity": "sha512-f0wuVzeWL04TH4zH8NMPbiRIG3zdsWOqPPUN5Ho9ecUYG6QuduHlNVhmmJw33aVg4vrT9ijQBBgbefbYfNJMkw=="
       },
       "runtimeDependencies": {},
-      "officialBase": "adapt"
+      "officialBase": "builtin"
     },
     {
       "id": "tokens-login",

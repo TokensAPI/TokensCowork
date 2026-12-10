@@ -12,9 +12,9 @@
  * → 连接中心「可更新 → 更新」→「添加插件」打开「发现」；关键画面浅 / 深色各一张。
  * Key 只在页面输入框里使用，从不打印；请求目录、模型列表与市场插件下载（经市场 Host），
  * 不发对话。结果打印为 JSON 行，截图存档。
- * --extra-tgz：再装入尚未内置的插件（T0126：插件分支 pnpm pack 的产物），一并进 profile bundles；与内置插件同名时
- * 换成该 tarball（验证尚未重新 stage 的插件分支）；
- * 装了品牌插件 dsh-tokensapi-ui 时多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标）。
+ * --extra-tgz：再装入尚未内置的插件（插件分支 pnpm pack 的产物），一并进 profile bundles；与内置插件同名时
+ * 换成该 tarball（验证尚未重新 stage 的插件分支）。品牌插件 dsh-tokensapi-ui 已内置（T0129，npm-tgz 导入），
+ * 不再用 --extra-tgz 装它；内置或额外装了它都多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标）。
  * ==================================================================== */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -75,7 +75,7 @@ for (const file of values['extra-tgz'] ?? []) {
   dependencies[name] = `file:${tgz.replaceAll('\\', '/')}`
   extraPackages.push(name)
 }
-const withBrand = extraPackages.includes('dsh-tokensapi-ui')
+const withBrand = [...builtinPackages(product), ...extraPackages].includes('dsh-tokensapi-ui')
 // 市场夹具：连接中心装一个比市场当前答案旧的公开版本（npmjs，无需 Key），用来走「可更新 → 更新」。
 const OUTDATED = { name: '@tokensapi/dsh-connect', version: '2.7.0', title: '连接中心' }
 dependencies[OUTDATED.name] = OUTDATED.version

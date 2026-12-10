@@ -17,8 +17,8 @@
       "displayName": "Tokens Cowork UI",
       "summary": "为 Tokens Cowork 提供品牌视觉、主题皮肤、技能入口和侧栏界面扩展。",
       "repository": "https://github.com/TokensAPI/dsh-tokensapi-ui.git",
-      "version": "0.2.31",
-      "commit": "5edcb0154db4abcfe1439767c5f110df11ff24f3",
+      "version": "0.2.32-rc.1",
+      "commit": "50d1bb14d992ebcb3d4352918cf60906e817df49",
       "category": "builtin"
     },
     {

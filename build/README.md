@@ -29,7 +29,7 @@ build/
    ├─ session/    永久删除会话：产品 bundle 的宿主路由 + 右键菜单；dsh-agent 保留 AgentHandle
    ├─ market/     产品市场 packages/dsh-market（@tokensapi/dsh-market）进 staging；插件页只留一个「插件」；Desktop 重启服务
    ├─ updates/    官方 electron-updater 接市场更新源：yml 请求带 Key 与界面语言、单段 Range 差分、更新说明进对话框、Windows 未签名也带更新源
-   └─ plugins/    内置插件按 product.json pin 从子模块导入（DSH 0.2.3 适配已在插件仓库，T0126）
+   └─ plugins/    内置插件按 product.json pin 从子模块导入；需要构建的（dsh-tokensapi-ui）用 artifact npm-tgz：下载 → sha256 / integrity 校验 → 解包（缓存 .build/cache/plugin-artifacts）
 ```
 
 ## 常用命令
