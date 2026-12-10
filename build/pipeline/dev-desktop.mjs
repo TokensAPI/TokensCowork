@@ -128,6 +128,10 @@ export async function home({ home: target, appData, dryRun = false, product = re
   return { status: 'would-migrate', from: legacy, into: options.home, existingEntriesKept: existing, dryRun: true }
 }
 
+/** JSON with every non-ASCII character escaped as \uXXXX. */
+export const asciiJson = value => JSON.stringify(value)
+  .replace(/[\u007f-￿]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     home: { type: 'string' }, 'app-data': { type: 'string' }, 'dry-run': { type: 'boolean', default: false },
@@ -140,7 +144,9 @@ async function main() {
     if (!values.home || !values['app-data']) throw new Error('home needs --home and --app-data')
     result = await home({ home: values.home, appData: values['app-data'], dryRun: values['dry-run'] })
   } else throw new Error('usage: dev-desktop.mjs status | stamp | home --home <dir> --app-data <dir> [--dry-run]')
-  process.stdout.write(`${JSON.stringify(result)}\n`)
+  // Windows PowerShell 5.1 decodes native output with the console code page (GBK on Chinese Windows), which mangles
+  // UTF-8 text and breaks ConvertFrom-Json; ASCII-only JSON reads the same under any code page.
+  process.stdout.write(`${asciiJson(result)}\n`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

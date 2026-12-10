@@ -79,3 +79,11 @@ test('the home dry run reports a migration into a directory holding only 0.7 plu
   assert.equal(readFileSync(join(target, '.credentials.yaml'), 'utf8'), 'version: 1\n')
   assert.equal((await home({ home: target, appData, dryRun: true, product: legacyOptions, environment })).reason, 'home-exists')
 })
+
+test('the JSON handed to Windows PowerShell is ASCII-only and parses back to the same value', async () => {
+  const { asciiJson } = await import('./dev-desktop.mjs')
+  const value = { reasons: ['staging 不存在'], path: 'C:\\用户\\x', emoji: '🙂' }
+  const text = asciiJson(value)
+  assert.match(text, /^[\x20-\x7e]*$/u)
+  assert.deepEqual(JSON.parse(text), value)
+})
