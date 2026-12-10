@@ -237,10 +237,18 @@ const marketInstallations = () => page.evaluate(async () =>
  */
 async function chatFlow() {
   const SECRET = '4729'
-  const newChat = page.getByRole('button', { name: /新会话|新对话|New chat/u }).first()
-  if (await visible(newChat, 5_000)) await newChat.click().catch(() => {})
-  const composer = page.locator('[contenteditable="true"]').last()
-  if (!await visible(composer, 20_000)) { log('chat composer found', false); return }
+  // 市场流程停在插件页（没有输入框）：先关掉可能还开着的弹窗，再用侧栏按钮新建会话回到对话。
+  // 0.2.3 侧栏按钮显示「新会话」，可访问名是「新建会话」（aria-label）。
+  await page.keyboard.press('Escape')
+  const newChat = page.getByRole('button', { name: /^(?:新建会话|新会话|New session|New chat)$/u }).first()
+  const newChatShown = await visible(newChat, 10_000)
+  if (newChatShown) await newChat.click()
+  log('sidebar "新会话" opens a new conversation', newChatShown)
+  // 输入框是 ComposerContentEditable（data-composer-input），选定工作区后才可编辑。
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  const composerShown = await visible(composer, 30_000)
+  log('chat composer found', composerShown)
+  if (!composerShown) { await shot('20-chat-no-composer'); return }
   await composer.click()
   const pasted = await composer.evaluate(async (element, secret) => {
     const canvas = document.createElement('canvas')
