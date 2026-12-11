@@ -368,7 +368,7 @@ pre code{white-space:pre-wrap}
 <tr class="cat-row"><th colspan="4">9 安装与升级</th></tr>
 <tr><td class="pid"><a href="#IN1">IN1</a></td><td>Windows 新安装包直接覆盖旧版，卸载保留用户数据</td><td class="st"><span class="tag st st-aligned">✔ 已对齐</span></td><td>覆盖；运行中检查用上游原生。</td></tr>
 <tr><td class="pid"><a href="#IN2">IN2</a></td><td>安装包只带本平台、本架构的文件</td><td class="st"><span class="tag st st-aligned">✔ 已对齐</span></td><td>覆盖 + 上游过滤。体积：Windows 291 MiB（0.7.24 为 257 MiB，差距是差分更新的非固实压缩，用户未定是否换回）。</td></tr>
-<tr><td class="pid"><a href="#IN3">IN3</a></td><td>macOS 公证超时后能接着等，不用重新打包</td><td class="st"><span class="tag st st-aligned">✔ 已对齐</span></td><td>覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。</td></tr>
+<tr><td class="pid"><a href="#IN3">IN3</a></td><td>macOS 公证超时后能接着等，不用重新打包</td><td class="st"><span class="tag st st-aligned">✔ 已对齐</span></td><td>覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App、续接时不重复冒烟）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。只在 ARM64 真实验证，x64 因 Office 自检超时未验证。</td></tr>
 <tr><td class="pid"><a href="#IN4">IN4</a></td><td>Microsoft Store 版</td><td class="st"><span class="tag st st-decide">? 需用户定</span></td><td>用户 2026-12-10 定暂不做：新底座不出商店包，商店版用户留在 0.7.x。</td></tr>
 <tr><td class="pid"><a href="#IN5">IN5</a></td><td>Windows 上沙箱命令不闪黑窗、不报 0xC0000142</td><td class="st"><span class="tag st st-upstream">◎ 上游已有</span></td><td>上游原生。</td></tr>
 <tr><td class="pid"><a href="#IN6">IN6</a></td><td>和官方 DeepSeek Harness 装在同一台电脑上互不影响</td><td class="st"><span class="tag st st-aligned">✔ 已对齐</span></td><td>覆盖（换了做法：独立目录代替 0.7 的运行时系列保护）。</td></tr>
@@ -956,7 +956,7 @@ pre code{white-space:pre-wrap}
 <h4><span class="pid">IN3</span><span class="etitle">macOS 公证超时后能接着等，不用重新打包</span><a class="anchor" href="#IN3" aria-label="链接到 IN3">#</a></h4>
 <div class="tags"><span class="tag st st-aligned">✔ 已对齐</span><span class="tag kind-product">产品决定</span></div>
 <dl class="facts"><div class="row"><dt>上游</dt><dd><p>官方签名公证流程在打包里一次等完，notarytool wait 不设上限；Apple 慢时等到打包作业超时被取消，签好的 App 和提交编号一起丢失。</p></dd></div><div class="row"><dt>我们</dt><dd><p>每次等待有上限（默认 40m，低于作业的 150 分钟）；超时或取消时 macOS 作业上传 notary-recovery-&lt;目标&gt;（已签名 App + App 提交编号）。用同一提交再跑「发布 · 桌面应用」并填 notary_resume_run=&lt;原运行 ID&gt;：恢复那个 App、等原提交、钉票，DMG 与更新清单照常重新生成并公证，构建号沿用原运行。</p></dd></div><div class="row"><dt>原因</dt><dd><p>Apple 公证偶尔很慢，重新打包要 35–50 分钟。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>产品发布要求。</p></dd></div>
-<div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-aligned">✔ 已对齐</span> 覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。</p><p class="note">依据：用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple：续接不重传 App、等原提交、DMG 照常提交）；macOS 演练结果见 T0135 回执。</p></dd></div>
+<div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-aligned">✔ 已对齐</span> 覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App、续接时不重复冒烟）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。只在 ARM64 真实验证，x64 因 Office 自检超时未验证。</p><p class="note">依据：演练 48752737615（notary_wait_timeout=1m）：ARM64 在公证等待超时失败并上传 notary-recovery-mac-arm64（App 提交 3e0a1483-15e8-4e85-be46-ae7139e4b807）；续接演练 48757254158（同一提交 87fa647）：ARM64 恢复原 App、等原提交、钉票、DMG 重建并公证，安装包核对 39/39、codesign / spctl（Notarized Developer ID）/ stapler validate（App 与 DMG）/ 0.7.19 → 0.8 替换与首次启动迁移全部通过。x64：48752737615 在 prepare:dsh 的 Office 自检（LibreOffice 转换超时）失败、没有续接包，未验证。用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple）。</p></dd></div>
 <div class="row impl"><dt>实现</dt><dd><ul class="refs"><li><a href="#platform.notary-resume"><code>platform.notary-resume</code></a><span class="tag cat cat-code">覆盖</span><span class="rtitle">0.7.x 的 macOS 公证超时后能按原提交续等、不用重新打包（IN3，用户 2026-12-11 定移植）</span></li></ul></dd></div></dl>
 </article>
 <article class="entry point" id="IN4" data-toc-target data-req="B5" data-flags="st-decide">
@@ -1013,7 +1013,7 @@ pre code{white-space:pre-wrap}
 <h3 class="subhead">修改记录</h3>
 <p class="hint">本章每次修改一行，新的在上。</p>
 <div class="tablewrap"><table class="log"><colgroup><col class="c-date"><col class="c-ver"><col><col class="c-pts"></colgroup><thead><tr><th>日期</th><th>版本</th><th>修改</th><th>差异点</th></tr></thead><tbody>
-<tr><td>2026-12-11</td><td>0.8.1（官方底座）</td><td>T0135：<a class="pref" href="#IN3">IN3</a> 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接。</td><td class="links"><a href="#IN3">IN3</a></td></tr>
+<tr><td>2026-12-11</td><td>0.8.1（官方底座）</td><td>T0135：<a class="pref" href="#IN3">IN3</a> 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接（ARM64 演练实测；x64 未验证）。</td><td class="links"><a href="#IN3">IN3</a></td></tr>
 <tr><td>2026-12-11</td><td>0.8.1（官方底座）</td><td>T0135：<a class="pref" href="#IN7">IN7</a> 由市场更新规则保证 0.5 先到 0.7（未部署）。</td><td class="links"><a href="#IN7">IN7</a></td></tr>
 <tr><td>2026-12-11</td><td>0.8.1（官方底座）</td><td>按 0.7 差异文档逐条对照（T0134）；新增 <a class="pref" href="#IN8">IN8</a> 数据目录迁移、<a class="pref" href="#IN9">IN9</a> 内置插件；<a class="pref" href="#IN3">IN3</a> <a class="pref" href="#IN4">IN4</a> <a class="pref" href="#IN7">IN7</a> 待用户定。</td><td class="links"><a href="#IN3">IN3</a> <a href="#IN4">IN4</a> <a href="#IN7">IN7</a> <a href="#IN8">IN8</a> <a href="#IN9">IN9</a></td></tr>
 </tbody></table></div>

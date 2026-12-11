@@ -1611,8 +1611,8 @@
               ],
               "vs07": {
                 "status": "aligned",
-                "how": "覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。",
-                "evidence": "用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple：续接不重传 App、等原提交、DMG 照常提交）；macOS 演练结果见 T0135 回执。"
+                "how": "覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App、续接时不重复冒烟）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。只在 ARM64 真实验证，x64 因 Office 自检超时未验证。",
+                "evidence": "演练 48752737615（notary_wait_timeout=1m）：ARM64 在公证等待超时失败并上传 notary-recovery-mac-arm64（App 提交 3e0a1483-15e8-4e85-be46-ae7139e4b807）；续接演练 48757254158（同一提交 87fa647）：ARM64 恢复原 App、等原提交、钉票、DMG 重建并公证，安装包核对 39/39、codesign / spctl（Notarized Developer ID）/ stapler validate（App 与 DMG）/ 0.7.19 → 0.8 替换与首次启动迁移全部通过。x64：48752737615 在 prepare:dsh 的 Office 自检（LibreOffice 转换超时）失败、没有续接包，未验证。用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple）。"
               }
             },
             {
@@ -1760,7 +1760,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：[[IN3]] 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接。",
+          "text": "T0135：[[IN3]] 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接（ARM64 演练实测；x64 未验证）。",
           "points": [
             "IN3"
           ]
