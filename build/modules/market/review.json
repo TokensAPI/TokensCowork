@@ -25,8 +25,8 @@
         "artifact": null
       },
       "tokens-model-manager": {
-        "commit": "b3cfe6a575319ffec10fea4b937e0e1d2eaaf84a",
-        "version": "0.2.32",
+        "commit": "952b0d08a889df27bac392b972fb21a0d05e3694",
+        "version": "0.2.33",
         "artifact": null
       },
       "tokens-dsh-web-search": {
@@ -46,7 +46,7 @@
       "overlays": [
         "market.auth"
       ],
-      "verified": "2026-12-03：模型管理插件 0.2.31（476b8a5）→ 0.2.32（b3cfe6a，T0116：不重启刷新模型列表，按需拉取、无定时器，向已下线模型发消息失败后刷新一次并换默认；默认主模型 deepseek-v4.1-flash 原生看图；中英文两份更新说明）。476b8a5..b3cfe6a 在 dsh/index.js 没有增删 TOKENSAPI_API_KEY 或 credentialRef/verificationRef，唯一的 credentials.resolve(TOKENSAPI.credentialRef) 只是移出 try 块，契约不变，覆盖无需修改。插件 CI 测试通过并经 tag v0.2.32 发布到 npm.tokensapi.ai。"
+      "verified": "2026-12-11：模型管理插件 0.2.32（b3cfe6a）→ 0.2.33（952b0d0，T0133：每个模型按 TokensAPI 返回的上下文大小计算，未返回的按 256K，不再沿用主模型的大小；已存的错误 1M 默认值自动改正）。b3cfe6a..952b0d0 在 dsh/index.js 没有增删 TOKENSAPI_API_KEY、credentials 调用或 credentialRef/verificationRef，覆盖无需修改。插件 CI 六个平台测试通过，经 tag v0.2.33 发布到 npm.tokensapi.ai。"
     },
     {
       "overlays": [
