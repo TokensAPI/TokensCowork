@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { AnchorError, replaceOnce, runOverlays, validateOverlays } from './overlay-engine.mjs'
 
-const base = { module: 'runtime', phase: 'prepare', upstream: ['desktop'], kind: 'workaround', why: 'fixture', retireWhen: 'fixture' }
+const base = { module: 'runtime', phase: 'prepare', upstream: ['desktop'], kind: 'workaround', changes: 'fixture', requirements: ['J2'], why: 'fixture', retireWhen: 'fixture' }
 const overlay = (name, fields) => ({ ...base, id: `runtime.${name}`, ...fields })
 
 function stageWith(t, files) {
@@ -68,6 +68,10 @@ test('JSON targets round-trip as objects and staging paths cannot escape', async
 test('registry validation rejects ambiguous or undocumented entries', () => {
   assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, copy: [] })]), /只能有一个/)
   assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, why: '' })]), /缺少 why/)
+  assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, retireWhen: ' ' })]), /缺少 retireWhen/)
+  assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, changes: undefined })]), /缺少 changes/)
+  assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, requirements: [] })]), /缺少 requirements/)
+  assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, requirements: ['g2'] })]), /需求编号格式/)
   assert.throws(() => validateOverlays([overlay('x', { id: 'market.x', files: { file: 'a' }, apply: x => x })]), /runtime\./)
   assert.throws(() => replaceOnce('a a', 'a', 'b', 'label'), AnchorError)
 })

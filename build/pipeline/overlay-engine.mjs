@@ -57,7 +57,9 @@ export function validateOverlays(overlays) {
     ids.add(overlay.id)
     if (!phases.includes(overlay.phase)) fail(`未知阶段 ${overlay.phase}`)
     if (!kinds.includes(overlay.kind)) fail(`未知类型 ${overlay.kind}`)
-    for (const key of ['why', 'retireWhen']) if (typeof overlay[key] !== 'string' || !overlay[key].trim()) fail(`缺少 ${key}`)
+    for (const key of ['changes', 'why', 'retireWhen']) if (typeof overlay[key] !== 'string' || !overlay[key].trim()) fail(`缺少 ${key}`)
+    if (!Array.isArray(overlay.requirements) || overlay.requirements.length === 0) fail('缺少 requirements（需求编号，见 build/modules/requirements.json）')
+    for (const id of overlay.requirements) if (!/^[A-Z]\d+$/u.test(id)) fail(`需求编号格式不对 ${id}`)
     if (!Array.isArray(overlay.upstream) || overlay.upstream.length === 0) fail('缺少 upstream')
     for (const input of overlay.upstream) {
       if (!upstreamInputs.includes(input) && !/^plugin:[a-z0-9-]+$/u.test(input)) fail(`未知 upstream ${input}`)
