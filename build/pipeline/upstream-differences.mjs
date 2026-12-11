@@ -261,7 +261,7 @@ export function collectPluginFacts(product) {
 
 const isText = value => typeof value === 'string' && value.trim() !== ''
 const pointKinds = ['product', 'workaround']
-export const statuses = ['aligned', 'upstream', 'missing', 'decide', 'new']
+export const statuses = ['aligned', 'pending', 'upstream', 'missing', 'decide', 'new']
 const pointToken = /\[\[([A-Z]+\d+)\]\]/gu
 
 /**
@@ -321,6 +321,7 @@ export function validateFeatures(features, entryIds, catalogue) {
           const inBaseline = baseline?.points?.includes(point.id)
           if (vs.status === 'new' && inBaseline) fail(`${where} 是 0.7 已有的差异点，不能标 new`)
           if (vs.status !== 'new' && !inBaseline) fail(`${where} 不在 0.7 的差异点里，新增的差异点标 new`)
+          if (vs.status === 'pending' && !isText(vs.gap)) fail(`${where} 缺少 vs07.gap（还差哪一步验证）`)
           if (['missing', 'decide'].includes(vs.status)) {
             if (!isText(vs.gap)) fail(`${where} 缺少 vs07.gap（缺什么 / 要定什么）`)
             if (!isText(vs.fix)) fail(`${where} 缺少 vs07.fix（建议怎么补）`)

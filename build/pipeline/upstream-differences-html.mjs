@@ -19,8 +19,8 @@ const categoryHints = {
 }
 const kindNames = { customization: '产品定制', compatibility: '版本适配', workaround: '临时修复' }
 const actionNames = { apply: '改写上游文件（锚点替换）', copy: '用产品文件整文件替换 / 新增', run: '生成型步骤' }
-const flagNames = { 'st-missing': '✘ 缺', 'st-decide': '? 需用户定', 'st-new': '＋ 新增差异', 'st-upstream': '◎ 上游已有', notest: '登记没有测试' }
-export const statusNames = { aligned: '✔ 已对齐', upstream: '◎ 上游已有', missing: '✘ 缺', decide: '? 需用户定', new: '＋ 新增差异' }
+const flagNames = { 'st-pending': '◔ 待验证', 'st-missing': '✘ 缺', 'st-decide': '? 需用户定', 'st-new': '＋ 新增差异', 'st-upstream': '◎ 上游已有', notest: '登记没有测试' }
+export const statusNames = { aligned: '✔ 已对齐', pending: '◔ 已做，待验证', upstream: '◎ 上游已有', missing: '✘ 缺', decide: '? 需用户定', new: '＋ 新增差异' }
 
 /* ----------------------------- 文本 ----------------------------- */
 
@@ -152,7 +152,7 @@ export const statusTag = status => `<span class="tag st st-${status}">${escapeHt
 
 function vsText(vs) {
   const parts = [`<p>${statusTag(vs.status)} ${rich(vs.how)}</p>`]
-  if (vs.gap) parts.push(`<p><b>${vs.status === 'decide' ? '要定什么' : '缺什么'}</b>：${rich(vs.gap)}</p>`)
+  if (vs.gap) parts.push(`<p><b>${vs.status === 'decide' ? '要定什么' : vs.status === 'pending' ? '还差什么' : '缺什么'}</b>：${rich(vs.gap)}</p>`)
   if (vs.fix) parts.push(`<p><b>建议</b>：${rich(vs.fix)}</p>`)
   if (vs.effort) parts.push(`<p><b>改动量</b>：${rich(vs.effort)}</p>`)
   if (vs.elsewhere) parts.push(`<p><b>实现在</b>：${rich(vs.elsewhere)}</p>`)
@@ -262,6 +262,7 @@ const styles = `
 .tag.st-upstream{color:var(--accent);border-color:var(--accent)}
 .tag.st-missing{color:var(--warn);background:var(--warn-soft);border-color:var(--warn)}
 .tag.st-decide{color:var(--cat-plugin);border-color:var(--cat-plugin)}
+.tag.st-pending{color:var(--warn);border-color:var(--warn)}
 .tag.st-new{color:var(--muted);border-color:var(--line-strong)}
 table.vstable td.st{white-space:nowrap}
 table.vstable td.pid a{font-weight:600}
@@ -732,6 +733,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   const cards = [
     ['0.7 的差异点', baseline.size, '#compare', '', ''],
     [statusNames.aligned, status('aligned').length, '#compare', '', 'cat-config'],
+    [statusNames.pending, status('pending').length, '#gaps', 'st-pending', status('pending').length ? 'alert' : ''],
     [statusNames.upstream, status('upstream').length, '#compare', 'st-upstream', ''],
     [statusNames.missing, status('missing').length, '#gaps', 'st-missing', status('missing').length ? 'alert' : ''],
     [statusNames.decide, status('decide').length, '#gaps', 'st-decide', ''],
@@ -797,8 +799,8 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     `<tr class="cat-row"><th colspan="4">${chapter.number} ${escapeHtml(chapter.title)}</th></tr>`,
     ...chapter.points.map(point => `<tr><td class="pid">${pointLink(point)}</td><td>${inline(point.title)}</td><td class="st">${statusTag(point.vs07.status)}</td><td>${rich(point.vs07.how)}</td></tr>`),
   ])
-  const gapRows = points.filter(point => ['missing', 'decide'].includes(point.vs07.status))
-    .map(point => `<tr><td class="pid">${pointLink(point)}</td><td class="st">${statusTag(point.vs07.status)}</td><td>${rich(point.vs07.gap)}</td><td>${rich(point.vs07.fix)}</td><td>${rich(point.vs07.effort)}</td></tr>`)
+  const gapRows = points.filter(point => ['missing', 'pending', 'decide'].includes(point.vs07.status))
+    .map(point => `<tr><td class="pid">${pointLink(point)}</td><td class="st">${statusTag(point.vs07.status)}</td><td>${rich(point.vs07.gap)}</td><td>${rich(point.vs07.fix ?? "—")}</td><td>${rich(point.vs07.effort ?? "—")}</td></tr>`)
   const overview = [
     '<section class="chapter" id="overview" data-plain data-toc-target>',
     '<h1>与上游的差异（官方 DeepSeek Harness 底座）</h1>',

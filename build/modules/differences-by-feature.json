@@ -599,9 +599,9 @@
                 "plugin.tokens-model-manager"
               ],
               "vs07": {
-                "status": "aligned",
-                "how": "pin 换成 77794e9（0.2.34，T0136 交付）；内置插件按提交从子模块导入，不需要先发布到 Registry。",
-                "evidence": "插件门禁 contracts（DSH 0.2.3 真实宿主）HOST-042 通过，见 T0135 回执。"
+                "status": "pending",
+                "how": "已换 pin：77794e9（0.2.34，T0136 交付；插件在 0.2.1 / 0.2.3 两种宿主上 check:host 36/36、HOST-042 通过）；内置插件按提交从子模块导入，不需要先发布到 Registry。",
+                "gap": "还没在本产品的 0.2.3 staging 上跑插件门禁 contracts（HOST-042）：本地内存不足暂缓（主控 2026-12-11 安排），内存空出后补跑，通过后改为 ✔。"
               }
             },
             {
