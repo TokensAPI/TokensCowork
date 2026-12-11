@@ -8,6 +8,9 @@
  *      这是覆盖可能盖住上游新功能、或上游已经实现同一行为的地方
  * installed 阶段改的是已编译 npm 包，这里没有可试跑的源码：DSH 包只列包源码目录的
  * 改动统计，第三方包给出 npm diff 命令；以安装后的 --doctor 为准。
+ *   3. 与该输入相关的配置差异与插件绕行（不能试跑）：登记的上游依据文件（watch）或
+ *      插件文件在两次提交之间有改动时标 △
+ * 每一项都给出 docs/upstream-differences.html 里对应条目的链接。
  * ==================================================================== */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { phases, runOverlays } from './overlay-engine.mjs'
 import { overlayTargets, targetLocation } from './overlay-registry.mjs'
+import { entryLink, watchPath } from './upstream-differences.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
 
@@ -263,9 +267,38 @@ function dshPackageDirectories(repo, rev) {
 /* ----------------------------- 输出 ----------------------------- */
 
 const short = commit => commit.slice(0, 10)
+
+/** 两次提交之间有改动的文件及增删行数。 */
+function numstat(repo, from, to, files) {
+  if (!files.length) return []
+  const result = git(repo, ['diff', '--numstat', '--no-color', from, to, '--', ...files])
+  if (!result.ok) return []
+  return result.stdout.trim().split('\n').filter(Boolean).map(line => {
+    const [added, removed, file] = line.split('\t')
+    return `${file} (+${added} −${removed})`
+  })
+}
+
+/**
+ * 配置差异与插件绕行中和这个输入相关的条目：inputs 含该输入，或是该插件的绕行。
+ * 依据文件：watch 里属于该输入仓库的上游文件；插件输入时再加条目登记的插件文件。
+ */
+export function relatedDifferences({ input, differences, repo, from, to }) {
+  return differences.filter(entry => entry.inputs.includes(input) || input === `plugin:${entry.plugin}`).map(entry => {
+    const files = [
+      ...(entry.watch ?? []).map(watchPath).filter(watch => watch?.input === input).map(watch => watch.file),
+      ...(input === `plugin:${entry.plugin}` ? entry.files ?? [] : []),
+    ]
+    return { entry, changed: numstat(repo, from, to, files) }
+  })
+}
+
 const statusMark = { changed: '✔', unchanged: '○', failed: '✖', skipped: '–', 'baseline-failed': '?' }
 
-export async function printUpstreamDiff({ product, overlays, candidates, allHunks = false, base = root, log = console.log }) {
+/**
+ * @param differences - 配置差异与插件绕行登记（config-differences.json / plugin-workarounds.json 的 entries）。
+ */
+export async function printUpstreamDiff({ product, overlays, candidates, differences = [], allHunks = false, base = root, log = console.log }) {
   const report = []
   const byId = new Map(overlays.map(overlay => [overlay.id, overlay]))
   for (const [input, candidate] of Object.entries(candidates)) {
@@ -322,7 +355,26 @@ export async function printUpstreamDiff({ product, overlays, candidates, allHunk
         if (stat.stdout.trim()) log(`    查看：git -C ${repo} diff ${short(from)} ${short(to)} -- ${directory}/src`)
       }
     }
+
+    const related = relatedDifferences({ input, differences, repo, from, to })
+    if (related.length) {
+      log(`\n配置差异与插件绕行（${related.length} 条，不能试跑；按条目「上游更新后检查什么」逐条核对，△ 表示上游依据文件有改动）：`)
+      for (const { entry, changed } of related) {
+        log(`  ${changed.length ? '△' : '·'} ${entry.id}  ${entry.title}  → ${entryLink(entry.id)}`)
+        for (const file of changed) log(`      ${file}`)
+        report.push({ input, id: entry.id, status: changed.length ? 'watch-changed' : 'recheck' })
+      }
+    }
+    const flagged = [...new Set([
+      ...results.filter(result => !['changed', 'skipped'].includes(result.status)).map(result => result.id),
+      ...files.flatMap(file => file.hunks.flatMap(hunk => hunk.near.map(id => id.replace(/≈$/u, '')))),
+      ...files.filter(file => file.hunks.length || file.deleted).flatMap(file => file.whole),
+    ])]
+    if (flagged.length) {
+      log('\n需要处理的覆盖条目：')
+      for (const id of flagged) log(`  ${id}  → ${entryLink(id)}`)
+    }
   }
-  log('\n处理：✖ 改覆盖；○ 核对删除条件后删除覆盖；⚠ 片段逐个判断上游是否新增了被我们盖住的功能，结论记进模块 review.json 的 evidence。')
+  log('\n处理：✖ 改覆盖；○ 核对删除条件后删除覆盖；⚠ 片段逐个判断上游是否新增了被我们盖住的功能；△ 按条目核对上游默认值 / 行为是否变了。结论记进 review.json 或差异登记的 evidence。')
   return report
 }

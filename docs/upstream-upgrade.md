@@ -14,7 +14,7 @@
 
 ## 2. 按模块复查覆盖
 
-逐条的改动、需求、删除条件与复查方法见生成的 [覆盖说明](overlays.md)，其中的「上游升级检查清单」是必做步骤。改 pin 之前先运行 `corepack yarn product:overlays --upstream-diff desktop=<候选提交>` 预检：在候选源码上逐条试跑覆盖，并标出落在覆盖改动处附近的上游改动（可能被覆盖盖住的新功能）。改 pin 后运行 `corepack yarn product:overlays --doctor`：它在临时 staging 中逐条执行全部覆盖，列出可删（○）、需修改（✖）和被覆盖文件的上游改动（△）。每条覆盖的目标、原因与删除条件登记在 `build/modules/<模块>/overlays.mjs`，pin 基线与验证证据在同目录 `review.json`；操作步骤见[模块说明](../build/modules/README.md#上游升级)。
+TokensCowork 与上游的全部差异（改了上游代码、改了上游配置、内置插件里绕开上游的做法）逐条的上游原样、改动、需求、删除条件与复查方法见生成的 [与上游的差异](upstream-differences.html)，其中的「上游升级检查清单」是必做步骤。改 pin 之前先运行 `corepack yarn product:overlays --upstream-diff desktop=<候选提交>` 预检：在候选源码上逐条试跑覆盖，并标出落在覆盖改动处附近的上游改动（可能被覆盖盖住的新功能），再列出相关的配置差异与插件绕行（依据的上游文件有改动时标 △），每项都指向页面里的条目。改 pin 后运行 `corepack yarn product:overlays --doctor`：它在临时 staging 中逐条执行全部覆盖，列出可删（○）、需修改（✖）和被覆盖文件的上游改动（△）。每条覆盖的目标、原因与删除条件登记在 `build/modules/<模块>/overlays.mjs`，pin 基线与验证证据在同目录 `review.json`；操作步骤见[模块说明](../build/modules/README.md#上游升级)。
 
 | 模块 | 升级时重点看 | 必须验证的产品行为 |
 | --- | --- | --- |
@@ -60,7 +60,7 @@
 corepack yarn product:overlays --upstream-diff desktop=<候选提交>
 corepack yarn product:overlays --doctor
 corepack yarn product:overlays --check
-corepack yarn product:overlay-docs
+corepack yarn product:upstream-differences
 corepack yarn test:build
 corepack yarn test:uninstall
 corepack yarn test:release
@@ -88,4 +88,4 @@ powershell -File scripts/dev-desktop.ps1 -Sandbox -StageName desktop-v050
 
 本地回归通过 ≠ 平台安装完成 ≠ 已发布。发布前备份用户数据；上游变更了会话格式时，不假定旧版本还能读取新格式，回退应用和恢复数据应分别计划。
 
-相关入口：[构建流程](../build/README.md) · [覆盖台账说明](../build/modules/README.md) · [发布操作](manual-release.md) · [0.5.0 验证记录](releases/v0.5.0.md)
+相关入口：[构建流程](../build/README.md) · [与上游的差异](upstream-differences.html) · [覆盖台账说明](../build/modules/README.md) · [发布操作](manual-release.md) · [0.5.0 验证记录](releases/v0.5.0.md)

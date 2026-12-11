@@ -1,7 +1,7 @@
 /* ====================================================================
  * 覆盖登记数据：读取登记表、检查脚本、review.json 与需求目录，解析覆盖的
  * staging 目标及其上游来源，并做登记完整性校验。
- * overlay-doctor（命令行）、overlay-docs（文档生成）与 overlay-upstream-diff
+ * overlay-doctor（命令行）、upstream-differences（文档生成）与 overlay-upstream-diff
  * （候选提交预检）共用；本文件不含命令行入口，避免互相 import 时的顶层等待。
  * ==================================================================== */
 import assert from 'node:assert/strict'

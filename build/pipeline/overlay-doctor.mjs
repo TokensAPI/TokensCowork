@@ -11,7 +11,8 @@
  *                                         被覆盖文件的上游改动片段，标出落在覆盖改动处附近的
  *
  * 覆盖登记在 modules/<模块>/overlays.mjs；pin 基线与验证证据在同目录 review.json；
- * 需求编号在 modules/requirements.json；docs/overlays.md 由 overlay-docs.mjs 从这些生成。
+ * 需求编号在 modules/requirements.json；docs/upstream-differences.html 由 upstream-differences.mjs
+ * 从这些与 modules/config-differences.json、modules/plugin-workarounds.json 生成。
  * ==================================================================== */
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -154,10 +155,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   } else if (flag('--upstream-diff')) {
     const { parseCandidates, printUpstreamDiff } = await import('./overlay-upstream-diff.mjs')
+    const { loadDifferenceEntries } = await import('./upstream-differences.mjs')
     const start = args.indexOf('--upstream-diff') + 1
     const values = args.slice(start).filter(arg => !arg.startsWith('--') && !modules.includes(arg))
     const report = await printUpstreamDiff({
       product, overlays: scoped, candidates: parseCandidates(values), allHunks: flag('--all-hunks'),
+      differences: selected ? [] : loadDifferenceEntries(),
     })
     if (report.some(item => item.status === 'failed')) process.exitCode = 1
   } else if (flag('--doctor')) {
@@ -203,13 +206,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`\n${scoped.length} 条覆盖；${changed} 条的固定输入相对基线有变化。用 --doctor 在临时 staging 中实际执行并判定。`)
     if (flag('--check') && changed) process.exitCode = 1
     if (flag('--check')) {
-      const { checkOverlayDocs } = await import('./overlay-docs.mjs')
-      const stale = await checkOverlayDocs()
+      const { checkDifferences, docsPath, staleWorkarounds, workaroundsPath } = await import('./upstream-differences.mjs')
+      const stale = await checkDifferences()
       if (stale) {
-        console.error(`
-✖ ${stale}`)
+        console.error(`\n✖ ${stale}`)
         process.exitCode = 1
-      } else console.log('docs/overlays.md 与登记表一致。')
+      } else console.log(`${docsPath} 与差异登记一致。`)
+      const unchecked = await staleWorkarounds()
+      for (const item of unchecked) console.error(`✖ ${item.id}：核对于插件 ${item.checkedVersion}，当前 pin 为 ${item.version}——复查后更新 ${workaroundsPath} 的 checkedVersion`)
+      if (unchecked.length) process.exitCode = 1
     }
   }
 }

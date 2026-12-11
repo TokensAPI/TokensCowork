@@ -1,0 +1,210 @@
+{
+  "note": "改了上游配置（不改上游代码）的差异。claims 认领 upstream-differences.mjs 从 product.json 与插件 cordis.patch.yml 推导出的项（patch:<插件>/<行>、insert:<插件>/<行>、pin:*、dependency:<包>、lockfile）；推导项没有被认领、或认领的项已不存在时 test:build 失败。字段含义见 docs/upstream-differences.html 的清单。",
+  "entries": [
+    {
+      "id": "config.pins.upstream",
+      "group": "product.json",
+      "title": "固定上游 Desktop、DSH 源码与 DSH 运行时版本",
+      "inputs": ["desktop", "dsh"],
+      "claims": ["pin:desktop", "pin:dsh", "pin:runtime"],
+      "upstream": "上游 Desktop 的 master 持续前进；Desktop 用自己的 `deepseek-harness` 子模块指针与 `vendor/dsh-runtime/<版本>` 决定 DSH 版本。",
+      "change": "`product.json` 的 `desktop.commit`、`desktop.deepseekHarnessCommit` 与 `desktop.runtimeVersion` 把三者固定到一个已验证的组合；装配只用这个组合，不跟随上游最新。当前 DSH 源码 pin 与该 Desktop 提交自带的子模块指针一致，运行时版本与它 vendor 的版本一致。",
+      "requirements": ["J5"],
+      "why": "上游每次提交都可能改动被我们改写的代码、默认值与插件接口；只有固定的组合才能逐条体检差异、跑完回归后再发版。",
+      "retireWhen": "不删除：固定 pin 是产品构建的前提，只由产品决定；每次升级按本页清单换 pin。",
+      "recheck": [
+        "换 pin 前按本页清单对候选提交运行 `--upstream-diff`，换 pin 后运行 `--doctor`。",
+        "核对新 Desktop 提交自带的 `deepseek-harness` 子模块指针与 `vendor/dsh-runtime` 版本；若产品要用不同的 DSH，在本条写明原因与验证结果。",
+        "DSH 运行时版本变化时，逐条核对「我们插件里绕开上游的做法」里依赖 DSH 默认值的条目。"
+      ],
+      "tests": [],
+      "evidence": [],
+      "location": ["product.json", "build/pipeline/repo-layout-verify.mjs（核对子模块 gitlink 与清单一致）"]
+    },
+    {
+      "id": "config.bundle.product-plugins",
+      "group": "product.json",
+      "title": "把内置产品插件注入 Desktop bundle",
+      "inputs": ["desktop"],
+      "claims": [
+        "insert:tokens-version-updates/tokens-version-updates",
+        "insert:dsh-tokensapi-ui/dsh-tokensapi-ui",
+        "insert:tokens-login/tokens-login",
+        "insert:tokens-model-manager/tokens-model-manager",
+        "insert:tokens-dsh-web-search/web-search-free",
+        "insert:tokens-loop-guard/tokens-loop-guard",
+        "insert:tokens-session-log/tokens-session-log"
+      ],
+      "upstream": "上游 Desktop bundle（`dsh-plugin-desktop/cordis.patch.yml`）只装配 DSH 与 Desktop 自带插件，没有任何 TokensCowork 插件。",
+      "change": "`staging-prepare.mjs` 按 `product.json` 把每个默认启用的产品插件复制到 `dsh-plugin-desktop/product-plugins/<id>`，加进 workspaces 与依赖，并把插件自己的 `cordis.patch.yml` 追加到 Desktop 补丁之后（`# Product plugin: <id>`）；这里认领的是各插件补丁里 `insert` 新增的插件行。",
+      "requirements": ["D1", "E1", "E11", "E12", "F3", "H1", "I1"],
+      "why": "TokensAPI 登录、模型、联网搜索、循环护栏、会话日志、应用更新与界面主题都由内置插件提供，必须随安装包一起装配并默认启用。",
+      "retireWhen": "只由产品决定：某个插件不再内置时从 `product.json` 删除，并删掉这里对应的 insert 认领。",
+      "recheck": [
+        "Desktop 换 pin 后确认 `dsh-plugin-desktop/cordis.patch.yml` 仍是 bundle 补丁入口、产品补丁仍追加在它之后（`--doctor` 与 `product:check-desktop` 会装配一次）。",
+        "上游新增同名插件行 id 时，确认我们的 insert 没有与之冲突。",
+        "跑 `yarn product:host-contracts` 与 `yarn test:plugins`：每个内置插件在装配好的真实宿主上通过契约用例。"
+      ],
+      "tests": ["scripts/test-product-plugins.test.mjs"],
+      "evidence": [],
+      "location": ["product.json", "build/pipeline/staging-prepare.mjs"]
+    },
+    {
+      "id": "config.bundle.plugin-runtime-dependencies",
+      "group": "product.json",
+      "title": "产品插件的内核依赖固定为宿主版本",
+      "inputs": ["desktop", "dsh"],
+      "claims": ["dependency:@deepseek-ai/dsh-atomic-write", "dependency:@deepseek-ai/schemastery"],
+      "upstream": "上游 `dsh-plugin-desktop/package.json` 自己声明这些包的版本（部分只在 devDependencies）；插件各自的 package.json 可能声明别的范围。",
+      "change": "`product.json` 插件的 `runtimeDependencies` 由 `staging-prepare.mjs` 写进 Desktop 的 `dependencies`（从 devDependencies 移出），并同步改写插件副本里同名依赖与 peer 的版本，让插件解析到宿主唯一的一份。",
+      "requirements": ["J5"],
+      "why": "插件若装进另一份 DSH 内核包，会出现两套 Cordis / schemastery 实例，宿主接口和设置校验失效；内置插件的内核依赖必须与产品一致。",
+      "retireWhen": "上游 Desktop 把这些包作为运行时依赖声明、且版本与插件需要一致时，可去掉对应的 runtimeDependencies。",
+      "recheck": [
+        "DSH 运行时版本变化时，把 `runtimeDependencies` 里的 `@deepseek-ai/*` 版本改成新版本，并运行 `yarn product:refresh-lock`。",
+        "核对上游 `dsh-plugin-desktop/package.json` 是否已在 dependencies 里声明同样的版本；已声明就删除这里的重复固定。"
+      ],
+      "tests": [],
+      "evidence": [],
+      "watch": ["desktop:dsh-plugin-desktop/package.json"],
+      "location": ["product.json（plugins[].runtimeDependencies）", "build/pipeline/staging-prepare.mjs"]
+    },
+    {
+      "id": "config.lockfile.product-lock",
+      "group": "product.yarn.lock",
+      "title": "用产品锁文件替换上游 yarn.lock",
+      "inputs": ["desktop", "dsh"],
+      "claims": ["lockfile"],
+      "upstream": "上游 Desktop 仓库根目录的 `yarn.lock` 只锁定 Desktop 自身的依赖。",
+      "change": "装配时把 `build/pipeline/product.yarn.lock` 复制成 staging 的 `yarn.lock`，其中包含产品插件与固定内核依赖；正式构建以 immutable 方式安装它。",
+      "requirements": ["J5"],
+      "why": "注入产品插件后依赖图变了，上游锁文件无法 immutable 安装；独立维护的锁文件保证每次构建装出同样的依赖。",
+      "retireWhen": "不删除：只要内置插件改变了依赖图就需要；只由产品决定。",
+      "recheck": [
+        "Desktop / DSH pin、插件依赖或 runtimeDependencies 变化时运行 `yarn product:refresh-lock`，审查锁文件差异（尤其被 installed 阶段覆盖改写的第三方包版本）。"
+      ],
+      "tests": [],
+      "evidence": [],
+      "location": ["build/pipeline/product.yarn.lock", "build/pipeline/product-lock-refresh.mjs", "build/pipeline/staging-prepare.mjs"]
+    },
+    {
+      "id": "config.bundle.models-settings-page",
+      "group": "tokens-model-manager",
+      "title": "停用上游通用「模型」设置页",
+      "inputs": ["dsh", "plugin:tokens-model-manager"],
+      "claims": ["patch:tokens-model-manager/ui-settings-models"],
+      "upstream": "DSH web-app bundle（`packages/bundle/web-app/cordis.patch.yml`）装配 `ui-settings-models`：通用的模型设置页，可添加任意 provider、填 Key、编辑模型。",
+      "change": "模型插件补丁写 `- id: ui-settings-models` / `disabled: true`，由插件自己的「模型」设置分区（同一 section id `models`）代替。",
+      "requirements": ["E1"],
+      "why": "产品只提供 TokensAPI 模型；通用编辑器会让用户添加其他 provider 或改坏 TokensAPI 线路。",
+      "retireWhen": "上游模型设置页支持只显示指定 provider 并隐藏通用编辑器时，改用上游配置并删除本行。",
+      "recheck": [
+        "确认上游 bundle 里仍有 `ui-settings-models` 这一行且 id 未改名——改名后这条停用会落空，通用模型页会重新出现。",
+        "看上游是否新增了其他能编辑模型 / provider 的设置入口。"
+      ],
+      "tests": [],
+      "evidence": [],
+      "watch": ["dsh:packages/bundle/web-app/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshModelManager_code/cordis.patch.yml"]
+    },
+    {
+      "id": "config.bundle.tokensapi-provider",
+      "group": "tokens-model-manager",
+      "title": "在上游 llm-pi-ai 行里配置 TokensAPI provider 与容量",
+      "inputs": ["dsh", "plugin:tokens-model-manager"],
+      "claims": ["patch:tokens-model-manager/llm-pi-ai"],
+      "upstream": "DSH base bundle 只装配 `llm-pi-ai` 适配器、不带任何 provider；provider 由用户在上游「模型」页写进设置。未声明容量的模型取适配器默认值（`packages/llm/llm-pi-ai/src/config.ts` 的 `DEFAULT_CONTEXT_WINDOW` / `DEFAULT_MAX_TOKENS`，当前 pin 为 262144 / 32768，`dsh-v0.2.2-alpha.2` 起为 1000000 / 128000）。",
+      "change": "模型插件补丁给 `llm-pi-ai` 写入 `providers.tokensapi`：`openai-completions`、`https://tokensapi.ai/v1`、`apiKeyEnv: TOKENSAPI_API_KEY`、`defaultContextWindow: 262144`，以及默认模型 `deepseek-v4.1-flash`（图文输入，`contextWindow: 262144`、`maxTokens: 32768`）。补丁行的 config 整体替换上游配置。",
+      "requirements": ["E1", "E2", "E5"],
+      "why": "首次启动就要有可用的 TokensAPI 线路与默认模型；容量写死是为了不依赖适配器的默认值（见插件绕行 `plugin.tokens-model-manager.context-window` 与 `plugin.tokens-model-manager.known-model-capacities`）。",
+      "retireWhen": "上游提供可声明 provider 的公开预设、且 TokensAPI 目录为每个模型公布容量时，可只保留 provider、去掉写死的容量。",
+      "recheck": [
+        "核对 `llm-pi-ai` 配置 schema（`config.ts`）里 `providers`、`defaultContextWindow`、`defaultMaxTokens`、`models[].contextWindow/maxTokens` 是否改名或改语义。",
+        "核对 `DEFAULT_CONTEXT_WINDOW` / `DEFAULT_MAX_TOKENS` 的新值；升到 0.2.2 及以后时确认每个模型都声明了 maxTokens（见 `runtime.output-limit`）。"
+      ],
+      "tests": ["plugins/tokens_DshModelManager_code/src/dshPlugin.test.ts", "plugins/tokens_DshModelManager_code/src/modelManager.test.ts"],
+      "evidence": [],
+      "watch": ["dsh:packages/llm/llm-pi-ai/src/config.ts", "dsh:packages/bundle/base/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshModelManager_code/cordis.patch.yml"]
+    },
+    {
+      "id": "config.bundle.default-model",
+      "group": "tokens-model-manager",
+      "title": "新用户默认模型改为 TokensAPI 的 deepseek-v4.1-flash",
+      "inputs": ["dsh", "plugin:tokens-model-manager"],
+      "claims": ["patch:tokens-model-manager/agent-default-model"],
+      "upstream": "DSH base bundle 的 `agent-default-model` 为 `provider: deepseek-official`、`model: deepseek-flash`（DeepSeek 官方线路）。",
+      "change": "模型插件补丁改为 `provider: modlens-tokensapi`、`model: deepseek-v4.1-flash`；插件运行时用 `hostDefaultTokensModel` 与 `saveSelection` 维护这一默认值，用户保存过的选择优先。",
+      "requirements": ["E2"],
+      "why": "新用户没有 DeepSeek 官方 Key，默认模型必须走 TokensAPI 且能直接看图。",
+      "retireWhen": "只由产品决定：默认模型随 TokensAPI 产品策略调整。",
+      "recheck": [
+        "核对上游 `agent-default-model` 的配置字段（provider / model）是否改名，以及默认值的读取时机是否变化。"
+      ],
+      "tests": ["plugins/tokens_DshModelManager_code/src/modelManager.test.ts"],
+      "evidence": [],
+      "watch": ["dsh:packages/bundle/base/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshModelManager_code/cordis.patch.yml"]
+    },
+    {
+      "id": "config.bundle.web-search-provider",
+      "group": "tokens-dsh-web-search",
+      "title": "联网搜索改用插件的免 Key 多引擎 provider",
+      "inputs": ["dsh", "plugin:tokens-dsh-web-search"],
+      "claims": ["patch:tokens-dsh-web-search/web"],
+      "upstream": "DSH base bundle 的 `web` 行为 `searchProvider: deepseek-official`、`fetchProvider: http`（搜索走 DeepSeek 官方，需要 DeepSeek Key）。",
+      "change": "联网搜索插件补丁把 `web` 改为 `searchProvider: ddg`（插件注册的 provider，内含 Bing / DuckDuckGo 回退），并显式写回 `fetchProvider: http`。",
+      "requirements": ["E12"],
+      "why": "产品用户没有 DeepSeek Key；补丁行的 config 是整体替换不是合并，只写 searchProvider 会丢掉 fetchProvider，配了 DEEPSEEK_API_KEY 时 web_fetch 会报 `WEB_PROVIDER_AMBIGUOUS`。",
+      "retireWhen": "只由产品决定：产品不再内置免 Key 搜索时删除；若上游改为合并补丁配置，可去掉显式写回的 fetchProvider。",
+      "retireBy": "product",
+      "recheck": [
+        "核对上游 `web` 行的配置键（searchProvider / fetchProvider）与默认值是否变化；上游新增键时要一并写回，否则会被整体替换掉。",
+        "核对补丁 config 仍是整体替换语义。"
+      ],
+      "tests": ["plugins/tokens_DshWebSearch_code/test/host-contract/cases.mjs"],
+      "evidence": [],
+      "watch": ["dsh:packages/bundle/base/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshWebSearch_code/cordis.patch.yml"]
+    },
+    {
+      "id": "config.bundle.deepseek-search-disabled",
+      "group": "tokens-dsh-web-search",
+      "title": "停用上游 DeepSeek 搜索 provider",
+      "inputs": ["dsh", "plugin:tokens-dsh-web-search"],
+      "claims": ["patch:tokens-dsh-web-search/web-search-deepseek"],
+      "upstream": "DSH base bundle 装配 `web-search-deepseek`（`apiKeyEnv: DEEPSEEK_API_KEY`），并在设置里出现它的命名空间。",
+      "change": "联网搜索插件补丁写 `disabled: true`；它的设置命名空间随之消失，web_search 工具仍由 tool-web 提供。",
+      "requirements": ["E12", "A6"],
+      "why": "避免设置里出现第二个、需要 DeepSeek Key 的搜索配置，与插件自己的搜索设置重复。",
+      "retireWhen": "只由产品决定：产品不再内置免 Key 搜索时删除。",
+      "recheck": [
+        "确认上游行 id `web-search-deepseek` 未改名；上游新增其他 DeepSeek 搜索 / 抓取 provider 行（如 `web-deepseek-api`）时决定是否同样停用。"
+      ],
+      "tests": [],
+      "evidence": [],
+      "watch": ["dsh:packages/bundle/base/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshWebSearch_code/cordis.patch.yml"]
+    },
+    {
+      "id": "config.bundle.tool-web-enabled",
+      "group": "tokens-dsh-web-search",
+      "title": "重新启用上游 tool-web 的 web_search（保持 web_fetch 关闭）",
+      "inputs": ["dsh", "desktop", "plugin:tokens-dsh-web-search"],
+      "claims": ["patch:tokens-dsh-web-search/tool-web"],
+      "upstream": "DSH base bundle 装配 `tool-web`（`fetch: true`、`searchTimeoutMs: 60000`），但 Desktop 使用的 web-app bundle 把 `tool-web` 停用，所以上游 Desktop 里没有 web_search 工具。",
+      "change": "联网搜索插件补丁写 `disabled: false` 并配置 `fetch: false`、`searchTimeoutMs: 60000`：恢复稳定的 web_search 工具，继续不提供 web_fetch。",
+      "requirements": ["E12"],
+      "why": "插件只提供搜索引擎，工具本身用上游 tool-web；web_fetch 保持关闭以免改变现有的抓取安全边界。",
+      "retireWhen": "上游 Desktop bundle 默认启用 tool-web 时去掉 `disabled: false`；只由产品决定是否开放 web_fetch。",
+      "retireBy": "upstream",
+      "recheck": [
+        "核对 web-app bundle 是否仍停用 `tool-web`、base bundle 里 `tool-web` 的配置键（fetch / searchTimeoutMs）是否变化。"
+      ],
+      "tests": ["plugins/tokens_DshWebSearch_code/test/host-contract/cases.mjs", "plugins/tokens_DshWebSearch_code/test/run-test-cases.mjs"],
+      "evidence": [],
+      "watch": ["dsh:packages/bundle/web-app/cordis.patch.yml", "dsh:packages/bundle/base/cordis.patch.yml"],
+      "location": ["plugins/tokens_DshWebSearch_code/cordis.patch.yml"]
+    }
+  ]
+}

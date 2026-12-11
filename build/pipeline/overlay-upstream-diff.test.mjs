@@ -77,10 +77,22 @@ test('a candidate commit is trialled per overlay and upstream hunks near an over
   const report = await printUpstreamDiff({
     product: { plugins: [], desktop: { path: basename(repo), commit: from } },
     overlays, candidates: { desktop: to }, base: dirname(repo), log: line => output.push(line),
+    differences: [
+      { id: 'config.watched', title: '看 main.ts', inputs: ['desktop'], watch: ['desktop:src/main.ts'] },
+      { id: 'plugin.sample.quiet', title: '依据未变', plugin: 'sample', inputs: ['desktop'], files: ['x.js'], watch: ['desktop:src/other-unchanged.ts', 'dsh:src/main.ts'] },
+      { id: 'config.unrelated', title: '只看 DSH', inputs: ['dsh'], watch: ['dsh:src/main.ts'] },
+    ],
   })
   const text = output.join('\n')
   assert.deepEqual(report.map(item => [item.id, item.status]),
-    [['runtime.near', 'changed'], ['runtime.broken', 'failed'], ['runtime.obsolete', 'unchanged']])
+    [['runtime.near', 'changed'], ['runtime.broken', 'failed'], ['runtime.obsolete', 'unchanged'],
+      ['config.watched', 'watch-changed'], ['plugin.sample.quiet', 'recheck']])
+  assert.match(text, /△ config\.watched {2}看 main\.ts {2}→ docs\/upstream-differences\.html#config\.watched\n {6}src\/main\.ts \(\+\d+ −\d+\)/u)
+  assert.match(text, /· plugin\.sample\.quiet {2}依据未变/u)
+  assert.doesNotMatch(text, /config\.unrelated/u, '只列与该输入相关的条目')
+  for (const id of ['runtime.broken', 'runtime.obsolete', 'runtime.near']) {
+    assert.ok(text.includes(`  ${id}  → docs/upstream-differences.html#${id}`), `${id} 要指回页面条目`)
+  }
   assert.match(text, /✖ 失配 1/u)
   assert.match(text, /✖ runtime\.broken .*锚点应出现 1 次/u)
   assert.match(text, /○ runtime\.obsolete .*上游实现 obsolete 后删除/u)
