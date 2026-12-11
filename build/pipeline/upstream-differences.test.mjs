@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import {
   checkDifferences, classifyRetire, collectDifferences, deriveConfigItems, docsPath, parsePatchRows, recheckSteps, validateEntries,
 } from './upstream-differences.mjs'
-import { entryFlags, renderDifferencesHtml } from './upstream-differences-html.mjs'
+import { attentionItems, entryFlags, firstSentence, groupAnchor, renderDifferencesHtml } from './upstream-differences-html.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 
@@ -162,15 +162,15 @@ const overlayFact = fields => ({
   recheck: ['查'], location: ['build/modules/runtime/overlays.mjs'], ...fields,
 })
 
-test('the rendered page has summary cards, filters, three sections and escaped entries; output is deterministic', () => {
+test('the rendered page has a sidebar table of contents, summary cards, filters, six chapters and escaped entries; output is deterministic', () => {
   const model = {
     catalogue: { requirements: { E1: '模型可用', A1: '产品名' } },
     groups: { code: ['runtime'], config: ['sample'], plugin: ['sample'] },
     upstream: { desktop: 'a'.repeat(40), dsh: 'b'.repeat(40), runtime: '0.2.1' },
     entries: [
       overlayFact({}),
-      overlayFact({ id: 'runtime.untested', tests: [], evidence: [], retire: { type: 'product', linked: [] } }),
-      { ...configEntry({}), category: 'config', derived: [{ key: 'lockfile', text: '锁文件' }], retire: { type: 'upstream', linked: [] } },
+      overlayFact({ id: 'runtime.untested', tests: [], evidence: [], retire: { type: 'product', linked: [] }, retireWhen: '已可删：上游已修复。' }),
+      { ...configEntry({ recheck: ['升到 DSH 0.2.2 及以后：核对默认值。'] }), category: 'config', derived: [{ key: 'lockfile', text: '锁文件' }], retire: { type: 'upstream', linked: [] } },
       { ...pluginEntry({}), category: 'plugin', group: 'sample', pluginPath: 'plugins/sample', currentVersion: '1.1.0', stale: true, retire: { type: 'upstream', linked: [] } },
     ],
   }
@@ -180,7 +180,24 @@ test('the rendered page has summary cards, filters, three sections and escaped e
   assert.match(page, /<b>4<\/b><span>全部差异/u)
   assert.match(page, /<b>3<\/b><span>没有测试/u)
   assert.match(page, /<b>1<\/b><span>插件版本已变需复查/u)
-  for (const id of ['q', 'f-cat', 'f-group', 'f-req', 'theme', 'checklist']) assert.match(page, new RegExp(`id="${id}"`, 'u'))
+  for (const id of ['q', 'f-req', 'theme', 'menu', 'sidebar', 'overview', 'checklist', 'section-code', 'section-config', 'section-plugin', 'requirements']) {
+    assert.match(page, new RegExp(`id="${id}"`, 'u'))
+  }
+  // 目录：章节 → 模块 / 插件（带条数）→ 条目，锚点与正文一致。
+  assert.match(page, /<a href="#section-code"><span class="num">3<\/span>改了上游代码<\/a><span class="count" data-count-for="section-code">2<\/span>/u)
+  assert.match(page, /<a href="#group-code-runtime">runtime<\/a><span class="count" data-count-for="group-code-runtime">2<\/span>/u)
+  assert.match(page, /<section class="group" id="group-code-runtime"/u)
+  assert.match(page, /<li data-toc="runtime\.untested"><div class="toc-row"><a href="#runtime\.untested"/u)
+  assert.match(page, /<a href="#requirements"><span class="num">6<\/span>附录：按需求查<\/a>/u)
+  // 附录：需求 → 相关差异；没有差异的需求也列出。
+  assert.match(page, /<tr id="req-E1"><td>E1<\/td><td>模型可用<\/td><td class="links"><a href="#runtime\.sample">/u)
+  assert.match(page, /<tr id="req-A1"><td>A1<\/td><td>产品名<\/td><td class="links"><span class="none">—<\/span>/u)
+  // 需要注意：升级会变的默认值、已可删的条目、需复查的插件绕行。
+  assert.match(page, /<span class="kind">上游升级时<\/span><a href="#config\.sample">/u)
+  assert.match(page, /<span class="kind">现在可删<\/span><a href="#runtime\.untested">/u)
+  assert.match(page, /<span class="kind">需复查<\/span><a href="#plugin\.sample\.thing">/u)
+  assert.match(page, /<a class="anchor" href="#runtime\.sample"/u)
+  assert.match(page, /<details class="evidence"><summary>证据（1 条）<\/summary>/u)
   for (const flag of ['notest', 'noevidence', 'product', 'stale']) assert.match(page, new RegExp(`data-flag="${flag}"`, 'u'))
   assert.match(page, /<option value="E1">E1 模型可用<\/option>/u)
   assert.doesNotMatch(page, /<option value="A1">/u, '没有条目用到的需求不进筛选')
@@ -194,6 +211,7 @@ test('the rendered page has summary cards, filters, three sections and escaped e
   }
   assert.ok(page.indexOf('data-section="code"') < page.indexOf('data-section="config"'))
   assert.ok(page.indexOf('data-section="config"') < page.indexOf('data-section="plugin"'))
+  assert.ok(page.indexOf('id="checklist"') < page.indexOf('data-section="code"') && page.indexOf('data-section="plugin"') < page.indexOf('id="requirements"'))
   assert.deepEqual(entryFlags(model.entries[3]), ['notest', 'noevidence', 'stale'])
 })
 
@@ -213,4 +231,13 @@ test('re-check steps follow the overlay action, phase, upstream source and kind'
   const plugin = recheckSteps(fact({ locations: [{ kind: 'plugin', input: 'plugin:tokens-login', plugin: 'tokens-login', file: 'x.js' }] }))
   assert.ok(plugin.some(step => step.includes('--upstream-diff plugin:tokens-login=')))
   assert.ok(recheckSteps(fact({})).some(step => step.includes('--test-concurrency=1 build/modules/runtime/sample.test.mjs')))
+})
+
+test('entry titles use the first sentence outside code spans; group anchors are stable slugs', () => {
+  assert.equal(firstSentence('改 `a。b` 的值。然后再说别的。'), '改 `a。b` 的值')
+  assert.equal(firstSentence('只有一句。'), '只有一句')
+  assert.equal(firstSentence('没有句号'), '没有句号')
+  assert.equal(groupAnchor('config', 'product.yarn.lock'), 'group-config-product-yarn-lock')
+  assert.equal(groupAnchor('plugin', 'tokens-model-manager'), 'group-plugin-tokens-model-manager')
+  assert.deepEqual(attentionItems([{ id: 'x', recheck: ['回归'], retireWhen: '上游修复后删除' }]), [])
 })
