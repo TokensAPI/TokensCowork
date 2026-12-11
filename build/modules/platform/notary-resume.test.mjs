@@ -82,6 +82,8 @@ test('the resumed package step restores the saved App instead of building a sign
   const patched = resumeSignedApp(readFileSync(resolve(scripts, 'package-target.ts'), 'utf8'))
   assert.match(patched, /process\.env\.TOKENSCOWORK_MAC_RESUME_APP/u)
   assert.match(patched, /'\/usr\/bin\/ditto', \['-x', '-k', resumeApp, appDirectory\]/u)
+  // The packaged smoke compares against this run's runtime preparation, so it runs only for a freshly built App.
+  assert.match(patched, /if \(!process\.env\.TOKENSCOWORK_MAC_RESUME_APP\) await execute\(\['exec', 'tsx', 'scripts\/smoke-packaged-runtime\.ts'\], targetEnv\)/u)
   // The normal path is unchanged inside the else branch.
   assert.ok(patched.includes('    } else {\n      await execute([\n        ...desktopElectronBuilderArguments(target, true),\n'))
 })

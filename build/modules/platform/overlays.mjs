@@ -112,9 +112,21 @@ export function boundedNotarytool(source) {
     'wait')
 }
 
-/** 续接的运行恢复失败运行保存的已签名 App（TOKENSCOWORK_MAC_RESUME_APP，ditto zip），不再重新打 --dir。 */
+/**
+ * 续接的运行恢复失败运行保存的已签名 App（TOKENSCOWORK_MAC_RESUME_APP，ditto zip），不再重新打 --dir；
+ * 也不再跑打包冒烟：冒烟把 App 里的运行时描述与「本次」准备的运行时逐字节比较，而这个 App 是原运行准备、
+ * 原运行已冒烟过的同一份字节（sha256 在恢复前核对）。签名、Gatekeeper、钉票与升级检查照常在工作流里跑。
+ */
 export function resumeSignedApp(source) {
-  return replaceOnce(source,
+  const text = replaceOnce(source,
+    "    await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts'], targetEnv)\n"
+    + '    await withMacOSNotarizationProxy(mac?.notarizationProxy, () => packageMacOSArtifacts({\n',
+    '    // TokensCowork: the restored App was smoked by the run that built it; its runtime descriptor matches that\n'
+    + '    // run\'s preparation, not this one\'s.\n'
+    + "    if (!process.env.TOKENSCOWORK_MAC_RESUME_APP) await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts'], targetEnv)\n"
+    + '    await withMacOSNotarizationProxy(mac?.notarizationProxy, () => packageMacOSArtifacts({\n',
+    'packaged smoke')
+  return replaceOnce(text,
     '    await execute([\n'
     + '      ...desktopElectronBuilderArguments(target, true),\n'
     + "      '--config.mac.notarize=false',\n"
