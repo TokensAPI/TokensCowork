@@ -844,16 +844,17 @@
                 "B10"
               ],
               "upstream": "office-kit 转换默认 60 秒超时，冷启动 LibreOffice 的慢机器会超。",
-              "ours": "产品 bundle 放宽到 150 秒。",
-              "why": "GitHub Intel macOS runner 与老 Intel Mac 上打包冒烟的 Office 转换超时。",
-              "ifUpstream": "上游默认值够用时删掉这一行。",
+              "ours": "产品 bundle 把 office-kit 超时放宽到 150 秒；打包期运行时自检的 Office 一步用同样的 150 秒，LibreOffice 超时时这一步重试一次。",
+              "why": "GitHub Intel macOS runner 与老 Intel Mac 上冷启动 LibreOffice 会超过 60 秒：打包冒烟的 Office 转换曾超时，T0135 同一提交三次 x64 演练自检 48 / 129 / 207 s，第三次超时让整次打包失败。",
+              "ifUpstream": "上游默认值够用或自检超时可配置时删掉这一行与自检覆盖。",
               "refs": [
-                "config.bundle.office-kit"
+                "config.bundle.office-kit",
+                "platform.office-smoke-timeout"
               ],
               "vs07": {
                 "status": "new",
-                "how": "产品 bundle；0.7 的 anywhere-labs 壳没有这个问题。",
-                "evidence": "CI 演练 Intel Mac Office 转换通过。"
+                "how": "产品 bundle + 覆盖 platform.office-smoke-timeout（T0135）；0.7 的 anywhere-labs 壳没有这个问题。",
+                "evidence": "用例 build/modules/platform/office-smoke.test.mjs；正常路径演练见 T0135 回执。"
               }
             }
           ]
@@ -949,6 +950,14 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-11",
+          "version": "0.8.1（官方底座）",
+          "text": "T0135：打包期 Office 自检超时与产品一致（150 s），LibreOffice 超时时重试一次（[[T7]]）。",
+          "points": [
+            "T7"
+          ]
+        },
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",

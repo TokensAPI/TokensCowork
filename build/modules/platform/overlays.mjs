@@ -150,7 +150,59 @@ export function resumeSignedApp(source) {
     'signed directory build')
 }
 
+/** 打包期 Office 自检里 office-kit 的超时，与产品 bundle 给用户的一致（desktop-product.cordis.patch.yml office-kit）。 */
+export const OFFICE_SMOKE_TIMEOUT_MS = 150_000
+
+/**
+ * 打包期运行时自检（prepare:dsh 的 runtime:smoke）的 Office 一步：自检宿主的 profile 补丁把 office-kit 超时设成
+ * 150 s（默认 60 s；GitHub Intel macOS runner 上冷启动 LibreOffice 偶发超过 60 s，T0135 三次 x64 演练 48 / 129 /
+ * 207 s，第三次超时），请求等待相应放宽；这一步（只这一步）因 LibreOffice 超时失败时重试一次。
+ */
+export function officeSmokeTimeout(source) {
+  let text = replaceOnce(source,
+    "    writeFileSync(join(profile, 'cordis.patch.yml'), '- id: webserver\\n  config:\\n    host: 127.0.0.1\\n    port: 0\\n')\n",
+    '    // TokensCowork: the product gives office-kit 150 s (slow cold LibreOffice starts on Intel macOS runners); the smoke\n'
+    + '    // Host uses the same, since it checks the shipped runtime, not the 60 s default.\n'
+    + "    writeFileSync(join(profile, 'cordis.patch.yml'), '- id: webserver\\n  config:\\n    host: 127.0.0.1\\n    port: 0\\n'\n"
+    + `      + '- id: office-kit\\n  config:\\n    timeoutMs: ${OFFICE_SMOKE_TIMEOUT_MS}\\n')\n`,
+    'smoke profile patch')
+  text = replaceOnce(text,
+    '    for (const { extension } of inputs) {\n'
+    + '      const converted = await fetch(new URL(`/desktop-smoke-office/${extension}`, ready.url), {\n'
+    + '        headers: { cookie }, signal: AbortSignal.timeout(120_000),\n'
+    + '      })\n',
+    '    // TokensCowork: one retry, for this Office step only, when LibreOffice timed out (a slow runner, not a broken runtime).\n'
+    + '    const officeRequest = async (path: string, timeoutMs: number): Promise<Response> => {\n'
+    + '      const attempt = () => fetch(new URL(path, ready.url), { headers: { cookie }, signal: AbortSignal.timeout(timeoutMs) })\n'
+    + '      const first = await attempt()\n'
+    + '      if (first.ok) return first\n'
+    + '      const reason = await first.text()\n'
+    + '      if (!/timed out/iu.test(reason)) return new Response(reason, { status: first.status })\n'
+    + '      console.log(`desktop runtime: ${path} timed out once; retrying (TokensCowork)`)\n'
+    + '      return attempt()\n'
+    + '    }\n'
+    + '    for (const { extension } of inputs) {\n'
+    + '      const converted = await officeRequest(`/desktop-smoke-office/${extension}`, 300_000)\n',
+    'conversion request')
+  return replaceOnce(text,
+    '      const operations = await fetch(new URL(`/desktop-smoke-office-operations/${extension}`, ready.url), {\n'
+    + '        headers: { cookie }, signal: AbortSignal.timeout(240_000),\n'
+    + '      })\n',
+    '      const operations = await officeRequest(`/desktop-smoke-office-operations/${extension}`, 600_000)\n',
+    'operations request')
+}
+
 export default [
+  {
+    id: 'platform.office-smoke-timeout',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'workaround',
+    files: { smoke: 'apps/desktop/scripts/smoke-runtime.ts' },
+    apply: ({ smoke }) => ({ smoke: officeSmokeTimeout(smoke) }),
+    why: '打包期运行时自检的 Office 一步在 GitHub Intel macOS runner 上偶发超时（T0135：同一提交三次 x64 演练 48 / 129 / 207 s，第三次 LibreOffice conversion timed out，ARM64 27–32 s），真发版遇到会整次失败。自检宿主的 office-kit 超时改成与产品一致的 150 s（默认 60 s），请求等待相应放宽，LibreOffice 超时时这一步重试一次。',
+    retireWhen: '上游自检的 Office 超时可配置或默认够用，或 x64 不再在 Intel runner 上打包时删除。',
+  },
   {
     id: 'platform.notary-resume',
     phase: 'prepare',
