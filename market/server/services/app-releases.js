@@ -50,12 +50,24 @@ export async function offeredVersion(env, { current, installationId, organizatio
   return pickAppVersion(env, { current, organizationId, accountId }, version => rolloutBucket(installationId, version))
 }
 
+/**
+ * 0.5 / TokensHarness installations step through 0.7.x first: 0.8 (the official DeepSeek Harness base) migrates
+ * only the 0.7 data layout, so a caller below 0.7.0 is offered nothing from 0.8.0 on. An unknown current
+ * version ('0.0.0': the console's 「按人看」, a feed request without a version header) is not capped.
+ */
+export const STEPPING_STONE = { below: '0.7.0', before: '0.8.0' }
+export function steppingStoneAllows(current, version) {
+  const old = compareVersions(current, '0.0.0') > 0 && compareVersions(current, STEPPING_STONE.below) < 0
+  return !old || compareVersions(version, STEPPING_STONE.before) < 0
+}
+
 // The rule behind offeredVersion, with the bucket given: an installation's, or for the console's
 // 「按人看」 () => 0 (the most a subject could get) and null (what it gets whatever its bucket).
 // `eligible` narrows the versions further (the official-base feed: only versions it can serve).
 export async function pickAppVersion(env, { current, organizationId, accountId = null }, bucket, eligible = () => true) {
   const { results } = await env.MARKET_DB.prepare("SELECT version,status,percent FROM app_release_rollouts WHERE status IN ('rolling','full')").all()
-  const candidates = results.filter(row => RELEASE.test(row.version) && compareVersions(row.version, current) > 0 && eligible(row.version)).sort(newestFirst)
+  const candidates = results.filter(row => RELEASE.test(row.version) && compareVersions(row.version, current) > 0
+    && steppingStoneAllows(current, row.version) && eligible(row.version)).sort(newestFirst)
   if (!candidates.length) return null
   const [users, orgs] = await Promise.all([
     placements(env, 'app_release_rollout_users', 'user_id', validOrganizationId(accountId) ? accountId : null),
