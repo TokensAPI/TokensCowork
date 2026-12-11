@@ -206,13 +206,7 @@ export interface MarketSurfaceProps {
   readonly t: MarketSettingsTabProps['t']
   readonly showHeader?: boolean
   readonly initialView?: MarketView
-  /**
-   * TokensCowork: the surface is the Discover tab of the official Plugins page. The page's own Installed tab manages
-   * what is installed, so the surface shows Discover only (cards still mark installed and updatable plugins, and an
-   * installed plugin's dialog updates it), and offers the 0.7.x reinstall prompt.
-   */
-  readonly embedded?: boolean
-  /** TokensCowork: open an installed plugin's page on the Plugins page (the `plugins.tab` owner's `openPackage`). */
+  /** TokensCowork: open an installed plugin on the official Plugins page (reached from Settings 「插件管理」). */
   readonly onOpenPackage?: (packageName: string) => void
 }
 
@@ -290,7 +284,7 @@ function mergeInstallablePages(
 }
 
 export function MarketSurface({
-  initialView = 'discover', readLocale, t, showHeader = true, embedded = false, onOpenPackage,
+  initialView = 'discover', readLocale, t, showHeader = true, onOpenPackage,
 }: MarketSurfaceProps) {
   const [view, setView] = useState<MarketView>(initialView)
   const [state, setState] = useState<MarketStateResponse>()
@@ -1100,7 +1094,7 @@ export function MarketSurface({
         </div>
       )}
       <div className="dshMarketViewBar">
-        {!embedded && <div className="dshMarketViewSwitch" role="group" aria-label={t('title')}>
+        {<div className="dshMarketViewSwitch" role="group" aria-label={t('title')}>
           <Pill active={view === 'discover'} aria-pressed={view === 'discover'} onClick={() => selectMarketView('discover')}>
             <IconDataOutlineRegular size={14} /><span>{t('discover')}</span>
           </Pill>
@@ -1121,7 +1115,7 @@ export function MarketSurface({
               )}
         </Pill>
       </div>
-      {embedded && view === 'discover' && (
+      {view === 'discover' && (
         <MigrationPrompt
           catalog={items}
           installations={installations}

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apply, DISCOVER_TAB_ID, inject, NS } from '../src/client/index.js'
-import { MarketTab } from '../src/client/MarketTab.js'
+import { apply, inject, MARKET_PANEL_ID, NS } from '../src/client/index.js'
+import { MarketPage, MarketPanelIcon } from '../src/client/MarketPage.js'
 import { en, zh } from '../src/client/locales.js'
 
 interface TestEntry {
@@ -24,7 +25,7 @@ function bench() {
   const entries = new Map<string, TestEntry[]>()
   const injections: Injection[] = []
   const effects: (() => void)[] = []
-  const services: { callback: (scope: unknown) => void | (() => void); dispose?: (() => void) | undefined }[] = []
+  const services: { names: readonly string[]; callback: (scope: unknown) => void | (() => void) }[] = []
 
   const activate = (injection: Injection): void => {
     if (declarations.has(injection.name) && injection.active === undefined) injection.active = injection.factory()
@@ -75,9 +76,9 @@ function bench() {
       const dispose = factory()
       if (dispose !== undefined) effects.push(dispose)
     },
-    // Only pluginNavigation is injected; the callback runs when a test provides it.
-    inject(_names: readonly string[], callback: (scope: unknown) => void | (() => void)): void {
-      services.push({ callback })
+    // Optional services (layout, pluginNavigation): the callback runs when a test provides one.
+    inject(names: readonly string[], callback: (scope: unknown) => void | (() => void)): void {
+      services.push({ names, callback })
     },
   }
 
@@ -91,14 +92,10 @@ function bench() {
         for (const injection of injections.filter(value => value.name === name)) deactivate(injection)
       }
     },
-    provideNavigation(navigation: Record<string, unknown>): void {
-      for (const service of services) {
-        const dispose = service.callback({ ...ctx, pluginNavigation: navigation })
-        if (typeof dispose === 'function') service.dispose = dispose
-      }
+    provide(name: string, value: unknown): void {
+      for (const service of services.filter(item => item.names.includes(name))) service.callback({ ...ctx, [name]: value })
     },
     dispose(): void {
-      for (const service of services) service.dispose?.()
       for (const injection of injections) deactivate(injection)
       for (const dispose of effects.reverse()) dispose()
     },
@@ -133,7 +130,7 @@ describe('community market browser plugin', () => {
     b.dispose()
   })
 
-  it('is one Discover tab on the Plugins page, with no sidebar row, panel or overlay of its own, and fetches nothing', () => {
+  it('is the sidebar 「插件」 page: one sidebar row and its main panel, no Plugins page tab or overlay, and fetches nothing', () => {
     const b = bench()
     for (const name of ['plugins.tab', 'sidebar.panellist', 'main', 'shell.overlay', 'sidebar.footer.action']) b.declare(name)
     const fetch = vi.spyOn(globalThis, 'fetch')
@@ -141,53 +138,79 @@ describe('community market browser plugin', () => {
     b.apply()
 
     expect(inject).toEqual(['slots', 'locale'])
-    const tabs = b.entries('plugins.tab')
-    expect(tabs).toHaveLength(1)
-    for (const name of ['sidebar.panellist', 'main', 'shell.overlay', 'sidebar.footer.action']) expect(b.entries(name)).toHaveLength(0)
-    expect(tabs[0]?.component).toBe(MarketTab)
-    expect(tabs[0]?.options).toMatchObject({ id: DISCOVER_TAB_ID })
-    expect(tabs[0]?.locale).toBe(NS)
-    expect((tabs[0]?.options.label as () => string)()).toBe(zh.discoverTab)
+    for (const name of ['plugins.tab', 'shell.overlay', 'sidebar.footer.action']) expect(b.entries(name)).toHaveLength(0)
+    const rows = b.entries('sidebar.panellist')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.component).toBe(MarketPanelIcon)
+    expect(rows[0]?.options).toMatchObject({ id: MARKET_PANEL_ID, order: 0 })
+    expect((rows[0]?.options.label as () => string)()).toBe(zh.sidebarEntry)
+    const pages = b.entries('main')
+    expect(pages).toHaveLength(1)
+    expect(pages[0]?.component).toBe(MarketPage)
+    expect(pages[0]?.options).toMatchObject({ key: MARKET_PANEL_ID })
+    expect(pages[0]?.locale).toBe(NS)
     expect(fetch).not.toHaveBeenCalled()
 
-    const tabInject = tabs[0]?.inject?.() as { readLocale: () => string }
-    expect(tabInject.readLocale()).toBe('zh')
+    const pageInject = pages[0]?.inject?.() as { readLocale: () => string; openPackage: (name: string) => void }
+    expect(pageInject.readLocale()).toBe('zh')
     b.setLocale('en')
-    expect((tabs[0]?.options.label as () => string)()).toBe(en.discoverTab)
-    expect(tabInject.readLocale()).toBe('en')
+    expect((rows[0]?.options.label as () => string)()).toBe(en.sidebarEntry)
+    expect(pageInject.readLocale()).toBe('en')
+
+    // 「在已安装中管理」 opens the plugin on the official Plugins page once that page provides its navigation.
+    pageInject.openPackage('@tokensapi/dsh-connect')
+    const openBundle = vi.fn()
+    b.provide('pluginNavigation', { openBundle, openList: vi.fn() })
+    pageInject.openPackage('@tokensapi/dsh-connect')
+    expect(openBundle).toHaveBeenCalledOnce()
+    expect(openBundle).toHaveBeenCalledWith('@tokensapi/dsh-connect')
 
     b.dispose()
-    expect(b.entries('plugins.tab')).toHaveLength(0)
+    expect(b.entries('main')).toHaveLength(0)
+    expect(b.entries('sidebar.panellist')).toHaveLength(0)
     expect(document.querySelector('style[data-plugin="@tokensapi/dsh-market/styles"]')).toBeNull()
   })
 
-  it('follows a late Plugins page and its reload', () => {
+  it('follows a late sidebar and its reload', () => {
     const b = bench()
     b.apply()
-    expect(b.entries('plugins.tab')).toHaveLength(0)
+    expect(b.entries('sidebar.panellist')).toHaveLength(0)
 
-    const stop = b.declare('plugins.tab')
-    expect(b.entries('plugins.tab')).toHaveLength(1)
+    const stop = b.declare('sidebar.panellist')
+    expect(b.entries('sidebar.panellist')).toHaveLength(1)
     stop()
-    expect(b.entries('plugins.tab')).toHaveLength(0)
+    expect(b.entries('sidebar.panellist')).toHaveLength(0)
 
-    b.declare('plugins.tab')
-    expect(b.entries('plugins.tab')[0]?.component).toBe(MarketTab)
+    b.declare('sidebar.panellist')
+    b.declare('main')
+    expect(b.entries('main')[0]?.component).toBe(MarketPage)
 
     b.dispose()
-    expect(b.entries('plugins.tab')).toHaveLength(0)
+    expect(b.entries('main')).toHaveLength(0)
   })
 
-  it('makes Discover the Plugins page default, without asking the market Host first', () => {
+  it('starts the page again on Discover every time it is shown', () => {
     const b = bench()
-    b.declare('plugins.tab')
-    const fetch = vi.spyOn(globalThis, 'fetch')
-    const selectTab = vi.fn()
+    b.declare('main')
     b.apply()
-    b.provideNavigation({ selectTab, openList: vi.fn(), openBundle: vi.fn() })
-    expect(selectTab).toHaveBeenCalledWith(DISCOVER_TAB_ID)
-    expect(fetch).not.toHaveBeenCalled()
+    let active: string | undefined
+    const listeners = new Set<() => void>()
+    b.provide('layout', { panelInfo: {
+      getSnapshot: () => ({ activePanelId: active }),
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    } })
+    const show = (id: string | undefined) => { act(() => { active = id; for (const listener of listeners) listener() }) }
+    const { useActivation } = b.entries('main')[0]?.inject?.() as { useActivation: () => number }
+    const { result } = renderHook(() => useActivation())
+    const first = result.current
+    show(MARKET_PANEL_ID)
+    expect(result.current).toBe(first + 1)
+    // Staying on the page does not restart it; leaving and coming back does.
+    show(MARKET_PANEL_ID)
+    expect(result.current).toBe(first + 1)
+    show('plugins')
+    show(MARKET_PANEL_ID)
+    expect(result.current).toBe(first + 2)
     b.dispose()
-    vi.restoreAllMocks()
   })
 })

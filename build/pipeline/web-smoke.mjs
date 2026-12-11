@@ -8,14 +8,14 @@
  * 内置插件（产品 bundle、登录、模型管理、市场，打成 tarball 安装），另装一个旧版连接中心
  * （npmjs 公开版本）并写入 0.7.x 迁移记录夹具。
  * 流程：登录网关（无 DeepSeek 欢迎 / 预览说明）→ 粘贴 API Key 进工作区 → 模型选择器 → 删除夹具会话
- * → 只有一个侧栏「插件」→ 插件页「发现」标签（带 Key 的受限插件）→ 0.7 迁移提示一键重装
- * → 连接中心「可更新 → 更新」→「添加插件」打开「发现」；关键画面浅 / 深色各一张。
+ * → 只有一个侧栏「插件」= 市场自己的页面（发现 / 已安装 / 来源）；官方插件页只从设置进入、没有「添加插件」、内置插件锁定
+ * →「发现」（带 Key 的受限插件）→ 0.7 迁移提示一键重装 → 连接中心「可更新 → 更新」；关键画面浅 / 深色各一张。
  * Key 只在页面输入框里使用，从不打印；请求目录、模型列表与市场插件下载（经市场 Host），
  * 不发对话。结果打印为 JSON 行，截图存档。
  * --extra-tgz：再装入尚未内置的插件（插件分支 pnpm pack 的产物），一并进 profile bundles；与内置插件同名时
  * 换成该 tarball（验证尚未重新 stage 的插件分支）。品牌插件 dsh-tokensapi-ui（npm-tgz 导入）、联网搜索与会话日志
  * 已内置（T0129），不再用 --extra-tgz 装；装了品牌插件多走一段品牌检查（侧栏品牌、首页 hero、无鲸鱼 / dsh 版本角标），
- * 装了联网搜索多走设置桥与真搜一次。插件页「已安装」清单须列出全部内置插件且无加载错误。
+ * 装了联网搜索多走设置桥与真搜一次。市场「已安装」清单须列出全部内置插件且无加载错误。
  * ==================================================================== */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -361,25 +361,49 @@ async function webSearchFlow() {
 }
 
 /**
- * 插件市场（T0125）：只有一个「插件」入口 → 官方插件页「发现」标签 → 带 Key 的受限插件 →
- * 0.7 迁移提示一键重装（夹具迁移记录）→ 连接中心「可更新 → 更新」→ 「添加插件」打开「发现」。
+ * 插件市场（T0125 / T0135）：与 0.7 一致，侧栏只有一个「插件」，点开就是市场自己的「社区插件市场」页（发现 / 已安装 /
+ * 来源），每次打开都是「发现」；官方插件页只从设置「插件管理」进入：没有「添加插件」、没有官方实验性市场与 DeepSeek
+ * 服务类附加包、没有 Computer Use，内置插件与产品层的开关锁定 → 带 Key 的受限插件 → 0.7 迁移提示一键重装
+ * （夹具迁移记录）→ 连接中心「可更新 → 更新」。
  */
 async function marketFlow() {
   const plugins = page.locator('nav, aside').getByText('插件', { exact: true })
   const entries = await plugins.count()
   log('exactly one sidebar "插件" entry', entries === 1, entries)
-  await plugins.first().click({ timeout: 15_000 })
-  const discoverTab = page.getByRole('tab', { name: '发现', exact: true })
-  log('Plugins page has the Discover tab', await visible(discoverTab, 30_000))
-  // As in 0.7.x, "插件" opens on Discover (T0132).
-  log('Plugins page opens on Discover', await discoverTab.getAttribute('aria-selected').catch(() => null) === 'true')
-  await page.getByRole('tab', { name: '已安装', exact: true }).click()
-  await page.waitForTimeout(3000)
-  const installedText = await text()
-  log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
-  log('no DeepSeek-service extras on the Plugins page (voice input, read aloud, connectors, chat import)',
-    !/语音输入|语音朗读|连接器|DeepSeek 对话|登录 DeepSeek/u.test(installedText), installedText.match(/.{0,20}(?:语音输入|语音朗读|连接器|登录 DeepSeek).{0,20}/u)?.[0] ?? '')
+  const market = page.locator('.dshMarketRoot')
+  const pill = name => market.getByRole('button', { name, exact: true })
+  const openMarket = async () => {
+    await page.locator('nav, aside').getByText('插件', { exact: true }).first().click({ timeout: 30_000 })
+    return await visible(pill('发现'), 30_000) && await pill('发现').getAttribute('aria-pressed').catch(() => null) === 'true'
+  }
+  const onDiscover = await openMarket()
+  log('sidebar "插件" is the market page, on Discover', onDiscover && (await text()).includes('社区插件市场'))
+  log('the market page has its own Installed and Sources views', await visible(pill('已安装'), 5_000) && await visible(pill('来源'), 5_000))
+
+  // 官方插件页：设置「插件管理」进入。
+  const more = page.getByText(/^(?:···\s*)?更多$/u).last()
+  if (await visible(more, 10_000)) await more.click()
+  const settingsItem = page.getByRole('menuitem', { name: /设置/u }).first()
+  if (await visible(settingsItem, 5_000)) await settingsItem.click()
+  const manage = page.getByText('插件管理', { exact: true }).first()
+  if (await visible(manage, 10_000)) await manage.click()
   await page.waitForTimeout(4000)
+  const installedText = await text()
+  log('Settings 「插件管理」 opens the official Plugins page', installedText.includes('安装、启用和配置插件'))
+  log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
+  log('no DeepSeek-service extras or Computer Use on the Plugins page (voice input, read aloud, connectors, chat import)',
+    !/语音输入|语音朗读|连接器|DeepSeek 对话|登录 DeepSeek|Computer Use|电脑操控/u.test(installedText),
+    installedText.match(/.{0,20}(?:语音输入|语音朗读|连接器|登录 DeepSeek|Computer Use|电脑操控).{0,20}/u)?.[0] ?? '')
+  const addButtons = await page.getByRole('button', { name: /添加插件|选择添加插件方式|Choose how to add a plugin/u }).count()
+  log('the official Plugins page offers no "添加插件"', addButtons === 0, addButtons)
+  log('built-in plugin settings stay reachable there', installedText.includes('内置插件配置'))
+  const lockedSwitches = await page.getByRole('switch').evaluateAll(nodes => nodes.map(node => ({
+    label: node.getAttribute('aria-label') ?? '', disabled: node.hasAttribute('disabled') || node.getAttribute('aria-disabled') === 'true',
+  })))
+  const builtinTitles = ['@tokenscowork/desktop-product', '@tokensapi/dsh-login', '@tokens/dsh-model-manager']
+  const unlocked = lockedSwitches.filter(item => builtinTitles.some(name => item.label.includes(name)) && !item.disabled)
+  log('the product layer and built-in plugins cannot be switched off', unlocked.length === 0,
+    unlocked.length === 0 ? `${lockedSwitches.filter(item => item.disabled).length} locked switches` : unlocked)
   await shot('10-plugins-installed')
   // 内置插件（product.json officialBase = builtin）在夹具 profile 里是直接依赖：都应在已安装清单中、已加载且无错误。
   const installedList = await marketInstallations().catch(() => [])
@@ -389,7 +413,8 @@ async function marketFlow() {
     && item.installed !== false && item.enabled !== false && item.error === undefined))
   log('installed list has every built-in plugin, loaded without errors', missingBuiltins.length === 0,
     missingBuiltins.length === 0 ? installedList.map(item => `${item.packageName}@${item.version}`) : { missing: missingBuiltins })
-  await discoverTab.click()
+  // 看过官方页后再点侧栏「插件」，仍是市场「发现」。
+  log('sidebar "插件" opens Discover again after the official page', await openMarket())
   const card = name => page.locator('.dshMarketCard', { hasText: name })
   const t0 = Date.now()
   const loaded = await visible(card(OUTDATED.title), 60_000)
@@ -470,8 +495,7 @@ async function marketFlow() {
   const removed = await waitInstallations(items => !items.some(item => item.packageName === OUTDATED.name), 120_000)
   log('market uninstalls a plugin', removed !== undefined)
   await page.reload({ waitUntil: 'load' })
-  await page.locator('nav, aside').getByText('插件', { exact: true }).first().click({ timeout: 30_000 })
-  await page.getByRole('tab', { name: '发现', exact: true }).click({ timeout: 30_000 })
+  await openMarket()
   const secondPrompt = await visible(banner, 60_000) ? await flat(banner) : ''
   log('migration prompt now lists both missing plugins', secondPrompt.includes(OUTDATED.title) && secondPrompt.includes(LEGACY_MISSING.title),
     secondPrompt.slice(0, 160))
@@ -512,15 +536,6 @@ async function marketFlow() {
   }
   await page.keyboard.press('Escape')
 
-  // 「添加插件」打开「发现」，没有 npm / Git / 路径安装菜单。
-  await page.getByRole('tab', { name: '已安装', exact: true }).click()
-  await page.waitForTimeout(800)
-  const add = page.getByRole('button', { name: '添加插件', exact: true })
-  const addShown = await visible(add, 10_000)
-  const addMenu = await page.getByRole('button', { name: /选择添加插件方式|Choose how to add a plugin/u }).count()
-  if (addShown) await add.click()
-  const selected = await page.getByRole('tab', { name: '发现', exact: true }).getAttribute('aria-selected').catch(() => null)
-  log('"添加插件" opens Discover, no spec installer menu', addShown && addMenu === 0 && selected === 'true', { addMenu, selected })
 }
 
 try {

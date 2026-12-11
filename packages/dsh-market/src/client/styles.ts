@@ -805,9 +805,20 @@ const css = `
   font-size: 12px;
 }
 
-/* TokensCowork: the Discover tab of the Plugins page; the page draws the title and tabs. */
-.dshMarketTab .dshMarketRoot {
-  min-height: 0;
+/* TokensCowork: the page the sidebar 「插件」 row opens (as in 0.7.x). */
+.dshMarketPage {
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  padding: 40px 32px;
+}
+
+.dshMarketPagePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1180px;
+  margin: 0 auto;
 }
 
 .dshMarketMigrationBanner {

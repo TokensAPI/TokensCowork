@@ -1,10 +1,12 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-// Type-only: the `plugins.tab` slot and its owner props, declared by the official Plugins page.
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+// Type-only: `pluginNavigation`, provided by the official Plugins page (reached from Settings).
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MarketLocaleKey } from './locales.js'
-import { MarketTab } from './MarketTab.js'
+import { createActivationStore, MarketPage, MarketPanelIcon } from './MarketPage.js'
 import { en, zh } from './locales.js'
 import { installMarketStyles } from './styles.js'
 
@@ -16,31 +18,53 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 export const inject = ['slots', 'locale']
 export const NS = 'community-market'
-/**
- * The Discover tab's id on the Plugins page. The product's Plugins page overlay
- * (build/modules/market `market.plugins-page-add-opens-discover`) opens it from "Add plugin".
- */
-export const DISCOVER_TAB_ID = 'tokenscowork-market'
+/** The sidebar row and the main panel it opens: the one 「插件」 entry. */
+export const MARKET_PANEL_ID = 'tokenscowork-market' as MainPanelId
 
 /**
- * TokensCowork: the market is the Discover tab of the official Plugins page, the one "Plugins" entry; it has no
- * sidebar row or panel of its own.
+ * TokensCowork: as in 0.7.x, the sidebar 「插件」 row is the product market, a page of its own (Discover / Installed /
+ * Sources) that opens on Discover every time. The official Plugins page (built-in plugin settings, experimental
+ * plugins, switches) is reached from Settings 「插件管理」 only; the product's market overlay removes its sidebar row.
  */
 export function apply(ctx: ClientContext): void {
   const readLocale = () => ctx.locale.getLocale().active
+  const activation = createActivationStore()
+  let navigation: { openBundle(packageName: string): void } | undefined
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'community-market: dictionaries')
   ctx.effect(() => installMarketStyles(), 'community-market: styles')
-  ctx.slots.inject('plugins.tab', () => ctx.slots.register({
-    name: 'plugins.tab',
-    id: DISCOVER_TAB_ID,
-    order: 0,
-    label: () => ctx.locale.bind(NS)('discoverTab'),
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: MARKET_PANEL_ID,
     locale: NS,
-    inject: () => ({ readLocale }),
-  }, MarketTab))
-  // As in 0.7.x, "Plugins" opens on Discover, the market, every time; Installed stays one click away (and the
-  // Settings link and "manage in Installed" still go there). 0.7.x upgraders find the reinstall prompt there too.
+    inject: () => ({
+      readLocale,
+      useActivation: activation.use,
+      openPackage: (packageName: string) => { navigation?.openBundle(packageName) },
+    }),
+  }, MarketPage))
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: MARKET_PANEL_ID,
+    order: 0,
+    label: () => ctx.locale.bind(NS)('sidebarEntry'),
+    locale: NS,
+  }, MarketPanelIcon))
+  // Each time the page is shown it starts again on Discover, as 0.7.x did.
+  ctx.inject(['layout'], (scope: ClientContext) => {
+    let active = false
+    const update = (): void => {
+      const now = scope.layout.panelInfo.getSnapshot().activePanelId === MARKET_PANEL_ID
+      if (now && !active) activation.next()
+      active = now
+    }
+    update()
+    scope.effect(() => scope.layout.panelInfo.subscribe(update), 'community-market: page activation')
+  })
+  // 「在已安装中管理」 opens the plugin on the official Plugins page.
   ctx.inject(['pluginNavigation'], (scope: ClientContext) => {
-    scope.pluginNavigation.selectTab(DISCOVER_TAB_ID)
+    scope.effect(() => {
+      navigation = scope.pluginNavigation
+      return () => { navigation = undefined }
+    }, 'community-market: plugin navigation')
   })
 }

@@ -155,6 +155,7 @@ function vsText(vs) {
   if (vs.gap) parts.push(`<p><b>${vs.status === 'decide' ? '要定什么' : '缺什么'}</b>：${rich(vs.gap)}</p>`)
   if (vs.fix) parts.push(`<p><b>建议</b>：${rich(vs.fix)}</p>`)
   if (vs.effort) parts.push(`<p><b>改动量</b>：${rich(vs.effort)}</p>`)
+  if (vs.elsewhere) parts.push(`<p><b>实现在</b>：${rich(vs.elsewhere)}</p>`)
   if (vs.evidence) parts.push(`<p class="note">依据：${rich(vs.evidence)}</p>`)
   return parts.join('')
 }
@@ -914,7 +915,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     '<section class="chapter" id="extras" data-plain data-toc-target>',
     `<h2><span class="secnum">${extrasNumber}</span>上游多出来的功能</h2>`,
     '<p class="hint">官方底座有、0.7 没有的用户可见功能（不依赖 DeepSeek 服务的；依赖 DeepSeek 服务的已在各章关掉）。每项请用户定保留还是关闭；定了以后关闭的写进产品 bundle 或插件页隐藏列表，并在对应章加差异点。</p>',
-    `<div class="tablewrap"><table class="vstable"><thead><tr><th>编号</th><th>功能</th><th>在哪里</th><th>是什么</th><th>建议</th></tr></thead><tbody>\n${extras.map(item => `<tr id="${escapeHtml(item.id)}"><td class="pid">${escapeHtml(item.id)}</td><td>${inline(item.title)}</td><td>${inline(item.where)}</td><td>${rich(item.text)}</td><td>${rich(item.suggest)}</td></tr>`).join('\n')}\n</tbody></table></div>`,
+    `<div class="tablewrap"><table class="vstable"><thead><tr><th>编号</th><th>功能</th><th>在哪里</th><th>是什么</th><th>建议</th><th>用户决定</th></tr></thead><tbody>\n${extras.map(item => `<tr id="${escapeHtml(item.id)}"><td class="pid">${escapeHtml(item.id)}</td><td>${inline(item.title)}</td><td>${inline(item.where)}</td><td>${rich(item.text)}</td><td>${rich(item.suggest)}</td><td>${item.decision ? rich(item.decision) : '待定'}</td></tr>`).join('\n')}\n</tbody></table></div>`,
     '</section>',
   )
 

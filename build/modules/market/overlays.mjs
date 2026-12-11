@@ -4,9 +4,9 @@
  *   由 anywhere-labs dsh-community-market（MIT）+ 0.7.x 的 39 条市场覆盖收进源码而来，
  *   按 DSH 0.2.3 适配；这里只把它放进 staging 的产品工作区随安装包内置。
  *   包自己的构建与测试：node build/build.mjs market（CI：market-plugin.yml）。
- * - 只有一个「插件」：市场向官方插件页注册「发现」标签（plugins.tab，市场源码里），
- *   插件页隐藏市场自己的 bundle 与官方实验性「自定义插件索引」市场，
- *   「添加插件」改为打开「发现」，不再提供 npm / Git / 本地目录安装。
+ * - 只有一个「插件」（与 0.7 一致）：侧栏「插件」是市场自己的页面（市场源码注册主区域面板与侧栏行），
+ *   每次打开都是「发现」；官方插件页不占侧栏、不出「添加插件」，只从设置「插件管理」进入，
+ *   内置插件与产品层在那里不能停用；侧栏「更多」菜单关闭。
  * - Desktop 重启服务：Host 提供 desktopActions.requestRestart，经 Host 已有 IPC 交给
  *   Electron 主进程，按常规退出确认（有任务在跑才询问）后重启。
  * ==================================================================== */
@@ -18,15 +18,18 @@ import { builtinPackages, PRODUCT_PACKAGES, root } from '../../pipeline/paths.mj
 const assets = resolve(import.meta.dirname, 'assets')
 const asset = name => readFileSync(resolve(assets, name), 'utf8')
 
-/** 市场在官方插件页注册的标签 id，与 packages/dsh-market/src/client/index.ts 的 DISCOVER_TAB_ID 一致。 */
-export const DISCOVER_TAB_ID = 'tokenscowork-market'
+/** 产品市场的侧栏行与主区域面板 id，与 packages/dsh-market/src/client/index.ts 的 MARKET_PANEL_ID 一致。 */
+export const MARKET_PANEL_ID = 'tokenscowork-market'
 
-/** 插件页不列出的 bundle：市场自身（插件页的一部分）、官方实验性「自定义插件索引」市场。 */
+/**
+ * 插件页不列出的 bundle：市场自身（它是侧栏「插件」的独立页面）、官方实验性「自定义插件索引」市场、
+ * 依赖 DeepSeek 服务的官方附加包，以及没有接入官方助手的 Computer Use（T0135 X6）。
+ */
 export function hiddenBundles(source, product) {
   return replaceOnce(source, "  '@deepseek-ai/dsh-client-ui-environment',\n])",
     "  '@deepseek-ai/dsh-client-ui-environment',\n"
-    + '  // TokensCowork: the product market is the Plugins page\'s own Discover tab, and plugins come only from it, so the\n'
-    + '  // market bundle and the experimental custom-index market have no page of their own.\n'
+    + '  // TokensCowork: the product market is the sidebar 「插件」 page, and plugins come only from it, so the market bundle\n'
+    + '  // and the experimental custom-index market have no card of their own.\n'
     + `  '${product.officialBase.market.package}',\n`
     + "  '@deepseek-ai/dsh-experimental-plugin-market-bundle',\n"
     + '  // TokensCowork: official extras that run on DeepSeek services (DeepSeek account / cloud speech, DeepSeek chat\n'
@@ -34,68 +37,85 @@ export function hiddenBundles(source, product) {
     + "  '@deepseek-ai/dsh-experimental-voice-input-bundle',\n"
     + "  '@deepseek-ai/dsh-read-aloud-bundle',\n"
     + "  '@deepseek-ai/dsh-deepseek-chat-import',\n"
-    + "  '@deepseek-ai/dsh-client-ui-connectors',\n])",
+    + "  '@deepseek-ai/dsh-client-ui-connectors',\n"
+    + '  // TokensCowork: Computer Use needs the official helper app, which the product does not ship.\n'
+    + "  '@deepseek-ai/dsh-cua-bundle',\n"
+    + "  '@deepseek-ai/dsh-cua-mcp',\n])",
     'HIDDEN_BUNDLES')
 }
 
-/** 「添加插件」打开产品市场的「发现」标签；市场未加载时才退回官方的安装入口（恢复用）。 */
-export function addOpensDiscover(source) {
-  let text = insertAfter(source, "const INSTALLED_TAB = 'installed'\n",
-    `/** TokensCowork: the product market's Discover tab; plugins are added from there only. */\nconst TOKENSCOWORK_DISCOVER_TAB = '${DISCOVER_TAB_ID}'\n`,
-    'INSTALLED_TAB')
-  return replaceOnce(text,
+/** 官方插件页不提供「添加插件」（npm 包 / Git / 本地目录）：插件只从产品市场装（G15）。 */
+export function noAddPlugin(source) {
+  return replaceOnce(source,
     '                  {state.install.requestId === undefined\n'
     + '                    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />\n',
-    '                  {state.install.requestId === undefined\n'
-    + '                    ? tabs.some(item => item.id === TOKENSCOWORK_DISCOVER_TAB)\n'
-    + '                      ? (\n'
-    + '                        <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}\n'
-    + "                          aria-label={t('addPlugin')} onClick={() => { setTab(TOKENSCOWORK_DISCOVER_TAB) }}>\n"
-    + "                          <span className={css.toolbarLabel}>{t('addPlugin')}</span>\n"
-    + '                        </Button>\n'
-    + '                      )\n'
-    + '                      : <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />\n',
+    '                  {/* TokensCowork: plugins are added from the product market (the sidebar 「插件」 page) only. */}\n'
+    + '                  {state.install.requestId === undefined\n'
+    + '                    ? null\n',
     'add plugin menu')
 }
 
+/** 官方插件页不在侧栏占一行：侧栏「插件」是产品市场；官方页只从设置「插件管理」进入。 */
+export function noSidebarEntry(source) {
+  return replaceOnce(source,
+    '    yield ctx.slots.inject(\'sidebar.panellist\', () => ctx.slots.register({\n'
+    + '      name: \'sidebar.panellist\',\n'
+    + '      id: PANEL_ID,\n'
+    + '      order: 0,\n'
+    + '      label: () => t(\'panel\'),\n'
+    + '      locale: NS,\n'
+    + '    }, PluginsPanelIcon))\n',
+    '    // TokensCowork: the sidebar 「插件」 row is the product market; this page is reached from Settings 「插件管理」.\n'
+    + '    void PluginsPanelIcon\n',
+    'sidebar row')
+}
+
 /**
- * pluginNavigation.selectTab：市场把插件页的默认标签设为「发现」（与 0.7 一致：侧栏「插件」每次打开都是市场）。
- * 面板关着时立即换；正开着时不动（免得把正在看「已安装」的人拉走），关闭后回到默认标签。
+ * 内置插件与产品层在官方列表里不给停用 / 卸载：按插件管理器自己的只读口径（management-required）标出，
+ * 开关与卸载按钮锁定并说明原因；更新仍由产品市场做（Host 侧不变）。
  */
-export function navigationSelectTab(source) {
-  let text = replaceOnce(source,
-    '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n',
-    '      /** Open the Plugins main list without opening a dialog or changing the current Session. */\n      openList(): void\n'
-    + '      /**\n'
-    + '       * TokensCowork: choose the tab the Plugins page opens on, without opening it. An open page stays where it is\n'
-    + '       * and returns to this tab once closed. The market makes Discover the default, as in 0.7.x.\n'
-    + '       * @param tab - `installed` or the id of a `plugins.tab` entry.\n'
-    + '       */\n'
-    + '      selectTab(tab: string): void\n',
-    'pluginNavigation type')
+export function lockBuiltins(store, locales, product) {
+  const builtins = JSON.stringify([...builtinPackages(product)])
+  let text = replaceOnce(store,
+    '      ...live?.readOnlyReason === undefined ? {} : { readOnlyReason: live.readOnlyReason },\n',
+    '      ...live?.readOnlyReason === undefined\n'
+    + '        ? TOKENSCOWORK_BUILTINS.includes(bundle.name) ? { readOnlyReason: \'management-required\' as const } : {}\n'
+    + '        : { readOnlyReason: live.readOnlyReason },\n',
+    'row read-only')
   text = replaceOnce(text,
-    '      yield ctx.layout.panelInfo.subscribe(() => {\n'
-    + "        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) instance.actions.setView({ kind: 'list' })\n"
-    + '      })\n',
-    "      // TokensCowork: the tab a closed Plugins page returns to (selectTab); 'installed' until a plugin chooses another.\n"
-    + "      let defaultTab = 'installed'\n"
-    + '      yield ctx.layout.panelInfo.subscribe(() => {\n'
-    + '        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID) {\n'
-    + "          instance.actions.setView({ kind: 'list' })\n"
-    + '          instance.actions.setTab(defaultTab)\n'
-    + '        }\n'
-    + '      })\n',
-    'panel close')
-  return replaceOnce(text,
-    '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n',
-    '      const disposeNavigation = ctx.reflect.provide(\'pluginNavigation\', {\n        openList,\n'
-    + '        selectTab: (tab: string) => {\n'
-    + '          defaultTab = tab\n'
-    + '          if (ctx.layout.panelInfo.getSnapshot().activePanelId === PANEL_ID) return\n'
-    + '          instance.actions.setTab(tab)\n'
-    + "          instance.actions.setView({ kind: 'list' })\n"
-    + '        },\n',
-    'pluginNavigation provide')
+    '    ...bundle.readOnlyReason === undefined ? {} : { readOnlyReason: bundle.readOnlyReason },\n    ...bundle.error',
+    '    // TokensCowork: the product layer and the built-in plugins stay on; the product market updates them.\n'
+    + '    ...bundle.readOnlyReason === undefined\n'
+    + '      ? TOKENSCOWORK_BUILTINS.includes(bundle.name) ? { readOnlyReason: \'management-required\' as const } : {}\n'
+    + '      : { readOnlyReason: bundle.readOnlyReason },\n'
+    + '    ...bundle.error',
+    'bundle read-only')
+  text = replaceOnce(text, '/**\n * The order the list shows packages in',
+    `/** TokensCowork: the product layer and the built-in plugins, which the person cannot switch off or remove. */\nconst TOKENSCOWORK_BUILTINS: readonly string[] = ${builtins}\n\n/**\n * The order the list shows packages in`,
+    'sortPackages')
+  let copy = replaceOnce(locales, "  reasonManagementRequired: '插件管理所需，不能停用或卸载',\n",
+    "  reasonManagementRequired: 'TokensCowork 运行所需，不能停用或卸载',\n", 'zh reason')
+  copy = replaceOnce(copy, "  reasonManagementRequired: 'Plugin management needs it; it cannot be switched off or uninstalled.',\n",
+    "  reasonManagementRequired: 'TokensCowork needs it; it cannot be switched off or uninstalled.',\n", 'en reason')
+  return { store: text, locales: copy }
+}
+
+/**
+ * 侧栏的「更多」菜单关闭（T0135 X1）；会话视图与右侧栏的「更多」保留，其中「浏览其他插件」打开产品市场。
+ * 没有侧栏菜单时，侧栏照常列出全部入口（SidebarRoot 只在有菜单时折叠未固定的入口）。
+ */
+export function entryMenus(source) {
+  const text = replaceOnce(source,
+    "  ctx.slots.inject('sidebar.panellist.actions', () => ctx.slots.register({\n"
+    + "    name: 'sidebar.panellist.actions', id: 'entry-customization', locale: 'entryCustomization',\n"
+    + "    inject: () => injected('sidebar'),\n"
+    + '  }, EntryMenuContent))\n',
+    '  // TokensCowork: no More menu under the sidebar entries; every entry stays in the sidebar.\n',
+    'sidebar menu')
+  return replaceOnce(text, "      ctx.get('pluginNavigation')?.openList()\n",
+    '      // TokensCowork: browsing plugins opens the product market.\n'
+    + `      ;(ctx.get as (name: string) => { selectPanel(id: string): void } | undefined)('layout')?.selectPanel('${MARKET_PANEL_ID}')\n`,
+    'browse plugins')
 }
 
 /**
@@ -156,28 +176,51 @@ export default [
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是插件页的「发现」标签，不再单独成卡片（也就不能在插件页被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）。',
+    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）；没有接入官方助手的 Computer Use 隐藏（T0135 X6）。',
     retireWhen: '不删除：产品只从自己的市场装插件。',
   },
   {
-    id: 'market.plugins-page-add-opens-discover',
-    phase: 'prepare',
-    upstream: ['harness'],
-    kind: 'customization',
-    files: { page: 'packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx' },
-    apply: ({ page }) => ({ page: addOpensDiscover(page) }),
-    why: '与 0.7.x 一致只从产品市场装插件：插件页「添加插件」打开「发现」，去掉 npm 包 / Git 仓库 / 本地目录安装入口。',
-    retireWhen: '上游插件页支持由产品配置隐藏安装方式后改用配置。',
-  },
-  {
-    id: 'market.plugins-page-select-tab',
+    id: 'market.plugins-page-sidebar-entry',
     phase: 'prepare',
     upstream: ['harness'],
     kind: 'customization',
     files: { index: 'packages/client/ui-plugin-manager/src/client/index.ts' },
-    apply: ({ index }) => ({ index: navigationSelectTab(index) }),
-    why: '与 0.7 一致，侧栏「插件」每次打开都是市场「发现」（T0132）；正在看「已安装」时不打断，关闭后回到「发现」。0.7.x 升级用户的重装提示也在这里（T0125 遗留 3）。',
-    retireWhen: '上游插件页支持由其他插件指定默认标签后改用官方接口。',
+    apply: ({ index }) => ({ index: noSidebarEntry(index) }),
+    why: '与 0.7 一致，侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；官方插件页（内置插件配置、实验性插件）只从设置「插件管理」进入（T0135 P2）。',
+    retireWhen: '上游侧栏支持由产品替换「插件」一行的目标后改用官方接口。',
+  },
+  {
+    id: 'market.plugins-page-no-add',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { page: 'packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx' },
+    apply: ({ page }) => ({ page: noAddPlugin(page) }),
+    why: '与 0.7 一致只从产品市场装插件（G15）：官方插件页不出现「添加插件」（npm 包 / Git 仓库 / 本地目录安装）。',
+    retireWhen: '上游插件页支持由产品配置隐藏安装入口后改用配置。',
+  },
+  {
+    id: 'market.plugins-page-builtins-locked',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: {
+      store: 'packages/client/ui-plugin-manager/src/client/manager-store.ts',
+      locales: 'packages/client/ui-plugin-manager/src/client/locales.ts',
+    },
+    apply: ({ store, locales }, { product }) => lockBuiltins(store, locales, product),
+    why: '产品层（@tokenscowork/desktop-product）与内置插件（登录、模型、市场等）在官方「已安装」里是可关的开关，关掉登录插件就没有登录、关掉产品层就回到官方行为；0.7 的内置插件页只读。按插件管理器自己的只读口径锁定开关与卸载，说明改为「TokensCowork 运行所需」（T0135 X7）。',
+    retireWhen: '上游支持由产品声明受保护的 bundle 后改用官方配置。',
+  },
+  {
+    id: 'market.sidebar-more-menu',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { index: 'packages/client/ui-entry-customization/src/client/index.ts' },
+    apply: ({ index }) => ({ index: entryMenus(index) }),
+    why: '用户 2026-12-11 定关掉侧栏「更多」（浏览更多插件 / 创建你的插件，T0135 X1）；会话视图与右侧栏的「更多」保留，其中「浏览其他插件」打开产品市场而不是官方插件页。',
+    retireWhen: '产品决定恢复侧栏「更多」时删除前半；上游「浏览插件」可配置目标后改用配置。',
   },
   {
     id: 'market.plugins-page-market-updates',

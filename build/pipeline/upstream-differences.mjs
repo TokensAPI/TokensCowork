@@ -330,7 +330,8 @@ export function validateFeatures(features, entryIds, catalogue) {
         }
         texts.push([where, point.upstream, point.ours, point.why, point.ifUpstream])
         // 上游原生满足、0.7 的问题不存在的差异点可以没有登记。
-        checkRefs(where, point.refs, { empty: vs?.status === 'upstream' || vs?.status === 'decide' || vs?.status === 'missing' })
+        // 实现不在本仓库这条分支上（如市场服务）时写 vs07.elsewhere，可以没有登记。
+        checkRefs(where, point.refs, { empty: ['upstream', 'decide', 'missing'].includes(vs?.status) || isText(vs?.elsewhere) })
       }
     }
     if (chapter.compat !== undefined) checkRows(`章 ${name} 的兼容性表`, chapter.compat.rows)

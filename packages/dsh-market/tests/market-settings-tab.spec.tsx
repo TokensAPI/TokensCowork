@@ -9,7 +9,10 @@ import type {
 } from '../src/api-types.js'
 import type { CatalogSnapshot } from '../src/contracts/generated/catalog-snapshot.js'
 import { MarketSettingsTab, type MarketSettingsTabProps } from '../src/client/MarketSettingsTab.js'
-import { MarketTab, type MarketTabProps } from '../src/client/MarketTab.js'
+import { MarketPage, type MarketPageProps } from '../src/client/MarketPage.js'
+
+/** The page as the sidebar row opens it: its first activation. */
+const page = (props: Record<string, unknown>) => ({ readLocale: () => 'en', useActivation: () => 1, ...props }) as unknown as MarketPageProps
 import {
   executeMarketOperation,
   mutateMarketSource,
@@ -1442,7 +1445,7 @@ describe('MarketSettingsTab', () => {
     expect(signal?.aborted).toBe(true)
   })
 
-  it('is the Plugins page Discover tab: Discover only, installed plugins open on the Installed tab', async () => {
+  it('is the sidebar 「插件」 page: Discover / Installed / Sources, installed plugins open on the official Plugins page', async () => {
     const installed = makeInstallableItem(firstSource, 'connect', 'Connect Center', '@tokensapi/dsh-connect', '2.10.2')
     vi.mocked(readMarketState).mockResolvedValue(enabledState)
     vi.mocked(readMarketCatalog).mockResolvedValue(catalogForSource(firstSource, [installed]))
@@ -1452,12 +1455,13 @@ describe('MarketSettingsTab', () => {
     }] })
     vi.mocked(readMarketPluginNotes).mockResolvedValue({ items: [] })
     const openPackage = vi.fn()
-    render(<MarketTab {...({ t, readLocale: () => 'en', openPackage } as unknown as MarketTabProps)} />)
+    render(<MarketPage {...page({ t, openPackage })} />)
 
+    // As in 0.7.x: the market's own title and views.
+    expect(screen.getByRole('heading', { name: en.title })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.sources })).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.installed })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: /Connect Center/u }))
-    // The page's own Installed tab manages what is installed; the market shows no view switch or sources.
-    expect(screen.queryByRole('button', { name: en.sources })).toBeNull()
-    expect(screen.queryByRole('button', { name: en.installed })).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: en.managePlugin }))
     expect(openPackage).toHaveBeenCalledWith('@tokensapi/dsh-connect')
     expect(readMarketMigration).toHaveBeenCalledOnce()
@@ -1485,7 +1489,7 @@ describe('MarketSettingsTab', () => {
       action: 'install', packageName: previewId.replace('preview-', ''), version: previewId.endsWith('report') ? '0.3.39' : '2.10.2',
       application: previewId.endsWith('report') ? 'restart-required' : 'applied',
     }))
-    render(<MarketTab {...({ t, readLocale: () => 'en', openPackage: vi.fn() } as unknown as MarketTabProps)} />)
+    render(<MarketPage {...page({ t, openPackage: vi.fn() })} />)
 
     const banner = (await screen.findByText(en.migrationTitle)).closest('[role="status"]') as HTMLElement
     expect(within(banner).getByText(/Connect Center, Report/u)).toBeTruthy()
@@ -1511,7 +1515,7 @@ describe('MarketSettingsTab', () => {
     vi.mocked(readMarketCatalog).mockResolvedValue(catalogForSource(firstSource, [connect]))
     vi.mocked(readMarketMigration).mockResolvedValue({ packages: [{ packageName: '@tokensapi/dsh-connect' }], handled: false })
     vi.mocked(settleMarketMigration).mockResolvedValue()
-    const view = render(<MarketTab {...({ t, readLocale: () => 'en', openPackage: vi.fn() } as unknown as MarketTabProps)} />)
+    const view = render(<MarketPage {...page({ t, openPackage: vi.fn() })} />)
     fireEvent.click(await screen.findByRole('button', { name: en.migrationDismiss }))
     await waitFor(() => { expect(screen.queryByText(en.migrationTitle)).toBeNull() })
     expect(settleMarketMigration).toHaveBeenCalledWith('dismissed')
@@ -1519,7 +1523,7 @@ describe('MarketSettingsTab', () => {
     view.unmount()
 
     vi.mocked(readMarketMigration).mockResolvedValue({ packages: [{ packageName: '@tokensapi/dsh-connect' }], handled: true })
-    render(<MarketTab {...({ t, readLocale: () => 'en', openPackage: vi.fn() } as unknown as MarketTabProps)} />)
+    render(<MarketPage {...page({ t, openPackage: vi.fn() })} />)
     await screen.findByRole('button', { name: /Connect Center/u })
     expect(screen.queryByText(en.migrationTitle)).toBeNull()
   })

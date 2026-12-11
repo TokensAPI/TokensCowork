@@ -41,7 +41,7 @@ import {
   readMoreMarketCatalog,
   setMarketInstallationEnabled,
 } from '../src/client/api.js'
-import { apply, DISCOVER_TAB_ID, inject, NS } from '../src/client/index.js'
+import { apply, inject, MARKET_PANEL_ID, NS } from '../src/client/index.js'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -321,7 +321,7 @@ describe('community market client registration', () => {
     expect(NS).toBe('community-market')
   })
 
-  it('registers its dictionaries, styles and one Plugins page tab, and no sidebar row or panel of its own', () => {
+  it('registers its dictionaries, styles, the sidebar 「插件」 row and the page it opens, and no Plugins page tab', () => {
     const test = testContext()
 
     apply(test.context)
@@ -331,12 +331,13 @@ describe('community market client registration', () => {
       'community-market: dictionaries',
       'community-market: styles',
     ])
-    expect(test.injections.map(value => value.name)).toEqual(['plugins.tab'])
+    expect(test.injections.map(value => value.name)).toEqual(['main', 'sidebar.panellist'])
     expect(test.registrations.map(value => value.spec)).toEqual([
-      expect.objectContaining({ name: 'plugins.tab', id: DISCOVER_TAB_ID, locale: NS }),
+      expect.objectContaining({ name: 'main', key: MARKET_PANEL_ID, locale: NS }),
+      expect.objectContaining({ name: 'sidebar.panellist', id: MARKET_PANEL_ID, order: 0, locale: NS }),
     ])
-    const [tab] = test.registrations.map(value => value.spec)
-    expect(typeof tab?.label).toBe('function')
-    expect((tab?.inject as () => { readLocale: () => string })().readLocale()).toBe('en')
+    const [page, row] = test.registrations.map(value => value.spec)
+    expect(typeof row?.label).toBe('function')
+    expect((page?.inject as () => { readLocale: () => string })().readLocale()).toBe('en')
   })
 })

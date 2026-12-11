@@ -56,6 +56,17 @@ export function pngSize(buffer) {
 
 const installerArtwork = ['brand', 'brand-2x', 'brand-dark', 'brand-dark-2x', 'uninstaller-sidebar']
 
+/**
+ * 自动化任务「推荐」里的「插件兼容检查」写的是「DSH 出新版本时」：产品界面不出现 DSH / DeepSeek（T0135 X3），
+ * 去掉这一条（其余 7 条保留）；上游列出全部推荐的用例同步去掉它。
+ */
+export function scheduleRecommendations(list, spec) {
+  let text = replaceOnce(list, "  { id: 'pluginCompat', Glyph: PluginCheckGlyph },\n", '', 'pluginCompat recommendation')
+  text = replaceOnce(text, 'IssueGlyph, NewspaperGlyph, PluginCheckGlyph,', 'IssueGlyph, NewspaperGlyph,', 'PluginCheckGlyph import')
+  const tests = replaceOnce(spec, "'issueScan', 'pluginCompat', 'topicTracking',", "'issueScan', 'topicTracking',", 'recommendation ids')
+  return { list: text, spec: tests }
+}
+
 /** 一轮执行中的状态「深度求索中 / Deep diving」是 DeepSeek 的品牌说法（中英两种语言；其他语言是普通措辞）。 */
 const TURN_STATUS_COPY = [
   ["'chat.deepDiving': '深度求索中'", "'chat.deepDiving': '正在思考中'"],
@@ -124,6 +135,19 @@ export default [
     apply: ({ locale }) => ({ locale: turnStatusCopy(locale) }),
     why: '运行状态「深度求索中 / Deep diving」是 DeepSeek 品牌说法（0.7.x 用户真机反馈过）；语言表按键注册，插件无法覆盖同一命名空间。',
     retireWhen: '不删除：产品措辞。',
+  },
+  {
+    id: 'brand.schedule-recommendations',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      list: 'packages/client/ui-schedule/src/client/ScheduleRecommendations.tsx',
+      spec: 'packages/client/ui-schedule/tests/task-manager-page.client.spec.tsx',
+    },
+    apply: ({ list, spec }) => scheduleRecommendations(list, spec),
+    why: '自动化任务的推荐模板保留（用户 2026-12-11 定），但「插件兼容检查」一条写「DSH 出新版本时 / 检查 DSH 有没有新版本」，是上游自己的产品；产品界面不出现 DSH / DeepSeek，去掉这一条（T0135 X3）。',
+    retireWhen: '上游推荐改为可配置或这条不再提 DSH 时删除。',
   },
   {
     id: 'brand.icons',
