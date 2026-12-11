@@ -17,6 +17,7 @@
     "product:check": "node build/build.mjs check",
     "product:package": "node build/build.mjs package",
     "product:verify-package": "node build/pipeline/packaged-verify.mjs",
+    "product:upstream-differences": "node build/pipeline/upstream-differences.mjs",
     "product:version-check": "bash scripts/set-version.sh --check",
     "test:build": "node --test --test-concurrency=1 \"build/**/*.test.mjs\"",
     "test:release:display": "node --test scripts/release-notes-display.test.mjs",
