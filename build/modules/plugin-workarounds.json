@@ -4,7 +4,7 @@
     {
       "id": "plugin.tokens-model-manager.context-window",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "TokensAPI 线路与已知模型的上下文窗口写死为 262144",
       "inputs": ["dsh"],
       "files": ["cordis.patch.yml", "dsh/index.js"],
@@ -27,7 +27,7 @@
     {
       "id": "plugin.tokens-model-manager.known-model-capacities",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "已知模型的输出上限写死为 32768",
       "inputs": ["dsh"],
       "files": ["dsh/index.js", "cordis.patch.yml"],
@@ -50,7 +50,7 @@
     {
       "id": "plugin.tokens-model-manager.claude-user-agent-proxy",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "Claude 模型经本机回环代理改写 User-Agent",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -72,7 +72,7 @@
     {
       "id": "plugin.tokens-model-manager.vision-bridge",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "文本模型的图片经视觉模型转述（视觉桥接）",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -93,7 +93,7 @@
     {
       "id": "plugin.tokens-model-manager.host-adapter-base",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "包装适配器继承宿主的 LlmAdapter 基类",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -115,7 +115,7 @@
     {
       "id": "plugin.tokens-model-manager.retry-policy",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "包装 provider 转发上游线路的重试策略并等待晚挂载的线路",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -136,7 +136,7 @@
     {
       "id": "plugin.tokens-model-manager.replay-state",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "把包装 provider 的回合重新标成上游线路以保留思考链状态",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -158,7 +158,7 @@
     {
       "id": "plugin.tokens-model-manager.credential-catalog-refresh",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "写入 Key 后主动刷新模型目录",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -180,7 +180,7 @@
     {
       "id": "plugin.tokens-model-manager.offline-model-replacement",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "正在用的模型下线时换回默认模型",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -201,7 +201,7 @@
     {
       "id": "plugin.tokens-model-manager.route-write-gate",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "线路写入期间暂缓模型调用",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -222,7 +222,7 @@
     {
       "id": "plugin.tokens-model-manager.single-route-catalog",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "一条线路声明完整目录并按主模型切换 api",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -244,7 +244,7 @@
     {
       "id": "plugin.tokens-model-manager.settings-api-shim",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "同时适配 DSH 0.1 与 0.2 的设置接口",
       "inputs": ["dsh"],
       "files": ["dsh/index.js"],
@@ -265,7 +265,7 @@
     {
       "id": "plugin.tokens-model-manager.composer-model-menu",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "输入框模型菜单只显示 TokensAPI 目录",
       "inputs": ["dsh"],
       "files": ["dsh/client.js"],
@@ -286,7 +286,7 @@
     {
       "id": "plugin.tokens-model-manager.fallback-route",
       "plugin": "tokens-model-manager",
-      "checkedVersion": "0.2.32",
+      "checkedVersion": "0.2.33",
       "title": "备用线路挂在 llm-pi-ai 内而不依赖 llm-deepseek",
       "inputs": ["dsh", "desktop"],
       "files": ["dsh/index.js"],
