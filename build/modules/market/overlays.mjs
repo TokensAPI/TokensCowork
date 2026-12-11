@@ -46,7 +46,11 @@ export function hiddenBundles(source, product) {
 
 /** 官方插件页不提供「添加插件」（npm 包 / Git / 本地目录）：插件只从产品市场装（G15）。 */
 export function noAddPlugin(source) {
-  return replaceOnce(source,
+  // The menu stays declared (recovery code may want it back); reference it so noUnusedLocals accepts the file.
+  const text = insertAfter(source, "const INSTALLED_TAB = 'installed'\n",
+    '// TokensCowork: the add-plugin menu is not offered (plugins come from the product market only).\nvoid AddPluginMenu\n',
+    'INSTALLED_TAB')
+  return replaceOnce(text,
     '                  {state.install.requestId === undefined\n'
     + '                    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />\n',
     '                  {/* TokensCowork: plugins are added from the product market (the sidebar 「插件」 page) only. */}\n'

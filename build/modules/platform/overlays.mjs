@@ -85,7 +85,78 @@ export function dropForeignNativeFiles(source) {
     'runtime file policy Koffi rule')
 }
 
+/**
+ * 公证等待有上限、可续接（IN3，0.7 product-notarize 的后继）：logged-notarytool 每次 wait 带 --timeout
+ * （TOKENSCOWORK_NOTARY_WAIT_TIMEOUT，默认 40m，低于打包作业超时）；续接的运行（TOKENSCOWORK_NOTARY_RESUME）
+ * 不再上传 App，等原提交并由 electron-notarize 钉票。辅助逻辑在 assets/tokenscowork-notary.mjs。
+ */
+export function boundedNotarytool(source) {
+  let text = insertAfter(source, "import { packagingErrorDetails, packagingStep } from './packaging-step.mjs'\n",
+    "import { boundedWaitArgs, resumedSubmission } from './tokenscowork-notary.mjs'\n", 'packaging-step import')
+  text = replaceOnce(text,
+    '  const artifact = basename(args[1])\n'
+    + '  const uploaded = await packagingStep(directory, `notarytool:upload:${artifact}`,\n'
+    + "    () => invoke(args.filter(arg => arg !== '--wait').concat('--no-wait')), credentials)\n",
+    '  const artifact = basename(args[1])\n'
+    + '  // TokensCowork: a resumed run waits for the saved App submission instead of uploading the same App again.\n'
+    + '  const resumed = resumedSubmission(artifact)\n'
+    + '  if (resumed !== undefined && directory) recordPackagingEvent(directory, { type: \'notary-resume\', artifact, submissionId: resumed })\n'
+    + '  const uploaded = resumed !== undefined ? JSON.stringify({ id: resumed }) : await packagingStep(directory, `notarytool:upload:${artifact}`,\n'
+    + "    () => invoke(args.filter(arg => arg !== '--wait').concat('--no-wait')), credentials)\n",
+    'upload')
+  return replaceOnce(text,
+    "      const output = await invoke(['wait', submission.id, ...authorization, '--output-format', 'json'])\n",
+    '      // TokensCowork: bounded below the packaging job\'s timeout, so a slow Apple fails the job and leaves the\n'
+    + '      // signed App and this submission id for a resumed run (release-desktop.yml).\n'
+    + "      const output = await invoke(boundedWaitArgs(['wait', submission.id, ...authorization, '--output-format', 'json']))\n",
+    'wait')
+}
+
+/** 续接的运行恢复失败运行保存的已签名 App（TOKENSCOWORK_MAC_RESUME_APP，ditto zip），不再重新打 --dir。 */
+export function resumeSignedApp(source) {
+  return replaceOnce(source,
+    '    await execute([\n'
+    + '      ...desktopElectronBuilderArguments(target, true),\n'
+    + "      '--config.mac.notarize=false',\n"
+    + '    ], electronBuilderEnv)\n',
+    '    // TokensCowork: a resumed notarization restores the signed App the failed run saved (same code directory\n'
+    + '    // hash, so the original submission\'s ticket staples to it) instead of building and signing a new one.\n'
+    + '    const resumeApp = process.env.TOKENSCOWORK_MAC_RESUME_APP\n'
+    + '    if (resumeApp) {\n'
+    + "      const appDirectory = join(buildPaths.artifacts, target.arch === 'arm64' ? 'mac-arm64' : 'mac')\n"
+    + '      rmSync(appDirectory, { recursive: true, force: true })\n'
+    + '      mkdirSync(appDirectory, { recursive: true })\n'
+    + "      const { execFileSync } = await import('node:child_process')\n"
+    + "      execFileSync('/usr/bin/ditto', ['-x', '-k', resumeApp, appDirectory], { stdio: 'inherit' })\n"
+    + "      if (journal) recordPackagingEvent(journal, { type: 'notary-resume-app', directory: appDirectory })\n"
+    + '    } else {\n'
+    + '      await execute([\n'
+    + '        ...desktopElectronBuilderArguments(target, true),\n'
+    + "        '--config.mac.notarize=false',\n"
+    + '      ], electronBuilderEnv)\n'
+    + '    }\n',
+    'signed directory build')
+}
+
 export default [
+  {
+    id: 'platform.notary-resume',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      helper: { path: 'apps/desktop/scripts/tokenscowork-notary.mjs', optional: true },
+      notarytool: 'apps/desktop/scripts/logged-notarytool.mjs',
+      packageTarget: 'apps/desktop/scripts/package-target.ts',
+    },
+    apply: ({ notarytool, packageTarget }) => ({
+      helper: readFileSync(resolve(assets, 'tokenscowork-notary.mjs'), 'utf8'),
+      notarytool: boundedNotarytool(notarytool),
+      packageTarget: resumeSignedApp(packageTarget),
+    }),
+    why: '0.7.x 的 macOS 公证超时后能按原提交续等、不用重新打包（IN3，用户 2026-12-11 定移植）。官方流程的 notarytool wait 不设上限，Apple 慢时一直等到打包作业超时被取消，签好的 App 和提交编号一起丢失。这里给每次 wait 加上限（默认 40m，低于作业的 150 分钟），失败时发布工作流保存已签名 App 与 App 提交编号；续接运行恢复同一个 App、等原提交、钉票，DMG 与更新清单照常重新生成并公证。',
+    retireWhen: '上游打包流程自己支持公证超时后按原提交续接时删除。',
+  },
   {
     id: 'platform.system-proxy',
     phase: 'prepare',

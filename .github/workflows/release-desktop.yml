@@ -7,6 +7,9 @@ name: 发布 · 桌面应用
 # 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
 # build：发 0.8.x 预发布（GitHub Pre-release，后台「版本发布」默认草稿）；promote 仍拒绝，
 # 转正式版要用户点头后再开放。
+# macOS 公证续接（IN3）：每次 notarytool wait 有上限（notary_wait_timeout，默认 40m），超时或取消时 macOS 作业上传
+# notary-recovery-<target>（已签名 App + App 提交编号）；用同一提交再跑一次并填 notary_resume_run=<原运行 ID>，
+# 就恢复那个 App、等原提交、钉票，DMG 与更新清单照常重新生成并公证，构建号沿用原运行。
 
 on:
   workflow_dispatch:
@@ -20,6 +23,15 @@ on:
       tag:
         description: '目标版本（0.8 线不使用，版本取 VERSION）'
         required: false
+        type: string
+      notary_resume_run:
+        description: 'macOS 公证续接：填公证超时失败的原运行 ID（同一提交、同一操作）；平时留空'
+        required: false
+        type: string
+      notary_wait_timeout:
+        description: '每次等待 Apple 公证的上限（如 40m；演练续接路径时可填 1m 让它超时）'
+        required: false
+        default: 40m
         type: string
 
 permissions:
@@ -67,6 +79,8 @@ jobs:
       - name: 检查 · 版本、构建代码测试与覆盖体检
         id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bash scripts/set-version.sh --check
@@ -74,7 +88,21 @@ jobs:
           # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
           node build/build.mjs doctor
           version="$(cat VERSION | tr -d '\r\n')"
-          if [[ "${{ inputs.operation }}" == "build" ]]; then
+          resume_run="${{ inputs.notary_resume_run }}"
+          if [[ -n "${resume_run}" ]]; then
+            # 续接公证：同一提交、同一操作；构建号沿用原运行（App 里写着它，原提交的票据只对那个 App 有效）。
+            [[ "${resume_run}" =~ ^[0-9]+$ ]] || { echo "notary_resume_run must be a run id" >&2; exit 1; }
+            source_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${resume_run}" --jq '.head_sha')"
+            source_path="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${resume_run}" --jq '.path')"
+            [[ "${source_sha}" == "${GITHUB_SHA}" ]] || { echo "run ${resume_run} built ${source_sha}, this run is ${GITHUB_SHA}" >&2; exit 1; }
+            [[ "${source_path}" == ".github/workflows/release-desktop.yml" ]] || { echo "run ${resume_run} is not a desktop release run" >&2; exit 1; }
+          fi
+          if [[ -n "${resume_run}" && "${{ inputs.operation }}" != "build" ]]; then
+            created="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${resume_run}" --jq '.run_started_at')"
+            number="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${resume_run}" --jq '.run_number')"
+            stamp="$(date -u -d "${created}" +%Y%m%d)"
+            if [[ "${version}" == *-* ]]; then build_version="${version}.${stamp}.${number}"; else build_version="${version}-test.${stamp}.${number}"; fi
+          elif [[ "${{ inputs.operation }}" == "build" ]]; then
             # 发布：应用版本 = 产品版本 = 标签，更新源与差分按它比较。
             build_version="${version}"
           else
@@ -162,15 +190,64 @@ jobs:
             xcodebuild -version || true
           fi
 
-      - name: 构建 · 装配、安装、打包与安装包核对
+      - name: 准备 · 恢复公证超时的原 App（续接）
+        if: runner.os == 'macOS' && inputs.notary_resume_run != ''
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          recovery="${RUNNER_TEMP}/notary-recovery"
+          gh run download "${{ inputs.notary_resume_run }}" --repo "${GITHUB_REPOSITORY}" --name "notary-recovery-${{ matrix.target }}" --dir "${recovery}"
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            const want = { commit: process.argv[2], buildVersion: process.argv[3], target: process.argv[4] }
+            for (const [k, v] of Object.entries(want)) if (r[k] !== v) { console.error(`recovery ${k} is ${r[k]}, expected ${v}`); process.exit(1) }
+          ' "${recovery}/recovery.json" "${GITHUB_SHA}" "${{ needs.metadata.outputs.build_version }}" "${{ matrix.target }}"
+          test "$(shasum -a 256 "${recovery}/app.zip" | cut -d' ' -f1)" = "$(node -p 'require(process.argv[1]).appSha256' "${recovery}/recovery.json")"
+          echo "TOKENSCOWORK_MAC_RESUME_APP=${recovery}/app.zip" >> "${GITHUB_ENV}"
+          echo "TOKENSCOWORK_NOTARY_RESUME=${recovery}/recovery.json" >> "${GITHUB_ENV}"
+          echo "resuming App submission $(node -p 'require(process.argv[1]).appSubmissionId' "${recovery}/recovery.json") from run ${{ inputs.notary_resume_run }}"
+
+      - name: 构建 · 装配、安装、打包与安装包核对
+        id: package
+        shell: bash
+        env:
+          TOKENSCOWORK_NOTARY_WAIT_TIMEOUT: ${{ inputs.notary_wait_timeout || '40m' }}
           APPLE_CERT_BASE64: ${{ runner.os == 'macOS' && secrets.APPLE_CERT_BASE64 || '' }}
           APPLE_CERT_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERT_PASSWORD || '' }}
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           APPLE_APP_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: node build/build.mjs package --target "${{ matrix.target }}" --build-version "${{ needs.metadata.outputs.build_version }}"
+
+      - name: 报告 · 保存公证续接包（App 已签名、提交编号）
+        if: runner.os == 'macOS' && (failure() || cancelled()) && steps.package.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find .build/official/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts -maxdepth 2 -name 'TokensCowork.app' -type d | head -n 1)"
+          journal="$(ls -t .build/official/apps/desktop/.desktop-build/packaging-runs/*/events.jsonl 2>/dev/null | head -n 1 || true)"
+          if [[ -z "${app}" || -z "${journal}" ]]; then echo "no signed App or packaging journal to save (failed before signing)"; exit 0; fi
+          submission="$(node .build/official/apps/desktop/scripts/tokenscowork-notary.mjs journal "${journal}")"
+          if [[ -z "${submission}" ]]; then echo "the App was never submitted to Apple; nothing to resume"; exit 0; fi
+          out=".build/notary-recovery"; mkdir -p "${out}"
+          ditto -c -k --keepParent "${app}" "${out}/app.zip"
+          node -e '
+            const [file, commit, buildVersion, target, appSubmissionId, appSha256] = process.argv.slice(1)
+            require("fs").writeFileSync(file, JSON.stringify({ commit, buildVersion, target, appSubmissionId, appSha256 }, null, 2) + "\n")
+          ' "${out}/recovery.json" "${GITHUB_SHA}" "${{ needs.metadata.outputs.build_version }}" "${{ matrix.target }}" "${submission}" "$(shasum -a 256 "${out}/app.zip" | cut -d' ' -f1)"
+          cat "${out}/recovery.json"
+          echo "Resume: gh workflow run release-desktop.yml --ref ${GITHUB_REF_NAME} -f operation=${{ inputs.operation }} -f notary_resume_run=${GITHUB_RUN_ID}" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: 报告 · 上传公证续接包
+        if: runner.os == 'macOS' && (failure() || cancelled()) && hashFiles('.build/notary-recovery/recovery.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: notary-recovery-${{ matrix.target }}
+          path: .build/notary-recovery/
+          retention-days: 7
+          compression-level: 0
 
       - name: 检查 · macOS 签名、公证票据与 Gatekeeper
         if: runner.os == 'macOS'

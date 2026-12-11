@@ -1602,17 +1602,17 @@
               "requirements": [
                 "B4"
               ],
-              "upstream": "官方签名公证流程在打包中一次等完，超时整次失败。",
-              "ours": "（0.7）保存 Apple 提交编号，恢复工作流续接。",
+              "upstream": "官方签名公证流程在打包里一次等完，notarytool wait 不设上限；Apple 慢时等到打包作业超时被取消，签好的 App 和提交编号一起丢失。",
+              "ours": "每次等待有上限（默认 40m，低于作业的 150 分钟）；超时或取消时 macOS 作业上传 notary-recovery-<目标>（已签名 App + App 提交编号）。用同一提交再跑「发布 · 桌面应用」并填 notary_resume_run=<原运行 ID>：恢复那个 App、等原提交、钉票，DMG 与更新清单照常重新生成并公证，构建号沿用原运行。",
               "why": "Apple 公证偶尔很慢，重新打包要 35–50 分钟。",
               "ifUpstream": "产品发布要求。",
-              "refs": [],
+              "refs": [
+                "platform.notary-resume"
+              ],
               "vs07": {
-                "status": "missing",
-                "how": "用户 12-11 定移植，T0135 未完成：官方流程的 notarytool wait 不设上限，Apple 慢时一直等到作业超时（150 分钟）被取消，签好的 App 与提交编号随作业丢失。",
-                "gap": "没有「保存提交编号与已签名 App → 超时后按原提交续等、钉票、出 DMG / 更新清单」的路径；查询工作流只检出 release/0.7。",
-                "fix": "① 覆盖 logged-notarytool 的 wait 加上限（低于作业超时），超时即失败；② release-desktop.yml macOS 作业在失败 / 取消时上传恢复包（已签名 App、packaging-runs 日志里的 notary-submission 编号、版本 / 提交 / 架构）；③ 查询 / 恢复工作流按 0.8 布局检出，恢复 = 等原提交 Accepted → stapler staple → electron-builder --prepackaged 出 DMG 与 latest-mac.yml → 安装包核对 → 按发布作业的附件名上传。需要一次 macOS 演练验证，本单不跑 build。",
-                "effort": "约 1 天 + 一次 macOS 演练"
+                "status": "aligned",
+                "how": "覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。",
+                "evidence": "用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple：续接不重传 App、等原提交、DMG 照常提交）；macOS 演练结果见 T0135 回执。"
               }
             },
             {
@@ -1757,6 +1757,14 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-11",
+          "version": "0.8.1（官方底座）",
+          "text": "T0135：[[IN3]] 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接。",
+          "points": [
+            "IN3"
+          ]
+        },
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
