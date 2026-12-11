@@ -5,8 +5,8 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { AnchorError, replaceOnce, runOverlays, validateOverlays } from './overlay-engine.mjs'
 
-const base = { module: 'platform', phase: 'prepare', upstream: ['harness'], kind: 'workaround', why: 'fixture', retireWhen: 'fixture' }
-const overlay = (name, fields) => ({ ...base, id: `platform.${name}`, ...fields })
+const base = { module: 'runtime', phase: 'prepare', upstream: ['desktop'], kind: 'workaround', why: 'fixture', retireWhen: 'fixture' }
+const overlay = (name, fields) => ({ ...base, id: `runtime.${name}`, ...fields })
 
 function stageWith(t, files) {
   const stage = mkdtempSync(resolve(tmpdir(), 'overlay-engine-'))
@@ -34,7 +34,7 @@ test('a failed anchor names the overlay and target, and nothing in the phase is 
   await assert.rejects(runOverlays('prepare', { stage, overlays: [
     overlay('ok', { files: { file: 'a.ts' }, apply: append(' patched') }),
     overlay('broken', { files: { file: 'b.ts' }, apply: append(' patched') }),
-  ] }), /^Error: \[platform\.broken\] b\.ts: fixture：锚点应出现 1 次，实际 0 次/)
+  ] }), /^Error: \[runtime\.broken\] b\.ts: fixture：锚点应出现 1 次，实际 0 次/)
   assert.equal(readFileSync(resolve(stage, 'a.ts'), 'utf8'), 'anchor')
 })
 
@@ -47,9 +47,9 @@ test('audit mode classifies changed, unchanged, failed and skipped overlays with
     overlay('disabled', { when: () => false, files: { file: 'a.ts' }, apply: append(' never') }),
   ] })
   assert.deepEqual(results.map(result => [result.id, result.status]), [
-    ['platform.effective', 'changed'], ['platform.obsolete', 'unchanged'], ['platform.broken', 'failed'], ['platform.disabled', 'skipped'],
+    ['runtime.effective', 'changed'], ['runtime.obsolete', 'unchanged'], ['runtime.broken', 'failed'], ['runtime.disabled', 'skipped'],
   ])
-  assert.match(results[2].error, /\[platform\.broken\] c\.ts/)
+  assert.match(results[2].error, /\[runtime\.broken\] c\.ts/)
   assert.equal(readFileSync(resolve(stage, 'a.ts'), 'utf8'), 'anchor x')
 })
 
@@ -68,6 +68,6 @@ test('JSON targets round-trip as objects and staging paths cannot escape', async
 test('registry validation rejects ambiguous or undocumented entries', () => {
   assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, copy: [] })]), /只能有一个/)
   assert.throws(() => validateOverlays([overlay('x', { files: { file: 'a' }, apply: x => x, why: '' })]), /缺少 why/)
-  assert.throws(() => validateOverlays([overlay('x', { id: 'market.x', files: { file: 'a' }, apply: x => x })]), /platform\./)
+  assert.throws(() => validateOverlays([overlay('x', { id: 'market.x', files: { file: 'a' }, apply: x => x })]), /runtime\./)
   assert.throws(() => replaceOnce('a a', 'a', 'b', 'label'), AnchorError)
 })

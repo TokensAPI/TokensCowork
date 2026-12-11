@@ -1,5 +1,5 @@
 {
-  "productVersion": "0.8.1",
+  "productVersion": "0.7.24",
   "items": [
     {
       "id": "tokens-version-updates",
@@ -17,8 +17,8 @@
       "displayName": "Tokens Cowork UI",
       "summary": "为 Tokens Cowork 提供品牌视觉、主题皮肤、技能入口和侧栏界面扩展。",
       "repository": "https://github.com/TokensAPI/dsh-tokensapi-ui.git",
-      "version": "0.2.32-rc.1",
-      "commit": "50d1bb14d992ebcb3d4352918cf60906e817df49",
+      "version": "0.2.31",
+      "commit": "5edcb0154db4abcfe1439767c5f110df11ff24f3",
       "category": "builtin"
     },
     {
@@ -28,7 +28,7 @@
       "summary": "用自己的浏览器登录 TokensAPI 账户，并自动配置账户下的 API Key 供模型插件共用。",
       "repository": "https://github.com/TokensAPI/tokens_DshLogin_code.git",
       "version": "0.1.14",
-      "commit": "3978410d732b461fa10a6328e8dc3bc9013f1053",
+      "commit": "f527e8774aae2092c9ecd15baf7757fbee8d67f0",
       "category": "builtin"
     },
     {
@@ -38,7 +38,7 @@
       "summary": "统一管理 TokensAPI API Key、主模型与文本视觉桥接，并同步当前会话模型。",
       "repository": "https://github.com/TokensAPI/tokens_DshModelManager_code.git",
       "version": "0.2.32",
-      "commit": "f6cea555af806ece2c7cfef8d552d20e58ee7e3d",
+      "commit": "b3cfe6a575319ffec10fea4b937e0e1d2eaaf84a",
       "category": "builtin"
     },
     {
@@ -48,7 +48,7 @@
       "summary": "为原生 web_search 提供免额外 API Key 的多引擎联网搜索与自动回退。",
       "repository": "https://github.com/sobermh/tokens_DshWebSearch_code.git",
       "version": "0.2.5",
-      "commit": "03432778f12e08b3808940ec08409c9c4d03ca7a",
+      "commit": "8a9d849c02a5ff7099f908d0c4645e008724128f",
       "category": "builtin"
     },
     {
@@ -68,7 +68,7 @@
       "summary": "使用 TokensAPI 对话时，在后台把会话日志上传到 TokensCowork 服务，与模型请求和其他插件解耦，可在设置中关闭。",
       "repository": "https://github.com/TokensAPI/tokens_DshSessionLog_code.git",
       "version": "0.1.4",
-      "commit": "0ccc0826cce5c405af158458bac7d0a51ab9d705",
+      "commit": "16cd303a4d11bacf61489a94f27670659d30332b",
       "category": "builtin"
     }
   ]

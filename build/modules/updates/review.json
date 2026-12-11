@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "reviewedAt": "2026-10-20",
+  "reviewNote": "2026-10-12 按当前固定 Desktop/DSH/插件复查：逐项在原始输入上确认覆盖仍生效或已删除，独立 staging 装配输出与此前一致。安装、编译后的真实 GUI、签名与跨平台验收不由本地结果代替。",
+  "baseline": {
+    "desktop": "6a63b9730b82cf4e858b9a11ac9783da9a5a0c3a",
+    "dsh": null,
+    "plugins": {
+      "tokens-version-updates": {
+        "commit": "afac14c57e53e7bc49f12aee8d5f628d52e56052",
+        "version": "0.2.1",
+        "artifact": null
+      }
+    }
+  },
+  "evidence": [
+    {
+      "overlays": [
+        "updates.tray-command-id"
+      ],
+      "verified": "2026-09-14：57 项外层测试通过；实际插件注册片段和 Desktop 顶部菜单分发代码复现旧版失败，修复后与托盘复用同一调用，禁用/错误传播、幂等与漂移回归通过。实际 staging 插件验证正常检查、模拟断网结果和恢复后检查；完整 Profile 加载及 ID/文案门禁通过。未执行真实下载安装或重新发布。"
+    },
+    {
+      "overlays": [
+        "updates.disable-official",
+        "updates.profile-menu-check",
+        "updates.release-source"
+      ],
+      "verified": "test:build updates 含纯净/产品菜单谓词行为及 Release 配置；Profile 菜单与 staging-branding-verify、真实下载/回退/安装仍需验收。"
+    },
+    {
+      "overlays": [
+        "updates.disable-official",
+        "updates.profile-menu-check",
+        "updates.tray-command-id"
+      ],
+      "verified": "2026-10-20：随 v0.7.0（Desktop 2.0.18 / DSH 0.2.1-rc.2）复查。overlay-doctor --doctor 全量 0 失效 0 可删；build.mjs check 19 步全过（装配、immutable 安装、运行时补丁、压缩/RPC smoke、插件编译与裁剪、许可证、Fabric/Market 检查、配置、Desktop 编译、typecheck、closure/CLI/Loader/Profile 校验、品牌门禁）；构建代码回归 216 项通过。安装包的真机安装与演练构建另记。"
+    },
+    {
+      "overlays": [
+        "updates.profile-menu-check",
+        "updates.tray-command-id",
+        "updates.release-source"
+      ],
+      "verified": "2026-10-21：更新插件 pin 换到 0.1.2（0304f85，去掉停发的 dsh-invariants、修复 DSH 0.2 上侧栏下载按钮渲染即崩）。产品锁随之刷新（dsh-invariants 条目消失）、runtime 模块删除 DISCONTINUED_DSH_PACKAGES 兜底；overlay-doctor --doctor 60 条生效、0 失效、0 可删（tray-command-id 在 0.1.2 的 index.js 上锚点仍命中）；test:build 144 项通过。完整 build.mjs check 与安装包验收随下一次发版。"
+    }
+    ,{
+      "overlays": [
+        "updates.manual-check-notes-source",
+        "updates.manual-check-notes"
+      ],
+      "verified": "2026-10-26：用户反馈「检查更新」弹窗只有版本号。查实弹窗不是更新插件画的——插件跑在宿主进程里，import('electron') 拿不到 dialog（宿主以 electron-as-node 运行），于是走 index.js 的回退 adapter.showManualCheckResult(result)，由宿主用 native-dialog-copy 的文案显示，插件 0.1.5 查到的发布说明被丢掉；宿主 updates 适配器形状固定、无通用弹窗入口，故插件侧挂 notesText、宿主侧显示。用例以固定的上游 electron-runtime.ts 与插件 index.js 为输入，真跑注入的 withReleaseNotes（有正文才接，空白/非字符串按没有处理），两处锚点漂移各报错一次。test:build 185 项、overlay-doctor --check、staging Desktop typecheck 通过；真机弹窗观感随本版验收。"
+    }
+  ]
+}

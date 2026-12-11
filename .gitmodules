@@ -1,3 +1,6 @@
+[submodule "desktop"]
+	path = desktop
+	url = https://github.com/anywhere-labs/deepseek-harness-desktop.git
 [submodule "tokens-version-updates"]
 	path = plugins/tokens_DshVersionUpdates_code
 	url = https://github.com/sobermh/tokens_DshVersionUpdates_code.git
@@ -19,6 +22,3 @@
 [submodule "tokens-session-log"]
 	path = plugins/tokens_DshSessionLog_code
 	url = https://github.com/TokensAPI/tokens_DshSessionLog_code.git
-[submodule "deepseek-harness"]
-	path = deepseek-harness
-	url = https://github.com/deepseek-ai/deepseek-harness.git

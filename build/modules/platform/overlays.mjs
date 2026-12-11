@@ -1,137 +1,272 @@
-/* platform：与产品身份无关的平台与安装器调整。 */
-import { readFileSync } from 'node:fs'
+/* ====================================================================
+ * platform 覆盖登记表
+ * 系统代理回退、Windows ACL 启动链与安装器、打包身份与 macOS 单架构签名。
+ * ==================================================================== */
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { insertAfter, insertBefore, replaceOnce } from '../../pipeline/anchors.mjs'
+import { desktopFiles as d, installedOverlay } from '../../pipeline/stage-targets.mjs'
+import {
+  alignFsExtArchitecture,
+  alignMacEntitlementArchitecture,
+  alignMacReleaseChecks,
+  alignMacReleaseVerification,
+  alignPackagedAgentsAnywhereCheck,
+  configureDesktopPackage,
+} from './desktop-packaging-overlay.mjs'
+import { bridgeDesktopSystemProxy, bridgeWebFetchSystemProxy } from './system-proxy-overlay.mjs'
+import { addWindowsAclHostConsole, addWindowsAclInfrastructureFuse, alignWindowsAclConsoleSpec } from './windows-acl-overlay.mjs'
+import { addWindowsInstallerGuard, pinNsisResources } from './windows-installer-overlay.mjs'
+import { configureWindowsStorePackage, skipAppUserModelIdInStorePackage, storeManifestTemplate } from './windows-store-overlay.mjs'
 
-const uninstall = 'apps/desktop/installer/uninstall.nsh'
-const devtools = 'packages/experimental/inspector/scripts/build-devtools.ts'
-const desktopMain = 'apps/desktop/src/main.ts'
-const assets = resolve(import.meta.dirname, 'assets')
-/** 随 check 运行：上游代理客户端经系统代理桥按 URL 走系统选的代理。 */
-export const SYSTEM_PROXY_SPEC = 'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts'
+const asset = (...parts) => resolve(import.meta.dirname, ...parts)
 
-/**
- * Desktop 启动宿主前，把系统代理桥（system-proxy-bridge.ts）作为 HTTP(S)_PROXY 交给宿主环境；
- * 用户自己设了代理变量（环境或 Harness 目录 .env）时不动。
- */
-export function bridgeSystemProxy(source) {
-  let text = insertAfter(source, "import { resolveDesktopPaths } from './paths.ts'\n",
-    "import { startSystemProxyBridge, systemProxyEnvironment, type SystemProxyBridge } from './system-proxy-bridge.ts'\n",
-    'paths import')
-  return replaceOnce(text,
-    '  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }\n',
-    '  // TokensCowork: the Host follows the operating system\'s proxy (PAC included) through a loopback bridge that asks\n'
-    + '  // Chromium per URL, unless the person set HTTP(S)_PROXY / ALL_PROXY themselves (system-proxy-bridge.ts).\n'
-    + '  let systemProxyBridge: Promise<SystemProxyBridge> | undefined\n'
-    + '  const prepareHostEnvironment = async (): Promise<void> => {\n'
-    + '    hostEnvironment = await systemProxyEnvironment(await loginShell, {\n'
-    + '      home: process.env.DSH_HOME,\n'
-    + '      start: () => systemProxyBridge ??= startSystemProxyBridge({\n'
-    + '        resolveProxy: url => session.defaultSession.resolveProxy(url),\n'
-    + '        warn: (message) => { console.warn(`TokensCowork ${message}`) },\n'
-    + '      }),\n'
-    + '      log: (message) => { console.info(`TokensCowork ${message}`) },\n'
-    + '    })\n'
-    + '  }\n',
-    'prepareHostEnvironment')
-}
-
-/** 卸载只删程序本身：Electron 用户数据与更新缓存一律保留（与 0.7.x 一致，Harness 目录上游本就不删）。 */
-export function keepUserDataOnUninstall(source) {
-  return insertBefore(source,
-    '  ; The installer runs an older uninstaller with /KEEP_APP_DATA when replacing it from another directory.\n',
-    '  ; TokensCowork: uninstalling keeps all user data (Electron user data and updater cache), like 0.7.x.\n'
-    + '  ; Removing it is the user\'s explicit choice outside the uninstaller.\n'
-    + '  Return\n',
-    'un.CleanData')
-}
-
-/** Windows 上 Defender 扫描刚写出的上千个文件时目录改名会短暂 EPERM，按安装器同样的做法重试。 */
-export function retryDevtoolsRename(source) {
-  return replaceOnce(source, '    await rename(temporary, output)\n',
-    '    // TokensCowork: Windows Defender scanning the fresh files makes this rename fail with EPERM for a few\n'
-    + '    // seconds; retry like the installer\'s directory promotion does (EPERM/EBUSY/EACCES, growing delay).\n'
-    + '    for (let attempt = 1; ; attempt++) {\n'
-    + '      try {\n'
-    + '        await rename(temporary, output)\n'
-    + '        break\n'
-    + '      } catch (error) {\n'
-    + '        const code = (error as NodeJS.ErrnoException).code\n'
-    + '        if (attempt >= 20 || (code !== \'EPERM\' && code !== \'EBUSY\' && code !== \'EACCES\')) throw error\n'
-    + '        await new Promise(done => setTimeout(done, 250 * attempt))\n'
-    + '      }\n'
-    + '    }\n',
-    'DevTools directory rename')
-}
-
-/**
- * 上游 runtime-file-policy 已按目标剔除 LibreOffice 引擎与 node-pty prebuilds，但漏了两处按平台分目录、
- * 运行时只按 `${process.platform}-${process.arch}` 取一个的原生文件：libreoffice-kit 的
- * frame-forwarding prebuilds（四个平台全带）与 node-pty 自带 ConPTY 的 win10-<arch> 目录（Windows 两个架构全带）。
- * 规则加在上游复制过滤里，运行时描述文件（desktop-runtime.json）在复制之后生成，封存的就是剔除后的树。
- */
-export function dropForeignNativeFiles(source) {
-  return insertBefore(source, "  if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'\n",
-    '  // TokensCowork: frame-forwarding loads prebuilds/${process.platform}-${process.arch} only; node-pty starts the\n'
-    + '  // bundled ConPTY of its own architecture only. Other platforms and architectures are dead weight in the installer.\n'
-    + "  if (name === '@deepseek-ai/libreoffice-kit' && entry.startsWith('frame-forwarding/prebuilds/')) {\n"
-    + "    const platform = entry.split('/')[2]\n"
-    + "    if (platform !== undefined && platform !== `${target.platform}-${target.arch}`) return 'frame-forwarding other platform'\n"
-    + '  }\n'
-    + "  if (name === 'node-pty' && target.platform === 'win32') {\n"
-    + '    const conpty = /^third_party\\/conpty\\/(?:[^/]+\\/)*?win10-([^/]+)(?:\\/|$)/u.exec(entry)\n'
-    + "    if (conpty !== null && conpty[1] !== target.arch) return 'node-pty ConPTY other architecture'\n"
-    + '  }\n',
-    'runtime file policy Koffi rule')
-}
+/** MSIX 商店包图标：assets/windows/store/ 下全部 PNG（generate.mjs 从品牌图标生成，入库）。 */
+const STORE_ASSETS = readdirSync(asset('assets/windows/store')).filter(name => name.endsWith('.png')).sort()
 
 export default [
   {
-    id: 'platform.system-proxy',
+    id: 'platform.system-proxy-bridge',
     phase: 'prepare',
-    upstream: ['harness'],
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { main: d.main, supervisor: d.hostProcess, host: d.hostProcessEntry },
+    apply: ({ main, supervisor, host }) => ({
+      main: bridgeDesktopSystemProxy(main, 'main'),
+      supervisor: bridgeDesktopSystemProxy(supervisor, 'supervisor'),
+      host: bridgeDesktopSystemProxy(host, 'host'),
+    }),
+    why: '主进程、supervisor 与隔离 Host 之间建立按 URL 查询 Electron 系统代理的通道，供 web-fetch 回退使用。',
+    retireWhen: '随 platform.web-fetch-proxy-fallback 一起移除。',
+  },
+  {
+    id: 'platform.mac-adhoc-sign',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    copy: [[asset('mac-adhoc-sign.ts'), 'dsh-plugin-desktop/scripts/mac-unsigned-after-pack.ts']],
+    why: '无正式签名凭据时，替换上游 afterPack 回调为 ad-hoc 签名。',
+    retireWhen: '上游提供等效的未签名打包接口后复用。',
+  },
+  {
+    id: 'platform.mac-entitlements-plist',
+    phase: 'prepare',
+    upstream: ['dsh'],
+    kind: 'compatibility',
+    // macos-entitlements：应用与 Helper 的签名；jit / node-x64：2.0.18 起给解释器载荷里的 Node 二进制签名（sign-runtime.ts）。
+    copy: ['macos-entitlements.plist', 'jit-entitlements.plist', 'node-x64-entitlements.plist'].map(file => [
+      resolve(import.meta.dirname, '../../..', 'desktop/deepseek-harness/apps/desktop/scripts', file),
+      `deepseek-harness/apps/desktop/scripts/${file}`,
+    ]),
+    why: '上游 mac 打包配置与解释器载荷签名都把 entitlements 指向同级 Harness 仓库，而 staging 不复制 Harness；按原路径放入清单，codesign 才能读到。',
+    retireWhen: '上游把 entitlements 清单移回 dsh-plugin-desktop 内部后移除。',
+  },
+  {
+    id: 'platform.harness-primary-runtime-lock',
+    phase: 'prepare',
+    upstream: ['dsh'],
+    kind: 'compatibility',
+    copy: [
+      [resolve(import.meta.dirname, '../../..', 'desktop/deepseek-harness/scripts/primary-runtime/lock.json'), 'deepseek-harness/scripts/primary-runtime/lock.json'],
+      [resolve(import.meta.dirname, '../../..', 'desktop/deepseek-harness/scripts/primary-runtime/smoke.py'), 'deepseek-harness/scripts/primary-runtime/smoke.py'],
+    ],
+    why: '2.0.18 起随包分发 Python/Node 解释器载荷，准备脚本从同级 Harness 读 primary-runtime/lock.json 与 smoke.py，而 staging 不复制 Harness；按原路径放入这两个文件。',
+    retireWhen: '上游把解释器锁文件移进 dsh-plugin-desktop 后移除。',
+  },
+  {
+    id: 'platform.windows-acl-assets',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'workaround',
+    copy: [
+      [asset('assets/windows/acl/host-console.ts'), 'dsh-plugin-desktop/src/windows-acl-host-console.ts'],
+      [asset('assets/windows/acl/infrastructure-fuse.ts'), 'dsh-plugin-desktop/src/windows-acl-infrastructure-fuse.ts'],
+      [asset('assets/windows/acl/product.spec.ts'), 'dsh-plugin-desktop/tests/windows-acl-product.spec.ts'],
+    ],
+    why: '宿主控制台、基础设施熔断的实现与其 staging 回归，供下面两条 ACL 覆盖引用。',
+    retireWhen: '随 ACL 控制台与熔断覆盖一起移除。',
+  },
+  {
+    id: 'platform.fs-ext-architecture',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { script: d.fsExtPrepare },
+    apply: ({ script }) => ({ script: alignFsExtArchitecture(script) }),
+    why: 'fs-ext 原生绑定按外层显式指定的架构编译，macOS 两个架构分别构建。',
+    retireWhen: '上游 CLI 接受架构参数后移除。',
+  },
+  {
+    id: 'platform.windows-acl-console',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'workaround',
+    files: { runner: d.windowsAclRunner, spec: d.windowsPwshSandboxTests },
+    apply: ({ runner, spec }) => ({
+      runner: addWindowsAclHostConsole(runner),
+      spec: alignWindowsAclConsoleSpec(spec),
+    }),
+    why: '以产品无窗口控制台替换上游 AllocConsole，修复 0xC0000142 与连续闪窗。',
+    retireWhen: '上游覆盖等效启动与后台窗口行为，并通过相同 Windows 真机回归后删除。',
+  },
+  {
+    id: 'platform.windows-acl-fuse',
+    phase: 'prepare',
+    upstream: ['desktop', 'dsh'],
+    kind: 'workaround',
+    files: { sandbox: d.windowsPwshSandbox },
+    apply: ({ sandbox }) => ({ sandbox: addWindowsAclInfrastructureFuse(sandbox) }),
+    why: '空输出的 0xC0000142 归类为沙箱基础设施失败，按会话与模式熔断，避免重复启动。',
+    retireWhen: '上游提供等效 ACL 失败恢复，并通过相同 Windows 真机回归后删除。',
+  },
+  {
+    id: 'platform.windows-store-app-id',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { main: d.main },
+    apply: ({ main }) => ({ main: skipAppUserModelIdInStorePackage(main) }),
+    why: '商店包已有包标识分配的应用 ID；程序再设 com.tokensapi.tokenscowork 会让任务栏图标分成两个、通知不显示。商店包里跳过，EXE 版不变。',
+    retireWhen: '上游按 process.windowsStore 自行跳过，或产品不再上架 Microsoft Store 时删除。',
+  },
+  {
+    id: 'platform.web-fetch-proxy-fallback',
+    phase: 'installed',
+    upstream: ['dsh'],
+    kind: 'compatibility',
+    ...installedOverlay('@deepseek-ai/dsh-web-fetch-http', bridgeWebFetchSystemProxy,
+      'web-fetch-http is not installed; system proxy bridge cannot be verified'),
+    why: '上游已有统一出站代理；仅在没有现有路由和显式代理变量时按请求 URL 查询系统代理，NO_PROXY 与内网限制优先。',
+    retireWhen: '上游网页抓取原生支持按 URL 的系统代理回退，且无代理、PAC、取消和内网拒绝回归通过后删除。',
+  },
+  {
+    id: 'platform.package-identity',
+    phase: 'configure',
+    upstream: ['desktop', 'product'],
+    kind: 'customization',
+    files: { desktopPackage: d.desktopPackage },
+    apply: ({ desktopPackage }, { product, options }) => {
+      configureDesktopPackage(desktopPackage, product.product, options.packagingTarget ?? 'default')
+      return { desktopPackage }
+    },
+    why: '产品版本、appId、安装器名称与 GUID、afterSign 公证回调；按打包目标剔除异架构原生依赖（Windows 剔 arm64/ia32，单架构 macOS 按上游 x64ArchFiles 清单剔另一个架构），否则安装包翻倍、签名公证时间翻倍。',
+    retireWhen: '产品身份始终保留；上游支持配置化架构裁剪后缩减对应部分。',
+  },
+  {
+    id: 'platform.windows-store-package',
+    phase: 'configure',
+    upstream: ['desktop', 'product'],
+    kind: 'customization',
+    files: { desktopPackage: d.desktopPackage },
+    apply: ({ desktopPackage }, { product }) => {
+      configureWindowsStorePackage(desktopPackage, product.product)
+      return { desktopPackage }
+    },
+    why: 'Microsoft Store 商店包（MSIX）：和 EXE 同一份程序目录多打一个 appx 目标；包标识按 Partner Center 精确填写，不签名（商店收包后签）。',
+    retireWhen: '产品不再上架 Microsoft Store 时删除。',
+  },
+  {
+    id: 'platform.windows-store-assets',
+    phase: 'configure',
+    upstream: ['product'],
+    kind: 'customization',
+    copy: STORE_ASSETS.map(name => [asset('assets/windows/store', name), `dsh-plugin-desktop/build/appx/${name}`]),
+    why: 'electron-builder 的 appx 目标从 build/appx 读开始菜单、任务栏、商店图标；不给就用 Electron 默认图标。浅色任务栏要 lightunplated 变体，否则显示带底板的图标。',
+    retireWhen: '随 platform.windows-store-package 一起删除。',
+  },
+  {
+    id: 'platform.windows-store-manifest',
+    phase: 'configure',
+    upstream: ['desktop'],
     kind: 'compatibility',
     files: {
-      bridge: { path: 'apps/desktop/src/system-proxy-bridge.ts', optional: true },
-      spec: { path: SYSTEM_PROXY_SPEC, optional: true },
-      main: desktopMain,
+      template: 'dsh-plugin-desktop/node_modules/app-builder-lib/templates/appx/appxmanifest.xml',
+      manifest: { path: 'dsh-plugin-desktop/build/appxmanifest.xml', optional: true },
     },
-    apply: ({ main }) => ({
-      bridge: readFileSync(resolve(assets, 'system-proxy-bridge.ts'), 'utf8'),
-      spec: readFileSync(resolve(assets, 'tokenscowork-system-proxy.spec.ts'), 'utf8'),
-      main: bridgeSystemProxy(main),
-    }),
-    why: 'DSH 0.2.3 只认 HTTP(S)_PROXY 环境变量、不读系统代理（官方文档明说），模型请求、网页抓取 / 搜索、市场都直连；国内用户常用系统代理 / PAC（Clash「系统代理」开关）。0.7.x 用 system-proxy-bridge + web-fetch-proxy-fallback 只覆盖了网页抓取；这里在 Electron 主进程起一个只听 127.0.0.1 的转发代理交给宿主，每条连接按 URL 问 Chromium 的系统代理（PAC、绕过列表、运行中切换都生效），支持 HTTP / HTTPS / SOCKS5 与 DIRECT 回退。用户显式设置的代理变量优先；TOKENSCOWORK_SYSTEM_PROXY=off 关闭。',
-    retireWhen: '上游宿主原生读取操作系统代理（含 PAC）后删除；本地代理桩用例（system-proxy-bridge.test.mjs）改为验证上游行为。',
+    apply: ({ template }) => ({ manifest: storeManifestTemplate(template) }),
+    why: 'MSIX 默认把 %APPDATA% 下新建的文件夹转到商店私有目录（本机实测）：没装过 EXE 版的电脑上数据外部看不到、和 EXE 版不互通。在 electron-builder 的清单模板上声明关闭文件与注册表写入重定向。',
+    retireWhen: 'electron-builder 的 appx 选项能直接声明关闭写入重定向，或产品不再上架 Microsoft Store 时删除。',
   },
   {
-    id: 'platform.keep-user-data-on-uninstall',
-    phase: 'prepare',
-    upstream: ['harness'],
-    kind: 'customization',
-    files: { nsis: uninstall },
-    apply: ({ nsis }) => ({ nsis: keepUserDataOnUninstall(nsis) }),
-    why: '官方卸载器删除 %APPDATA%\\<产品名>、按包名的 Electron 目录与更新缓存；产品承诺卸载保留用户数据（0.7.x 同样不删）。',
-    retireWhen: '上游提供「卸载保留数据」的打包开关后改用开关。',
+    id: 'platform.mac-packaged-uv-check',
+    phase: 'configure',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { verifier: d.verifyPackagedRuntime },
+    apply: ({ verifier }) => ({ verifier: alignPackagedAgentsAnywhereCheck(verifier) }),
+    why: '上游 afterPack 要求两个架构的 uv 都在包里；剔除异架构后只按 DSH_MAC_ARCH 检查本架构那一个。',
+    retireWhen: '随 platform.mac-single-arch-release 一起移除。',
   },
   {
-    id: 'platform.devtools-rename-retry',
-    phase: 'prepare',
-    upstream: ['harness'],
+    id: 'platform.nsis-resources',
+    phase: 'configure',
+    upstream: ['desktop'],
     kind: 'workaround',
-    files: { script: devtools },
-    apply: ({ script }) => ({ script: retryDevtoolsRename(script) }),
-    why: 'T0123 本机出包 4 次有 3 次在 inspector DevTools 目录改名处 EPERM（Defender 扫描），重试后稳定。',
-    retireWhen: '上游加入同类重试，或 CI / 本机连续出包不再出现 EPERM。',
+    files: { desktopPackage: d.desktopPackage },
+    apply: ({ desktopPackage }) => {
+      pinNsisResources(desktopPackage)
+      return { desktopPackage }
+    },
+    why: 'NSIS 3.12 捆绑包把 ANSI 版 nsisunz.dll 放进 Unicode 目录；保留新编译器，解压改用验证过的资源。',
+    retireWhen: 'electron-builder 资源修复后，覆盖安装与卸载 smoke 通过再删除。',
   },
   {
-    id: 'platform.foreign-native-files',
-    phase: 'prepare',
-    upstream: ['harness'],
-    kind: 'customization',
-    files: { policy: 'apps/desktop/scripts/runtime-file-policy.ts' },
-    apply: ({ policy }) => ({ policy: dropForeignNativeFiles(policy) }),
-    why: '0.7.16 起安装包只带本平台本架构的原生文件。DSH 0.2.3 的复制过滤已剔除其他 LibreOffice 引擎与 node-pty prebuilds，仍漏 libreoffice-kit frame-forwarding 的 darwin-* / win32-arm64 prebuilds 与 node-pty ConPTY 的 win10-arm64（解压后 Windows 约 3.1 MB、macOS 约 2.9 MB）；运行时只按当前平台架构加载其中一个。',
-    retireWhen: '上游 runtime-file-policy 自己按目标剔除这两类目录后删除（doctor 显示无变化或锚点失配时复查）。',
+    id: 'platform.windows-installer-guard',
+    phase: 'configure',
+    upstream: ['desktop'],
+    kind: 'workaround',
+    files: {
+      desktopPackage: d.desktopPackage,
+      guard: { path: 'dsh-plugin-desktop/build/tokenscowork-upgrade-guard.nsh', optional: true },
+    },
+    apply: ({ desktopPackage }) => addWindowsInstallerGuard(desktopPackage,
+      readFileSync(asset('assets/windows/installer/upgrade-guard.nsh'), 'utf8')),
+    why: '升级时检查占用、卸载时保留用户数据；拒绝上游改为卸载删除用户数据。',
+    retireWhen: '上游安装器等效处理占用与卸载，覆盖安装与卸载 smoke 通过后逐项移除。',
   },
+  {
+    id: 'platform.mac-single-arch-release',
+    phase: 'configure',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { script: d.releaseMac },
+    apply: ({ script }) => ({ script: alignMacReleaseChecks(script) }),
+    why: 'macOS 只构建 runner 原生架构，不重复 Universal；共享质量检查由 Windows 任务承担，公证交给产品回调；DMG 用 ULFO 压缩并不生成 blockmap（产品更新整包下载，不走 electron-updater 差分），缩短打包时间。',
+    retireWhen: '上游支持配置化架构与质量门禁后缩减；上游自己配置 dmg.format / writeUpdateInfo 时删掉对应两项。',
+  },
+  {
+    id: 'platform.mac-release-verification',
+    phase: 'configure',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { script: d.verifyMacRelease },
+    apply: ({ script }) => ({ script: alignMacReleaseVerification(script) }),
+    why: '只校验所选原生架构，保留全部签名与公证门禁。',
+    retireWhen: '随 platform.mac-single-arch-release 一起移除。',
+  },
+  {
+    id: 'platform.mac-entitlement-arch',
+    phase: 'configure',
+    upstream: ['desktop'],
+    kind: 'compatibility',
+    files: { script: d.verifyMacEntitlements },
+    apply: ({ script }) => ({ script: alignMacEntitlementArchitecture(script) }),
+    why: '按所选原生架构核对主程序与全部 Helper 的实际签名。',
+    retireWhen: '随 platform.mac-single-arch-release 一起移除。',
+  },
+  {
+    id: 'platform.mac-notarization-hook',
+    phase: 'configure',
+    upstream: ['product'],
+    kind: 'customization',
+    copy: [[asset('mac-notarization.mjs'), 'dsh-plugin-desktop/scripts/product-notarize.mjs']],
+    why: 'afterSign 先保存已签名应用、摘要和 Apple 提交编号，再等待公证；超时后可由恢复工作流续接原提交。',
+    retireWhen: '始终保留；签名凭据隔离与可恢复公证是产品发布要求。',
+  },
+]
+
+/** 本模块不修改 staging 的脚本：诊断与外层工具。 */
+export const checks = [
+  { file: 'staging-windows-acl-smoke.mjs', runBy: '手动：构建后用真实 Electron 验证 ACL runner' },
+  { file: 'mac-signing-resolve.mjs', runBy: 'build/build.mjs、macos-build.mjs 与发布工作流选择签名模式' },
+  { file: 'mac-notarization.mjs', runBy: '复制为 afterSign 回调；恢复工作流直接调用' },
 ]

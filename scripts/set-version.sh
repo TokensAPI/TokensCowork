@@ -74,7 +74,7 @@ case "$mode" in
       exit 1
     fi
     check_metadata "$current"
-    node scripts/market-catalog-verify.mjs
+    node build/modules/market/market-catalog-verify.mjs
     printf 'Version metadata is synchronized: %s\n' "$current"
     ;;
   sync)

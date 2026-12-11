@@ -1,125 +1,77 @@
 /* ====================================================================
- * session：永久删除会话（0.7.x T0069 的功能，在官方底座上重做）
- * - 功能代码在产品 bundle（@tokenscowork/desktop-product 的 lib/）：宿主私有路由
- *   POST /tokens/session/delete + 会话右键菜单「删除」与确认框，不改上游源码；
- * - 唯一的上游源码改动：dsh-agent 记下 create / resume 返回的 AgentHandle，按会话释放
- *   （上游 session-controller 只留 .agent、把 handle 丢了，打开过的会话写句柄与 lease 一直留到退出）。
- * 删除步骤与顺序见 assets/lib/session-delete.js 文件头。
+ * session 覆盖登记表
+ * 会话菜单的「删除」：永久删除会话（T0069）。字段说明见 build/modules/README.md。
  * ==================================================================== */
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { insertAfter, insertBefore, replaceOnce, requireOnce } from '../../pipeline/anchors.mjs'
-import { PRODUCT_PACKAGES } from '../../pipeline/paths.mjs'
+import { desktopFiles as d, installedOverlay } from '../../pipeline/stage-targets.mjs'
+import {
+  exportPrivateRouteHelpers,
+  openSessionMenuOnContextMenu,
+  retainAgentHandles,
+  wireSessionDeleteClient,
+  wireSessionDeleteHost,
+} from './session-delete-overlay.mjs'
 
-const assets = resolve(import.meta.dirname, 'assets')
-const agentRegistry = 'packages/core/agent/src/index.ts'
-export const SESSION_DELETE_SPEC = 'packages/session/session-persistence-jsonl/tests/tokenscowork-session-delete.spec.ts'
-export const BUNDLE_LIB = ['index.js', 'session-delete.js', 'client.js']
-
-const bundleDir = product => `${PRODUCT_PACKAGES}/${product.officialBase.productBundle.directory}`
-
-const MARKER = '// TokensCowork (session.agent-handles)'
-
-/**
- * AgentRegistry 记下 create / resume / createFromData 返回的 handle，并加 tokensReleaseAgent(id)：
- * 用 handle.dispose() 按上游自己的顺序拆掉（停循环、等退出、注销、移出会话库、拆作用域，写句柄随之关闭）。
- * @param source - packages/core/agent/src/index.ts。
- * @returns 加工后的源码。
- */
-export function retainAgentHandles(source) {
-  requireOnce(source, 'export interface AgentHandle {', 'AgentHandle')
-  let text = insertAfter(source, '  private store = new Map<SessionId, AgentEntry>()\n',
-    `  ${MARKER}: handles create / resume / createFromData returned, so a deleted Session can be released.\n`
-    + '  private readonly tokensHandles = new Map<SessionId, AgentHandle>()\n',
-    'AgentRegistry store')
-  text = replaceOnce(text, '    return Reflect.apply(target.createAgent, receiver, [ownerCtx, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(target.createAgent, receiver, [ownerCtx, options]))\n', 'create')
-  text = replaceOnce(text, '    return Reflect.apply(target.resume, receiver, [ownerCtx, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(target.resume, receiver, [ownerCtx, options]))\n', 'resume')
-  text = replaceOnce(text, '    return Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options]))\n',
-    'createFromData')
-  return insertBefore(text, '  /**\n   * Look up a live agent.\n',
-    `  ${MARKER}: keep the newest handle per Session; drop handles whose Agent already left.\n`
-    + '  private tokensTrack(handle: AgentHandle): AgentHandle {\n'
-    + '    for (const [id, held] of this.tokensHandles) {\n'
-    + '      if (this.store.get(id)?.agent !== held.agent) this.tokensHandles.delete(id)\n'
-    + '    }\n'
-    + '    this.tokensHandles.set(handle.agent.id, handle)\n'
-    + '    return handle\n'
-    + '  }\n\n'
-    + '  /**\n'
-    + `   * ${MARKER.slice(3)}: dispose one live Agent through the handle its owner received — stop the loop, await its\n`
-    + '   * exit, unregister, remove the Session from the store and unwind its scope (closing its write handle).\n'
-    + '   * @param id - the Session whose Agent is released.\n'
-    + '   * @returns `released`; `absent` when no Agent is live; `unowned` when the live Agent has no retained handle.\n'
-    + '   */\n'
-    + "  async tokensReleaseAgent(id: SessionId): Promise<'released' | 'absent' | 'unowned'> {\n"
-    + '    const live = this.store.get(id)?.agent\n'
-    + '    const held = this.tokensHandles.get(id)\n'
-    + '    this.tokensHandles.delete(id)\n'
-    + "    if (held === undefined || held.agent !== live) return live === undefined ? 'absent' : 'unowned'\n"
-    + '    await held.dispose()\n'
-    + "    return 'released'\n"
-    + '  }\n\n',
-    'AgentRegistry get')
-}
-
-/** 产品 bundle 清单：带宿主入口与浏览器入口（与内置 TokensAPI 插件相同的 lazy-CJS 客户端协议）。 */
-export function bundleWithSessionDelete(manifest) {
-  return {
-    ...manifest,
-    description: 'TokensCowork product layer on the official DeepSeek Harness desktop: disables DeepSeek services by patch and adds permanent Session deletion.',
-    type: 'module',
-    exports: { '.': './lib/index.js', './client': './lib/client.js', './package.json': './package.json' },
-    files: [...new Set([...manifest.files ?? [], 'lib'])],
-    dsh: { ...manifest.dsh, client: { inject: [], platform: 'web' } },
-  }
-}
-
-export const SESSION_DELETE_ROW = `
-# Permanent Session deletion: Host route /tokens/session/delete and the Session
-# menu's Delete row (lib/index.js, lib/client.js).
-- insert:
-    - id: tokenscowork-session-delete
-      name: '@tokenscowork/desktop-product'
-      config: {}
-`
-
-export function patchWithSessionDelete(patch) {
-  if (patch.includes('id: tokenscowork-session-delete')) throw new Error('产品 bundle patch 已含 tokenscowork-session-delete 行')
-  return `${patch.trimEnd()}\n${SESSION_DELETE_ROW}`
-}
+const asset = file => resolve(import.meta.dirname, 'assets', file)
+const lf = path => ({ path, read: text => text.replaceAll('\r\n', '\n') })
 
 export default [
   {
-    id: 'session.agent-handles',
+    id: 'session.delete-sources',
     phase: 'prepare',
-    upstream: ['harness'],
-    kind: 'workaround',
-    files: { registry: agentRegistry },
-    apply: ({ registry }) => ({ registry: retainAgentHandles(registry) }),
-    why: '0.2.3 的 session-controller 调 agents.resume / create 后只取 .agent、丢掉 AgentHandle；会话一旦在界面打开，Agent、写句柄与 lease 就留到进程退出，外部没有公开途径释放，删目录会剩一个还在写的会话（Windows 上目录也删不掉）。注册表记下 handle，加 tokensReleaseAgent(id) 用 handle.dispose() 按上游顺序拆掉。',
-    retireWhen: '上游提供按会话卸载 Agent 的公开接口或自带删除会话时，产品 bundle 改用该接口后删除。',
+    upstream: ['desktop'],
+    kind: 'customization',
+    copy: [
+      [asset('session-delete-core.ts'), 'dsh-plugin-desktop/src/tokens-session-delete-core.ts'],
+      [asset('session-delete-host.ts'), 'dsh-plugin-desktop/src/tokens-session-delete.ts'],
+      [asset('session-delete-client.tsx'), 'dsh-plugin-desktop/src/client/tokens-session-delete.tsx'],
+    ],
+    why: '删除步骤（先归档并停止 → 等停下 → 释放 Agent 与 lease → 确认没有写者 → 删目录 → 最后清注册表）、私有删除路由，以及菜单项与确认框（中英文案），供下面两条接入覆盖引用。上游没有任何删除会话的能力，归档只改注册表、不动文件。',
+    retireWhen: '上游提供删除会话的 RPC 与界面，且会删掉磁盘上的会话目录时，随 session 模块整体移除。',
   },
   {
-    id: 'session.delete-bundle',
+    id: 'session.delete-host',
     phase: 'prepare',
-    upstream: ['harness', 'product'],
+    upstream: ['desktop'],
     kind: 'customization',
-    files: ({ product }) => ({
-      manifest: { path: `${bundleDir(product)}/package.json`, json: true },
-      patch: `${bundleDir(product)}/cordis.patch.yml`,
-      ...Object.fromEntries(BUNDLE_LIB.map(file => [file, { path: `${bundleDir(product)}/lib/${file}`, optional: true }])),
-      spec: { path: SESSION_DELETE_SPEC, optional: true },
-    }),
-    apply: ({ manifest, patch }) => ({
-      manifest: bundleWithSessionDelete(manifest),
-      patch: patchWithSessionDelete(patch),
-      ...Object.fromEntries(BUNDLE_LIB.map(file => [file, readFileSync(resolve(assets, 'lib', file), 'utf8')])),
-      spec: readFileSync(resolve(assets, 'tokenscowork-session-delete.spec.ts'), 'utf8'),
-    }),
-    why: '0.7.x 有会话右键「删除」（删会话目录与宿主记录、释放 Agent），0.2.3 没有，缺了算功能倒退。做成产品 bundle 的插件（宿主私有路由 + 官方会话右键菜单扩展点 contextMenus target session + shell.overlay 确认框），不改上游源码；路由只认宿主 owner 身份 + 同源 + JSON。staging 用例在真实 JSONL 存储上验证（当前格式 / 历史代际 / 子智能体 / 被占用的写者）。',
-    retireWhen: '上游自带删除会话（宿主 API + 界面）且会删掉磁盘上的会话目录时删除。',
+    files: { index: lf(d.index), route: lf(d.settingsRoute) },
+    apply: ({ index, route }) => ({ index: wireSessionDeleteHost(index), route: exportPrivateRouteHelpers(route) }),
+    why: '删除路由只接受本机 Desktop 窗口的请求：先过宿主连接自己的拒绝判定，再走与「删除 Profile」相同的回环 + 精确 Origin 校验，局域网 HTTPS、远程控制和普通浏览器都被拒绝。不走 typert：新开命名空间要跑上游生成器并改生成产物。',
+    retireWhen: '随 session.delete-sources 一起移除。',
   },
+  {
+    id: 'session.delete-client',
+    phase: 'prepare',
+    upstream: ['desktop'],
+    kind: 'customization',
+    files: { clientIndex: lf(d.clientIndex) },
+    apply: ({ clientIndex }) => ({ clientIndex: wireSessionDeleteClient(clientIndex) }),
+    why: '会话菜单插槽 sidebar.workspaces.session.menu.item 是公开扩展点；在 Desktop 客户端入口注册「删除」（order 500，危险色，排在复制 Session ID 之后），确认框挂 shell.overlay。只有 Desktop 窗口执行这个 apply，与只认本机窗口的删除路由一致。',
+    retireWhen: '随 session.delete-sources 一起移除。',
+  },
+  {
+    id: 'session.agent-handles',
+    phase: 'installed',
+    upstream: ['dsh'],
+    kind: 'workaround',
+    ...installedOverlay('@deepseek-ai/dsh-agent', retainAgentHandles,
+      'dsh-agent is not installed; Agent handle retention cannot be applied'),
+    why: 'session-controller 调 agents.resume/create 后只留 .agent、把 AgentHandle 丢了，会话一旦打开，Agent、写句柄和 lease 就一直留到进程退出，外部没有公开途径释放；不释放就删目录，进程里会剩一个还在写的会话。注册表记下 handle，并加 tokensReleaseAgent(id) 用 handle.dispose() 按上游自己的顺序拆掉（取消、等空闲、关写句柄、退出注册表）。',
+    retireWhen: '上游提供按会话卸载 Agent 的公开接口（或自带删除会话）时，改用该接口后删除。',
+  },
+  {
+    id: 'session.row-context-menu',
+    phase: 'installed',
+    upstream: ['dsh'],
+    kind: 'customization',
+    ...installedOverlay('@deepseek-ai/dsh-client-ui-workspace', openSessionMenuOnContextMenu,
+      'dsh-client-ui-workspace is not installed; the Session row context menu cannot be applied', 'lib/client.js'),
+    why: '固定的 DSH 0.2.1-rc.2 会话行只有行尾「…」菜单，没有右键菜单（上游 10-26 才加）；用户要求右键删除（仿 Codex）。右键在光标处打开同一个「…」菜单，菜单项仍全由插槽提供，空白新会话行保持浏览器默认。',
+    retireWhen: '上游会话行自带右键菜单、且同样渲染 sidebar.workspaces.session.menu.item 插槽时删除。',
+  },
+]
+
+/** 本模块的检查脚本：不修改 staging，只验收结果。 */
+export const checks = [
+  { file: 'staging-session-delete-smoke.mjs', runBy: '手动：node build/modules/session/staging-session-delete-smoke.mjs <staging 宿主根>（真实宿主、临时 DSH_HOME）' },
 ]

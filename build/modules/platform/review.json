@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 2,
+  "reviewedAt": "2026-10-20",
+  "reviewNote": "Desktop/DSH 升级已复查并完成本地 staging 门禁；其他插件历史基线保留，平台签名、公证、安装与真实 GUI 验收不由本地结果代替。",
+  "baseline": {
+    "desktop": "6a63b9730b82cf4e858b9a11ac9783da9a5a0c3a",
+    "dsh": {
+      "commit": "687f282e8625c6b8d11ff58211a90524be2e4317",
+      "version": "0.2.1-rc.2"
+    },
+    "plugins": {}
+  },
+  "evidence": [
+    {
+      "overlays": [
+        "platform.system-proxy-bridge",
+        "platform.web-fetch-proxy-fallback"
+      ],
+      "verified": "2026-09-18：Windows Electron 使用本机系统 HTTP 代理，原版抓取 GitHub/Hugging Face 均 WEB_BLOCKED_URL，修复后均 HTTP 200；隔离 utilityProcess 经 HostRpc 查询主进程系统代理后 GitHub HTTP 200，127.0.0.1 仍拒绝。外层回归含显式代理、NO_PROXY、取消和漂移检查。macOS 尚未真机验收；仅支持系统首选 HTTP/HTTPS 路由，SOCKS 不静默直连，不自动切换备用代理。"
+    },
+    {
+      "overlays": [
+        "platform.windows-acl-assets",
+        "platform.windows-acl-console",
+        "platform.windows-acl-fuse"
+      ],
+      "verified": "2026-10-10：统一 executeArgv seam 与 onStarted 前熔断安装回归通过；产品无窗口控制台替换上游 AllocConsole，避免重复初始化。Electron 44/PowerShell 5.1 实测输出、工作区内写入及工作区外拒绝（exit 13）通过。2026-10-12：删除 DSH 0.1 runArgv/startArgv 旧分支，上游控制台分配改为必需锚点；装配输出与此前一致。2026-10-12：基线补记 DSH 0.2.0-rc.2（此前只登记 Desktop pin）；ACL 熔断与 web-fetch 回退在该版本装配输出不变。"
+    },
+    {
+      "overlays": [
+        "platform.nsis-resources",
+        "platform.windows-installer-guard"
+      ],
+      "verified": "test:build platform 覆盖保护脚本写入及拒绝上游删除用户数据（2026-10-12 从 branding staging 校验迁入配置阶段）；test:uninstall、Windows 安装 smoke、packaged-app-verify 仍需执行，不是本地 unit 测试通过就能发包。"
+    },
+    {
+      "overlays": [
+        "platform.package-identity",
+        "platform.fs-ext-architecture",
+        "platform.mac-single-arch-release",
+        "platform.mac-release-verification",
+        "platform.mac-entitlement-arch"
+      ],
+      "verified": "2026-10-10：适配新版 macOS 发布准备与 nativeEntries；按单一架构验证所有 Helper entitlement 的行为回归通过。macOS 签名/公证与安装包未在本机执行。"
+    },
+    {
+      "overlays": [
+        "platform.mac-adhoc-sign",
+        "platform.mac-notarization-hook"
+      ],
+      "verified": "2026-10-09：platform 回归覆盖模式选择、原生架构、公证状态/超时、恢复来源与摘要校验、无重提交流程；macOS 实际签名、回调及安装需原生 runner 验收。"
+    },
+    {
+      "overlays": [
+        "platform.system-proxy-bridge",
+        "platform.mac-adhoc-sign",
+        "platform.mac-entitlements-plist",
+        "platform.harness-primary-runtime-lock",
+        "platform.windows-acl-assets",
+        "platform.fs-ext-architecture",
+        "platform.windows-acl-console",
+        "platform.windows-acl-fuse",
+        "platform.web-fetch-proxy-fallback",
+        "platform.package-identity",
+        "platform.mac-packaged-uv-check",
+        "platform.nsis-resources",
+        "platform.windows-installer-guard",
+        "platform.mac-single-arch-release",
+        "platform.mac-release-verification",
+        "platform.mac-entitlement-arch"
+      ],
+      "verified": "2026-10-20：随 v0.7.0（Desktop 2.0.18 / DSH 0.2.1-rc.2）复查。overlay-doctor --doctor 全量 0 失效 0 可删；build.mjs check 19 步全过（装配、immutable 安装、运行时补丁、压缩/RPC smoke、插件编译与裁剪、许可证、Fabric/Market 检查、配置、Desktop 编译、typecheck、closure/CLI/Loader/Profile 校验、品牌门禁）；构建代码回归 216 项通过。安装包的真机安装与演练构建另记。"
+    },
+    {
+      "overlays": [
+        "platform.mac-single-arch-release"
+      ],
+      "verified": "2026-10-21：macOS 打包命令加 dmg.format=ULFO 与 dmg.writeUpdateInfo=false（5cedc81）。演练构建 39539950963 三平台全过，整轮 14.8 分钟（Windows 9.8、macOS arm64 14.5、macOS amd64 13.9；此前 v0.7.1 正式构建 19 分钟、amd64 作业 18.1）；DMG 阶段从约 2.4 分钟降到约 0.9 分钟，不再生成 .blockmap，签名与公证门禁未变。构建代码回归 154 项通过。"
+    }
+  ]
+}

@@ -1,8 +1,5 @@
 name: 查询/恢复 · macOS 公证
 
-# 查询与恢复脚本（build/modules/platform/mac-notarization.mjs）只在 release/0.7 上：查询与核对原运行
-# 都取该分支的源码，恢复取原运行的提交。Apple 公证记录按账号，0.8 的公证问题同样用「查询」看。
-
 on:
   workflow_dispatch:
     inputs:
@@ -41,7 +38,6 @@ jobs:
       - name: 准备 · 获取源码
         uses: actions/checkout@v7
         with:
-          ref: release/0.7
           persist-credentials: false
       - name: 准备 · 配置 Node.js
         uses: actions/setup-node@v7
@@ -65,8 +61,6 @@ jobs:
     steps:
       - name: 准备 · 获取源码
         uses: actions/checkout@v7
-        with:
-          ref: release/0.7
       - name: 准备 · 配置 Node.js
         uses: actions/setup-node@v7
         with:

@@ -8,7 +8,7 @@ on:
       - 'market/deploy/**'
       - 'product.json'
       - 'scripts/generate-market-catalog.mjs'
-      - 'scripts/market-catalog-verify.mjs'
+      - 'build/modules/market/market-catalog-verify.mjs'
       - '.github/workflows/deploy-plugin-market.yml'
   workflow_dispatch:
 
