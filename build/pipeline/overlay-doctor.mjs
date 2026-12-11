@@ -6,15 +6,19 @@
  *   yarn product:overlays --file <路径>   反查哪些覆盖修改了这个 staging 文件、按什么顺序
  *   yarn product:overlays --doctor        在临时 staging 中逐条执行覆盖，判定可删 / 要改，
  *                                         并列出 pin 变化后被覆盖文件的上游改动
+ *   yarn product:overlays --upstream-diff desktop=<提交> [dsh=<提交>] [plugin:<id>=<提交>] [--all-hunks]
+ *                                         不改 pin，对候选上游提交逐条试跑源码覆盖，并列出
+ *                                         被覆盖文件的上游改动片段，标出落在覆盖改动处附近的
  *
- * 覆盖登记在 modules/<模块>/overlays.mjs；pin 基线与验证证据在同目录 review.json。
+ * 覆盖登记在 modules/<模块>/overlays.mjs；pin 基线与验证证据在同目录 review.json；
+ * 需求编号在 modules/requirements.json；docs/overlays.md 由 overlay-docs.mjs 从这些生成。
  * ==================================================================== */
-import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createStageFiles, loadOverlays, modules, phases, runOverlays } from './overlay-engine.mjs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { modules, phases, runOverlays } from './overlay-engine.mjs'
+import { overlayTargets, targetLocation, validateRegistry } from './overlay-registry.mjs'
 import { productStage } from './paths.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
@@ -46,107 +50,14 @@ export function pinChanges(overlay, baseline, current) {
   return changed
 }
 
-/* ----------------------------- 登记数据 ----------------------------- */
-
-export function loadReviews(base = root) {
-  return Object.fromEntries(modules.map(module => [module,
-    JSON.parse(readFileSync(resolve(base, 'build/modules', module, 'review.json'), 'utf8'))]))
-}
-
-async function loadChecks(base = root) {
-  const checks = []
-  for (const module of modules) {
-    const registry = await import(pathToFileURL(resolve(base, 'build/modules', module, 'overlays.mjs')).href)
-    for (const check of registry.checks ?? []) checks.push({ ...check, module })
-  }
-  return checks
-}
-
-/** 覆盖修改的 staging 路径；动态目标按上游源码解析。 */
-export function overlayTargets(overlay, product, base = root) {
-  if (overlay.copy !== undefined) {
-    const copies = typeof overlay.copy === 'function' ? overlay.copy({ product }) : overlay.copy
-    return copies.map(([, target]) => target)
-  }
-  if (overlay.run !== undefined) return overlay.targets ?? []
-  const files = typeof overlay.files === 'function'
-    ? overlay.files({ product, files: createStageFiles(resolve(base, 'desktop')) })
-    : overlay.files
-  return Object.values(files).map(spec => typeof spec === 'string' ? spec : spec.path)
-}
-
-/** 模块目录内文件的静态 import（相对路径），用于发现未接入的历史代码。 */
-function localImports(path) {
-  const source = readFileSync(path, 'utf8')
-  return [...source.matchAll(/\bfrom\s+['"](\.\/[^'"]+)['"]|import\(\s*['"](\.\/[^'"]+)['"]\s*\)/gu)]
-    .map(match => resolve(dirname(path), match[1] ?? match[2]))
-}
-
-/**
- * 登记完整性：每个覆盖结构合法；模块里的实现文件都能从登记表到达（被引用、
- * 被复制或登记为检查脚本）；验证证据只引用存在的覆盖。
- */
-export async function validateRegistry(base = root) {
-  const overlays = await loadOverlays(base)
-  const checks = await loadChecks(base)
-  const reviews = loadReviews(base)
-  const ids = new Set(overlays.map(overlay => overlay.id))
-  for (const module of modules) {
-    const directory = resolve(base, 'build/modules', module)
-    const registryPath = resolve(directory, 'overlays.mjs')
-    const registrySource = readFileSync(registryPath, 'utf8')
-    const reached = new Set([registryPath])
-    const queue = [registryPath]
-    while (queue.length) {
-      for (const path of localImports(queue.pop())) {
-        if (!reached.has(path) && existsSync(path)) { reached.add(path); queue.push(path) }
-      }
-    }
-    for (const check of checks.filter(item => item.module === module)) {
-      const path = resolve(directory, check.file)
-      assert.ok(existsSync(path), `${module}: 检查脚本不存在 ${check.file}`)
-      reached.add(path)
-    }
-    for (const item of readdirSync(directory, { withFileTypes: true })) {
-      if (item.isDirectory()) {
-        assert.equal(item.name, 'assets', `${module}: 只允许 assets/ 子目录，发现 ${item.name}/`)
-        continue
-      }
-      if (['overlays.mjs', 'review.json', 'README.md'].includes(item.name) || item.name.endsWith('.test.mjs')) continue
-      const path = resolve(directory, item.name)
-      // 复制或拼接进 staging 的模板（.spec.ts / .inc / .ts）由登记表按文件名引用。
-      const referenced = reached.has(path) || registrySource.includes(`'${item.name}'`)
-      assert.ok(referenced, `${module}: ${item.name} 没有被登记表引用，也不是检查脚本——未接入的代码应删除或登记`)
-    }
-    const review = reviews[module]
-    assert.ok(review, `${module}: 缺少 review.json`)
-    assert.equal(review.schemaVersion, 2, `${module}: review.json schemaVersion 应为 2`)
-    for (const item of review.evidence) {
-      for (const id of item.overlays) assert.ok(ids.has(id), `${module}: review.json 引用了不存在的覆盖 ${id}`)
-    }
-  }
-  // 本地开发脚本按需先 configure 再编译插件，正式构建相反；两阶段不得改同一文件，顺序才无关。
-  const product = JSON.parse(readFileSync(resolve(base, 'product.json'), 'utf8'))
-  const targetsOf = phase => new Map(overlays.filter(overlay => overlay.phase === phase)
-    .flatMap(overlay => overlayTargets(overlay, product, base).map(path => [path, overlay.id])))
-  const configured = targetsOf('configure')
-  for (const [path, id] of targetsOf('plugins')) {
-    assert.ok(!configured.has(path), `${id} 与 ${configured.get(path)} 都修改 ${path}；plugins 与 configure 阶段的目标必须互不重叠`)
-  }
-  return { overlays, checks, reviews }
-}
+export { loadRequirements, loadReviews, overlayTargets, targetLocation, validateRegistry } from './overlay-registry.mjs'
 
 /* ----------------------------- 上游改动 ----------------------------- */
 
-/** staging 路径 → 上游仓库与仓库内路径；已安装依赖返回 undefined。 */
+/** staging 路径 → 上游仓库与仓库内路径；已安装依赖与产物插件返回 undefined。 */
 function upstreamLocation(path, product) {
-  if (/(^|\/)node_modules\//u.test(path)) return undefined
-  const plugin = /^dsh-plugin-desktop\/product-plugins\/([^/]+)\/(.+)$/u.exec(path)
-  if (plugin) {
-    const declared = product.plugins.find(item => item.id === plugin[1])
-    return declared?.artifact === undefined && declared ? { repo: declared.path, file: plugin[2], input: `plugin:${declared.id}` } : undefined
-  }
-  return { repo: 'desktop', file: path, input: 'desktop' }
+  const location = targetLocation(path, product)
+  return location.repo === undefined ? undefined : location
 }
 
 function upstreamDiff(repo, from, to, files) {
@@ -178,6 +89,8 @@ function printOverlay(overlay, { product, reviews, current }) {
     : unpinned.length === overlay.upstream.length ? '无独立 pin' : 'pin 与基线一致'
   console.log(`\n${overlay.id}  [${overlay.phase} · ${overlay.kind}]  ${status}`)
   console.log(`  目标: ${overlayTargets(overlay, product).join(', ')}`)
+  console.log(`  改动: ${overlay.changes}`)
+  console.log(`  需求: ${overlay.requirements.join(' ')}`)
   console.log(`  原因: ${overlay.why}`)
   console.log(`  删除: ${overlay.retireWhen}`)
   for (const text of evidenceFor(review, overlay.id)) console.log(`  验证: ${text}`)
@@ -239,6 +152,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         if (hits.length) console.log(`${phase.padEnd(10)} ${overlay.id.padEnd(36)} ${hits.join(', ')}`)
       }
     }
+  } else if (flag('--upstream-diff')) {
+    const { parseCandidates, printUpstreamDiff } = await import('./overlay-upstream-diff.mjs')
+    const start = args.indexOf('--upstream-diff') + 1
+    const values = args.slice(start).filter(arg => !arg.startsWith('--') && !modules.includes(arg))
+    const report = await printUpstreamDiff({
+      product, overlays: scoped, candidates: parseCandidates(values), allHunks: flag('--all-hunks'),
+    })
+    if (report.some(item => item.status === 'failed')) process.exitCode = 1
   } else if (flag('--doctor')) {
     const results = await doctor({ product, overlays, fallbackName: option('--fallback') ?? productStage(root).split(/[\\/]/u).pop() })
     const changed = scoped.filter(overlay => pinChanges(overlay, reviews[overlay.module].baseline, current).length)
@@ -253,7 +174,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
       for (const { repo, files, input } of groups.values()) {
         const id = input.slice('plugin:'.length)
-        const [from, to] = input === 'desktop' ? [baseline.desktop, current.desktop] : [baseline.plugins?.[id]?.commit, current.plugins[id]?.commit]
+        const [from, to] = input === 'desktop' ? [baseline.desktop, current.desktop]
+          : input === 'dsh' ? [baseline.dsh?.commit, current.dsh.commit]
+            : [baseline.plugins?.[id]?.commit, current.plugins[id]?.commit]
         const diff = upstreamDiff(repo, from, to, files)
         console.log(`\n  ${overlay.id}（${repo}：${files.join(', ')}）`)
         console.log(diff
@@ -279,5 +202,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     console.log(`\n${scoped.length} 条覆盖；${changed} 条的固定输入相对基线有变化。用 --doctor 在临时 staging 中实际执行并判定。`)
     if (flag('--check') && changed) process.exitCode = 1
+    if (flag('--check')) {
+      const { checkOverlayDocs } = await import('./overlay-docs.mjs')
+      const stale = await checkOverlayDocs()
+      if (stale) {
+        console.error(`
+✖ ${stale}`)
+        process.exitCode = 1
+      } else console.log('docs/overlays.md 与登记表一致。')
+    }
   }
 }

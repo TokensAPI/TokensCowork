@@ -56,9 +56,11 @@ build/
 | `yarn test:market` | 市场服务和部署脚本测试，不部署 |
 | `yarn product:release:check` | CI 发布快速校验；只读，不发布或公证 |
 | `yarn product:release:promote <tag>` | 正式说明和原资产只读校验；晋级由 CI 回归后执行 |
-| `yarn product:overlays [模块] [--check]` | 列出覆盖；`--check` 校验登记完整性，关联 pin 变化时非零退出 |
+| `yarn product:overlays [模块] [--check]` | 列出覆盖；`--check` 校验登记完整性与 `docs/overlays.md` 是否过期，关联 pin 变化时非零退出 |
 | `yarn product:overlays --file <路径>` | 反查哪些覆盖修改了某个 staging 文件、按什么顺序 |
 | `yarn product:overlays --doctor` | 升级体检：临时 staging 中逐条执行，判定生效 / 可删 / 需修改，列出上游改动 |
+| `yarn product:overlays --upstream-diff desktop=<提交>` | 改 pin 前预检：在候选上游源码上逐条试跑覆盖，列出被覆盖文件的上游改动并标出靠近覆盖改动处的片段 |
+| `yarn product:overlay-docs` | 从登记表重新生成 [覆盖说明](../docs/overlays.md)（不手改；过期时 `test:build` 失败） |
 | `yarn product:check-desktop` | 完整 staging 校验，不打包 |
 | `yarn product:dist:win / product:dist:mac:auto` | 本地完整打包；正常发布交给 GitHub |
 | `powershell -File scripts/dev-desktop.ps1 -Sandbox -StageName desktop-v050` | 隔离 Electron 功能测试 |
@@ -70,7 +72,7 @@ build/
 
 CI 文件、用途与触发条件统一见 [工作流表](../README.md#发布流程)。
 
-升级时先看 [上游升级检查指南](../docs/upstream-upgrade.md)，再按[模块说明](modules/README.md)的升级步骤运行 `yarn product:overlays --doctor`。结构测试与装配一致不代表跨平台安装和模型功能已验收，不能替代 CI、许可证门禁或真机测试。
+每条覆盖改了上游什么、对应哪条需求、何时可删、升级后怎么复查，见生成的 [覆盖说明](../docs/overlays.md)。升级上游时必须走其中的「上游升级检查清单」：先 `--upstream-diff` 预检候选提交，再按 [上游升级检查指南](../docs/upstream-upgrade.md) 与[模块说明](modules/README.md)的升级步骤运行 `yarn product:overlays --doctor`。结构测试与装配一致不代表跨平台安装和模型功能已验收，不能替代 CI、许可证门禁或真机测试。
 
 macOS 正式发布在 GitHub Actions Repository Secrets 中配置五项：
 `APPLE_CERT_BASE64`（含私钥的 Developer ID Application `.p12` 的 Base64）、
