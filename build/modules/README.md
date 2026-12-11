@@ -63,7 +63,8 @@
 | 新增覆盖 | 在模块里写纯转换函数和测试，在 `overlays.mjs` 登记；路径多处使用时加到 `stage-targets.mjs` |
 | 修改覆盖 | 改转换函数，跑 `yarn test:build <模块>`；在 `review.json` 补验证证据 |
 | 删除覆盖 | 删登记条目、转换函数及其测试；`--check` 会提示遗留的未引用文件 |
-| 更新「与上游的差异」 | 登记、review.json、模块测试、`config-differences.json` 或 `plugin-workarounds.json` 变了之后运行 `yarn product:upstream-differences` 重新生成 `docs/upstream-differences.html`，一起提交 |
+| 归到功能章 | 每条覆盖、配置差异、插件绕行都要在 `differences-by-feature.json` 里被引用：属于已有差异点就加进它的 `refs`（必要时改写四行说明），是新差异就在对应功能章按编号加一个差异点（上游 / 我们 / 原因 / 上游改了怎么办，用大白话写）；只为构建或测试跑通的写进 `appendixB`。同时在该章 `log` 加一行修改记录（新的在上）。没被引用时 `test:build` 失败 |
+| 更新「与上游的差异」 | 登记、review.json、模块测试、`config-differences.json`、`plugin-workarounds.json` 或 `differences-by-feature.json` 变了之后运行 `yarn product:upstream-differences` 重新生成 `docs/upstream-differences.html`，一起提交 |
 | 登记配置差异 / 插件绕行 | 不改上游代码、只靠产品配置改变上游行为的，登记在 `config-differences.json`（插件补丁里停用 / 改配置 / 新增的上游行会被自动推导，没人认领时 `test:build` 失败）；内置插件代码里为上游默认值或行为做的绕行，登记在 `plugin-workarounds.json`。字段与覆盖相同：上游原本怎样、我们改成什么、需求、原因、何时可删、升级后查什么、测试与证据、位置 |
 
 ## 上游升级

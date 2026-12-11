@@ -8,6 +8,9 @@
  *   a) 改了上游代码      build/modules/<模块>/overlays.mjs（覆盖）+ review.json（证据）
  *   b) 改了上游配置      build/modules/config-differences.json
  *   c) 插件里绕开上游    build/modules/plugin-workarounds.json
+ * 文档正文按产品功能分章（build/modules/differences-by-feature.json）：每个差异点用大白话写
+ * 上游 / 我们 / 原因 / 上游改了怎么办，并用 refs 指向上面三类登记；三类登记的完整内容在附录 A。
+ * 每条登记必须被正文或附录 B 引用。
  * b 类的上游配置行（插件 cordis.patch.yml 里停用 / 改配置 / 新增的行）、固定的上游
  * 版本和产品依赖从 product.json 与插件补丁自动推导；推导出的每一项必须被且只被一条
  * 登记认领，新出现的行没有登记时 --check 失败。文档只从这些生成，不手改；
@@ -26,6 +29,7 @@ export const docsPath = 'docs/upstream-differences.html'
 export const regenerateCommand = 'node build/pipeline/upstream-differences.mjs'
 export const configPath = 'build/modules/config-differences.json'
 export const workaroundsPath = 'build/modules/plugin-workarounds.json'
+export const featuresPath = 'build/modules/differences-by-feature.json'
 
 /** 文档里条目的链接（--upstream-diff 输出也用它指回条目）。 */
 export const entryLink = id => `${docsPath}#${id}`
@@ -371,6 +375,99 @@ export function validateEntries({ config, workarounds, overlayIds, product, cata
   return errors
 }
 
+/* ----------------------------- 按功能分章（正文） ----------------------------- */
+
+const pointKinds = ['product', 'workaround']
+const pointToken = /\[\[([A-Z]+\d+)\]\]/gu
+
+/**
+ * 正文登记 differences-by-feature.json 的校验：每章、每个差异点的必填项；
+ * refs 指向存在的登记条目；[[编号]] 与修改记录指向存在的差异点；
+ * 每条登记（覆盖、配置差异、插件绕行）至少被一个差异点、兼容性行或附录 B 行引用。
+ */
+export function validateFeatures(features, entryIds) {
+  const errors = []
+  const fail = message => errors.push(`${featuresPath}: ${message}`)
+  const known = new Set(entryIds)
+  const used = new Set()
+  const points = new Set()
+  const texts = []
+  const checkRefs = (where, refs) => {
+    if (!isTextList(refs, { empty: false })) return fail(`${where} 缺少 refs`)
+    for (const ref of refs) {
+      if (!known.has(ref)) fail(`${where} 引用的 ${ref} 不在覆盖 / 配置差异 / 插件绕行登记里`)
+      used.add(ref)
+    }
+  }
+  const checkRows = (where, rows) => {
+    if (!Array.isArray(rows) || !rows.length) return fail(`${where} 没有行`)
+    rows.forEach((row, index) => {
+      for (const key of ['text', 'ifUpstream']) if (!isText(row[key])) fail(`${where} 第 ${index + 1} 行缺少 ${key}`)
+      texts.push([`${where} 第 ${index + 1} 行`, row.text, row.ifUpstream])
+      checkRefs(`${where} 第 ${index + 1} 行`, row.refs)
+    })
+  }
+  const prefixes = new Set()
+  const chapterIds = new Set()
+  for (const chapter of features.chapters ?? []) {
+    const name = chapter.id ?? '(无 id)'
+    for (const key of ['id', 'prefix', 'title', 'summary', 'intro']) if (!isText(chapter[key])) fail(`章 ${name} 缺少 ${key}`)
+    if (chapterIds.has(chapter.id)) fail(`章 id ${chapter.id} 重复`)
+    chapterIds.add(chapter.id)
+    if (!/^[A-Z]{1,2}$/u.test(chapter.prefix ?? '') || prefixes.has(chapter.prefix)) fail(`章 ${name} 的 prefix 必须是一到两个大写字母且不重复`)
+    prefixes.add(chapter.prefix)
+    texts.push([`章 ${name}`, chapter.intro, chapter.notice ?? ''])
+    if (!Array.isArray(chapter.sections) || !chapter.sections.length) fail(`章 ${name} 没有小节`)
+    for (const section of chapter.sections ?? []) {
+      if (!isText(section.id) || !isText(section.title)) fail(`章 ${name} 有小节缺少 id 或 title`)
+      if (!Array.isArray(section.points) || !section.points.length) fail(`小节 ${section.id} 没有差异点`)
+      for (const point of section.points ?? []) {
+        const where = `差异点 ${point.id ?? '(无 id)'}`
+        if (!new RegExp(`^${chapter.prefix}\\d+$`, 'u').test(point.id ?? '')) fail(`${where} 的编号必须是 ${chapter.prefix}<数字>`)
+        if (points.has(point.id)) fail(`${where} 编号重复`)
+        points.add(point.id)
+        for (const key of ['title', 'upstream', 'ours', 'why', 'ifUpstream']) if (!isText(point[key])) fail(`${where} 缺少 ${key}`)
+        if (!pointKinds.includes(point.kind)) fail(`${where} 的 kind 只能是 ${pointKinds.join(' / ')}`)
+        if (point.upgrade !== undefined && typeof point.upgrade !== 'boolean') fail(`${where} 的 upgrade 只能是 true / false`)
+        texts.push([where, point.upstream, point.ours, point.why, point.ifUpstream])
+        checkRefs(where, point.refs)
+      }
+    }
+    if (chapter.compat !== undefined) checkRows(`章 ${name} 的兼容性表`, chapter.compat.rows)
+    if (!Array.isArray(chapter.log) || !chapter.log.length) fail(`章 ${name} 缺少 log（修改记录，至少一行）`)
+  }
+  if (!chapterIds.size) fail('没有章节')
+  for (const group of features.appendixB?.groups ?? []) {
+    if (!isText(group.title)) fail('附录 B 有分组缺少 title')
+    checkRows(`附录 B「${group.title}」`, group.rows)
+  }
+  for (const chapter of features.chapters ?? []) {
+    for (const item of chapter.log ?? []) {
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(item.date ?? '')) fail(`章 ${chapter.id} 修改记录的日期要写成 YYYY-MM-DD`)
+      if (!isText(item.version) || !isText(item.text)) fail(`章 ${chapter.id} 修改记录缺少 version 或 text`)
+      for (const id of item.points ?? []) if (!points.has(id)) fail(`章 ${chapter.id} 修改记录引用的差异点 ${id} 不存在`)
+    }
+  }
+  for (const [where, ...parts] of texts) {
+    for (const match of parts.join('\n').matchAll(pointToken)) if (!points.has(match[1])) fail(`${where} 引用的 [[${match[1]}]] 不存在`)
+  }
+  for (const id of entryIds) if (!used.has(id)) fail(`${id} 没有被任何差异点、兼容性行或附录 B 行引用——把它归到对应功能章`)
+  return errors
+}
+
+/** 每条登记 → 引用它的差异点（附录 A 的「所属差异点」）。 */
+export function pointsByEntry(features) {
+  const map = new Map()
+  for (const chapter of features.chapters) {
+    for (const section of chapter.sections) {
+      for (const point of section.points) {
+        for (const ref of point.refs) map.set(ref, [...map.get(ref) ?? [], { id: point.id, title: point.title, chapter: chapter.title }])
+      }
+    }
+  }
+  return map
+}
+
 /* ----------------------------- 汇总 ----------------------------- */
 
 const loadJson = (base, path) => JSON.parse(readFileSync(resolve(base, path), 'utf8'))
@@ -412,8 +509,15 @@ export async function collectDifferences(base = root, { readerFor } = {}) {
   const entries = [...overlays, ...configFacts, ...pluginFacts]
   const ids = entries.map(entry => entry.id)
   for (const entry of entries) entry.retire = entry.retireBy ? { type: entry.retireBy, linked: [] } : classifyRetire(entry, ids)
+  const features = loadJson(base, featuresPath)
+  errors.push(...validateFeatures(features, ids))
+  if (!errors.length) {
+    const owners = pointsByEntry(features)
+    for (const entry of entries) entry.points = owners.get(entry.id) ?? []
+  }
   return {
     entries,
+    features,
     catalogue,
     errors,
     groups: { code: modules, config: [...new Set(configFacts.map(fact => fact.group))], plugin: product.plugins.map(plugin => plugin.id) },

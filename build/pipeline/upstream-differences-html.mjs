@@ -4,18 +4,21 @@
  * 离线（file://）可开、无外部资源、无时间戳，同样的登记永远生成同样的字节。
  *
  * 版式按常见文档站：顶栏 + 左侧可折叠目录（搜索、筛选、滚动高亮当前位置；
- * 窄屏收成顶部抽屉）+ 限宽正文。章节：1 概览 · 2 上游更新时怎么检查 ·
- * 3–5 三类差异（按模块 / 插件分组）· 6 附录：按需求查。
+ * 窄屏收成顶部抽屉）+ 限宽正文。章节：1 概览 · 2… 按产品功能分章（每个差异点
+ * 上游 / 我们 / 原因 / 上游改了怎么办 / 实现，章末兼容性表与修改记录）·
+ * 上游更新时怎么检查 · 附录 A 代码改动明细（三类登记，按模块 / 插件分组）·
+ * 附录 B 构建与测试适配 · 附录 C 按需求查。
  * ==================================================================== */
 
 export const categoryNames = { code: '改了上游代码', config: '改了上游配置', plugin: '我们插件里绕开上游的做法' }
+const pointKindNames = { product: '产品决定', workaround: '绕开上游问题' }
+const appendixNumbers = { code: 'A.1', config: 'A.2', plugin: 'A.3' }
 const categoryShort = { code: '上游代码', config: '上游配置', plugin: '插件绕行' }
 const categoryHints = {
   code: '装配时改写上游 Desktop / DSH / 插件副本里的文件（覆盖，登记在 build/modules/<模块>/overlays.mjs）。',
   config: '不改上游代码，只用产品配置改变上游行为：插件补丁里停用 / 改配置 / 新增的上游行、固定的上游版本、产品依赖与锁文件（登记在 build/modules/config-differences.json）。',
   plugin: '内置插件代码里为上游的默认值或行为做的绕行（登记在 build/modules/plugin-workarounds.json）。',
 }
-const chapterNumbers = { code: 3, config: 4, plugin: 5 }
 const kindNames = { customization: '产品定制', compatibility: '版本适配', workaround: '临时修复' }
 const retireNames = { upstream: '上游接管即可删', linked: '随其他差异删除', product: '只由产品决定' }
 const actionNames = { apply: '改写上游文件（锚点替换）', copy: '用产品文件整文件替换 / 新增', run: '生成型步骤（二进制资产等）' }
@@ -30,6 +33,9 @@ export const escapeHtml = text => String(text)
 export const inline = text => escapeHtml(text)
   .replace(/`([^`]+)`/gu, '<code>$1</code>')
   .replace(/\*\*([^*]+)\*\*/gu, '<strong>$1</strong>')
+
+/** 正文写法：inline 之外，把 [[M5]] 变成指向差异点的链接。 */
+export const rich = text => inline(text).replace(/\[\[([A-Z]+\d+)\]\]/gu, '<a class="pref" href="#$1">$1</a>')
 
 const list = (items, render = inline) => items.length === 1
   ? `<p>${render(items[0])}</p>`
@@ -119,6 +125,7 @@ function locationText(entry) {
 
 function tags(entry) {
   const items = [
+    ...(entry.points ?? []).map(point => `<a class="tag point-link" href="#${escapeHtml(point.id)}" title="${escapeHtml(point.chapter)}：${escapeHtml(point.title)}">${escapeHtml(point.id)} ${escapeHtml(point.chapter)}</a>`),
     `<span class="tag cat cat-${entry.category}">${escapeHtml(categoryShort[entry.category])}</span>`,
     `<span class="tag">${escapeHtml(entry.group)}</span>`,
   ]
@@ -155,6 +162,66 @@ function renderEntry(entry, catalogue) {
     '</article>',
   ].join('\n')
 }
+
+/* ----------------------------- 差异点（正文） ----------------------------- */
+
+const entryTitle = entry => firstSentence(entry.category === 'code' ? entry.change : entry.title)
+
+/** 「实现」一栏：每条登记的链接、类别与一句话。 */
+function refList(refs, byId) {
+  return `<ul class="refs">${refs.map(ref => {
+    const entry = byId.get(ref)
+    return `<li><a href="#${escapeHtml(ref)}"><code>${escapeHtml(ref)}</code></a><span class="tag cat cat-${entry.category}">${escapeHtml(categoryShort[entry.category])}</span><span class="rtitle">${inline(entryTitle(entry))}</span></li>`
+  }).join('')}</ul>`
+}
+
+/** 差异点的筛选属性取它引用的全部登记：任一条命中即显示。 */
+function pointData(point, byId) {
+  const refs = point.refs.map(ref => byId.get(ref))
+  const union = values => [...new Set(values)].join(' ')
+  return {
+    req: union(refs.flatMap(entry => entry.requirements)),
+    flags: union(refs.flatMap(entry => entryFlags(entry))),
+    stale: refs.filter(entry => entry.stale),
+  }
+}
+
+function renderPoint(point, byId) {
+  const data = pointData(point, byId)
+  const tags = [
+    `<span class="tag kind-${point.kind}">${pointKindNames[point.kind]}</span>`,
+    point.upgrade ? '<span class="tag warn">升级上游时必查</span>' : '',
+    ...data.stale.map(entry => `<a class="tag warn" href="#${escapeHtml(entry.id)}">插件已从 ${escapeHtml(entry.checkedVersion)} 变为 ${escapeHtml(entry.currentVersion)}：需复查</a>`),
+  ].filter(Boolean)
+  const rows = [
+    ['上游', point.upstream],
+    ['我们', point.ours],
+    ['原因', point.why],
+    ['上游改了怎么办', point.ifUpstream],
+  ]
+  const id = escapeHtml(point.id)
+  return [
+    `<article class="entry point" id="${id}" data-toc-target data-req="${data.req}" data-flags="${data.flags}">`,
+    `<h4><span class="pid">${id}</span><span class="etitle">${inline(point.title)}</span><a class="anchor" href="#${id}" aria-label="链接到 ${id}">#</a></h4>`,
+    `<div class="tags">${tags.join('')}</div>`,
+    `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
+    `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId)}</dd></div></dl>`,
+    '</article>',
+  ].join('\n')
+}
+
+/** 兼容性表 / 附录 B 的行：做了什么、上游改了怎么办、对应登记。 */
+function rowsTable(rows, byId) {
+  const body = rows.map(row => `<tr><td>${rich(row.text)}</td><td>${rich(row.ifUpstream)}</td><td class="links">${row.refs.map(ref => `<a href="#${escapeHtml(ref)}" title="${escapeHtml(entryTitle(byId.get(ref)).replaceAll('`', ''))}">${escapeHtml(ref)}</a>`).join(' ')}</td></tr>`)
+  return `<div class="tablewrap"><table class="rows"><colgroup><col class="c-what"><col class="c-if"><col></colgroup><thead><tr><th>做了什么</th><th>上游改了怎么办</th><th>附录 A</th></tr></thead><tbody>\n${body.join('\n')}\n</tbody></table></div>`
+}
+
+function logTable(log) {
+  const body = log.map(item => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(item.version)}</td><td>${rich(item.text)}</td><td class="links">${(item.points ?? []).map(id => `<a href="#${escapeHtml(id)}">${escapeHtml(id)}</a>`).join(' ') || '<span class="none">—</span>'}</td></tr>`)
+  return `<div class="tablewrap"><table class="log"><colgroup><col class="c-date"><col class="c-ver"><col><col class="c-pts"></colgroup><thead><tr><th>日期</th><th>版本</th><th>修改</th><th>差异点</th></tr></thead><tbody>\n${body.join('\n')}\n</tbody></table></div>`
+}
+
+const allPoints = chapter => chapter.sections.flatMap(section => section.points)
 
 /* ----------------------------- 检查步骤 ----------------------------- */
 
@@ -202,7 +269,8 @@ const checklist = [
   '<div class="callout"><p>升级 Desktop 子模块（<code>product.json</code> 的 <code>desktop.commit</code>）、DSH（<code>deepseekHarnessCommit</code> / <code>runtimeVersion</code>）或内置插件 pin 时，按顺序做完，不跳步。目的有两个：找出<strong>上游已经实现、可以删掉</strong>的差异，以及找出<strong>会把上游新功能盖住</strong>的差异。</p></div>',
   `<ol class="steps">${steps.map(step => `<li><h3>${step.title}</h3>${step.body}</li>`).join('\n')}</ol>`,
   '<h3>新增差异时必须登记</h3>',
-  '<p>覆盖写 <code>changes</code>、<code>requirements</code>、<code>why</code>、<code>retireWhen</code>；配置差异与插件绕行另写 <code>upstream</code>（上游原本怎样）、<code>change</code>、<code>recheck</code>（上游更新后检查什么）、<code>location</code>。插件补丁里新出现的上游行（停用、改配置或新增）、新的运行时依赖或 pin 都会被自动推导出来，没有登记认领时 <code>yarn test:build</code> 与 <code>yarn product:overlays --check</code> 失败；本页没重新生成也一样。</p>',
+  '<p>先在 <code>build/modules/differences-by-feature.json</code> 里找到对应的功能章：是已有差异点的一部分，就把新登记的 id 加进它的 <code>refs</code> 并按需改写四行说明；是新的差异，就按本章编号加一个差异点。同时在该章 <code>log</code> 加一行修改记录（新的在上）。只为构建或测试跑通的改动写进附录 B。每条登记都必须被引用，否则检查失败。</p>',
+  '<p>登记本身：覆盖写 <code>changes</code>、<code>requirements</code>、<code>why</code>、<code>retireWhen</code>；配置差异与插件绕行另写 <code>upstream</code>（上游原本怎样）、<code>change</code>、<code>recheck</code>（上游更新后检查什么）、<code>location</code>。插件补丁里新出现的上游行（停用、改配置或新增）、新的运行时依赖或 pin 都会被自动推导出来，没有登记认领时 <code>yarn test:build</code> 与 <code>yarn product:overlays --check</code> 失败；本页没重新生成也一样。</p>',
 ].join('\n')
 
 /* ----------------------------- 概览 ----------------------------- */
@@ -290,6 +358,9 @@ button,select,input{font:inherit;color:inherit}
 .toc-toggle svg{transition:transform .15s}
 .toc li.open>.toc-row>.toc-toggle svg{transform:rotate(90deg)}
 .toc-entries a{font-family:var(--mono);font-size:12.5px;padding:2px 8px}
+.toc li.tp>.toc-row>a{font-family:inherit;font-size:13px}
+.tpid{font-family:var(--mono);font-size:12px;color:var(--muted);margin-right:6px}
+.cathead{font-size:21px;margin:var(--s7) 0 var(--s2);display:flex;align-items:baseline;gap:var(--s2)}
 .toc li.current>.toc-row>a{color:var(--text)}
 .toc a.active{color:var(--accent)!important;background:var(--accent-soft);font-weight:600}
 /* 正文 */
@@ -382,6 +453,36 @@ details.evidence>summary{cursor:pointer;font-size:13px;color:var(--muted)}
 details.evidence>summary:hover{color:var(--text)}
 details.evidence[open]>summary{margin-bottom:var(--s1)}
 details.evidence ul,details.evidence p{font-size:13.5px;color:var(--text-2)}
+/* 差异点 */
+.point{border:1px solid var(--line);border-radius:10px;padding:var(--s4) var(--s5);margin:var(--s4) 0}
+.point:target{background:var(--accent-soft);padding-left:var(--s5)}
+.point h4{flex-direction:row;align-items:baseline;gap:var(--s3)}
+.pid{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--accent);flex:none}
+.point .tags{margin:var(--s2) 0 var(--s2)}
+.point .row{grid-template-columns:7.5em minmax(0,1fr);padding:6px 0}
+.point .impl dd{font-size:13.5px}
+.tag.kind-product{color:var(--cat-config);background:var(--chip)}
+.tag.kind-workaround{color:var(--warn);background:var(--warn-soft)}
+.tag.point-link{color:var(--accent);background:var(--accent-soft);font-weight:600}
+.tag.point-link:hover{text-decoration:none;filter:brightness(.97)}
+ul.refs{list-style:none;padding:0;margin:0}
+ul.refs li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:2px 0}
+ul.refs code{font-size:12.5px}
+ul.refs .tag{font-size:11.5px;line-height:18px}
+.rtitle{color:var(--text-2)}
+a.pref{font-family:var(--mono);font-size:.92em;font-weight:600}
+.notice{background:var(--warn-soft);border-left:3px solid var(--warn);border-radius:0 8px 8px 0;padding:var(--s3) var(--s4);margin:var(--s4) 0;font-size:14.5px}
+.notice p{margin:0}
+.howto{background:var(--accent-soft);border-radius:8px;padding:var(--s3) var(--s4);margin:var(--s4) 0;font-size:14px}
+.howto p{margin:0 0 var(--s1)}.howto p:last-child{margin:0}
+table.rows{table-layout:fixed}
+table.rows col.c-what{width:44%}table.rows col.c-if{width:34%}
+table.rows td.links a,table.log td.links a,.chaptable td.links a{font-family:var(--mono);font-size:12px;margin-right:6px;overflow-wrap:anywhere}
+table.log col.c-date{width:7.2em}table.log col.c-ver{width:11em}table.log col.c-pts{width:6.5em}
+table.log td:first-child{white-space:nowrap;font-family:var(--mono);font-size:12.5px}
+.chaptable td:nth-child(-n+2){white-space:nowrap}
+.chaptable td.num{font-variant-numeric:tabular-nums;color:var(--muted)}
+.subhead{font-size:17px;margin:var(--s6) 0 var(--s2)}
 .filter-status{position:sticky;top:calc(var(--topbar) + var(--s2));z-index:5;display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;background:var(--accent-soft);color:var(--text);border-radius:8px;padding:var(--s2) var(--s4);margin:0 0 var(--s5);font-size:14px}
 .filter-status .spacer{flex:1}
 .empty{color:var(--muted);padding:var(--s5) 0}
@@ -400,7 +501,9 @@ details.evidence ul,details.evidence p{font-size:13.5px;color:var(--text-2)}
 h1{font-size:26px}h2{font-size:22px}
 .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 .reqtable{table-layout:auto}
-.row{grid-template-columns:1fr;row-gap:2px}
+.row,.point .row{grid-template-columns:1fr;row-gap:2px}
+.point{padding:var(--s3) var(--s4)}
+table.rows,table.log{table-layout:auto}
 .anchor{display:none}
 .filter-status{top:calc(var(--topbar) + var(--s1))}
 }
@@ -653,67 +756,108 @@ function tocItem({ id, number, label, count, children, className = '', entry = f
 }
 
 /** 把事实渲染为完整的 HTML 页面（\n 换行，结尾一个换行）。 */
-export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) {
+export function renderDifferencesHtml({ entries, features, catalogue, groups, upstream }) {
+  const byId = new Map(entries.map(entry => [entry.id, entry]))
   const by = category => entries.filter(entry => entry.category === category)
   const count = predicate => entries.filter(predicate).length
   const grouped = Object.fromEntries(Object.keys(categoryNames).map(category => [category, groupedEntries(entries, groups, category)]))
+  const chapters = features.chapters.map((chapter, index) => ({ ...chapter, number: index + 2, points: allPoints(chapter) }))
+  const points = chapters.flatMap(chapter => chapter.points)
+  const checklistNumber = chapters.length + 2
   const stale = count(entry => entry.stale)
   const cards = [
-    ['全部差异', entries.length, '#section-code', '', ''],
+    ['功能差异点', points.length, `#${chapters[0].id}`, '', ''],
     [categoryNames.code, by('code').length, '#section-code', '', 'cat-code'],
     [categoryNames.config, by('config').length, '#section-config', '', 'cat-config'],
     [categoryNames.plugin, by('plugin').length, '#section-plugin', '', 'cat-plugin'],
-    ['没有测试', count(entry => !entry.tests.length), '#section-code', 'notest', 'alert'],
-    ['没有验证证据', count(entry => !entry.evidence.length), '#section-code', 'noevidence', 'alert'],
-    ['只由产品决定删除', count(entry => entry.retire.type === 'product'), '#section-code', 'product', ''],
+    ['没有测试', count(entry => !entry.tests.length), '#appendix-a', 'notest', 'alert'],
+    ['没有验证证据', count(entry => !entry.evidence.length), '#appendix-a', 'noevidence', 'alert'],
+    ['只由产品决定删除', count(entry => entry.retire.type === 'product'), '#appendix-a', 'product', ''],
     ['插件版本已变需复查', stale, '#section-plugin', 'stale', stale ? 'alert' : ''],
   ]
   const usedRequirements = Object.keys(catalogue.requirements).filter(id => entries.some(entry => entry.requirements.includes(id)))
   const option = (value, text) => `<option value="${escapeHtml(value)}">${escapeHtml(text)}</option>`
   const short = text => text.length > 24 ? `${text.slice(0, 24)}…` : text
-  const attention = attentionItems(entries)
-  const titleOf = entry => firstSentence(entry.category === 'code' ? entry.change : entry.title)
+
+  /* 需要注意：章节提示、升级必查的差异点、登记里的「升到 x.y」（不在必查差异点里的）、现在可删、需复查 */
+  const upgradeRefs = new Set(points.filter(point => point.upgrade).flatMap(point => point.refs))
+  const attention = [
+    ...chapters.filter(chapter => chapter.notice).map(chapter => ({ id: chapter.id, label: chapter.title, kind: '上游升级时', text: chapter.notice })),
+    ...points.filter(point => point.upgrade).map(point => ({ id: point.id, label: `${point.id} ${point.title}`, kind: '上游升级时', text: point.ifUpstream })),
+    ...attentionItems(entries)
+      .filter(item => item.kind !== '上游升级时' || !upgradeRefs.has(item.id))
+      .map(item => ({ ...item, label: item.id, code: true })),
+  ]
 
   /* 目录 */
   const toc = [
     tocItem({ id: 'overview', number: 1, label: '概览' }),
-    tocItem({ id: 'checklist', number: 2, label: '上游更新时怎么检查' }),
-    ...Object.keys(categoryNames).map(category => tocItem({
-      id: `section-${category}`,
-      number: chapterNumbers[category],
-      label: escapeHtml(categoryNames[category]),
-      count: by(category).length,
+    ...chapters.map(chapter => tocItem({
+      id: chapter.id,
+      number: chapter.number,
+      label: escapeHtml(chapter.title),
+      count: chapter.points.length,
       className: 'toc-chapter open',
-      children: grouped[category].map(group => tocItem({
-        id: group.anchor,
-        label: escapeHtml(group.name),
-        count: group.entries.length,
+      children: chapter.sections.map(section => tocItem({
+        id: section.id,
+        label: escapeHtml(section.title),
+        count: section.points.length,
         className: 'toc-group',
-        children: group.entries.map(entry => tocItem({ id: entry.id, label: escapeHtml(shortId(entry)), entry: `${entry.id}：${titleOf(entry).replaceAll('`', '')}` })),
+        children: section.points.map(point => tocItem({ id: point.id, label: `<span class="tpid">${escapeHtml(point.id)}</span>${escapeHtml(point.title)}`, className: 'tp', entry: `${point.id} ${point.title}` })),
       })),
     })),
-    tocItem({ id: 'requirements', number: 6, label: '附录：按需求查' }),
+    tocItem({ id: 'checklist', number: checklistNumber, label: '上游更新时怎么检查' }),
+    tocItem({
+      id: 'appendix-a',
+      number: 'A',
+      label: '附录：代码改动明细',
+      count: entries.length,
+      className: 'toc-chapter',
+      children: Object.keys(categoryNames).map(category => tocItem({
+        id: `section-${category}`,
+        number: appendixNumbers[category],
+        label: escapeHtml(categoryNames[category]),
+        count: by(category).length,
+        className: 'toc-chapter',
+        children: grouped[category].map(group => tocItem({
+          id: group.anchor,
+          label: escapeHtml(group.name),
+          count: group.entries.length,
+          className: 'toc-group',
+          children: group.entries.map(entry => tocItem({ id: entry.id, label: escapeHtml(shortId(entry)), entry: `${entry.id}：${entryTitle(entry).replaceAll('`', '')}` })),
+        })),
+      })),
+    }),
+    tocItem({ id: 'appendix-b', number: 'B', label: '附录：构建与测试适配' }),
+    tocItem({ id: 'requirements', number: 'C', label: '附录：按需求查' }),
   ]
 
   /* 概览 */
+  const chapterRows = chapters.map(chapter => `<tr><td class="num">${chapter.number}</td><td><a href="#${escapeHtml(chapter.id)}">${escapeHtml(chapter.title)}</a></td><td>${inline(chapter.summary)}</td><td class="links">${chapter.points.map(point => `<a href="#${escapeHtml(point.id)}">${escapeHtml(point.id)}</a>`).join(' ')}</td></tr>`)
   const overview = [
     '<section class="chapter" id="overview" data-plain data-toc-target>',
     '<h1>与上游的差异</h1>',
-    '<p class="lead">TokensCowork 建立在上游 DeepSeek Harness Desktop（下称 Desktop）和它的运行时 DSH 之上。为了做成我们的产品，有些地方和上游不一样：有的改了上游代码，有的改了上游配置，有的在我们自己的插件里绕开上游的默认做法。本页逐条列出每一处不同——上游原本怎样、我们改成什么、为什么、什么时候可以去掉。</p>',
-    '<p>上游发布新版本时，按<a href="#checklist">第 2 节</a>检查：上游已经做到的，就删掉我们的修改；上游改了相关代码的，就重新评估我们的修改。</p>',
+    '<p class="lead">TokensCowork 建立在上游 DeepSeek Harness Desktop（下称 Desktop）和它的运行时 DSH 之上。为了做成我们的产品，有些地方和上游不一样。本页按产品功能分章，逐个列出每一处不同：上游原本怎样、我们改成什么、为什么、上游改了以后怎么办。</p>',
+    '<div class="howto">',
+    '<p><b>怎么读</b>：每个差异点固定 5 行——<b>上游</b>（上游原本怎样）、<b>我们</b>（我们改成什么）、<b>原因</b>、<b>上游改了怎么办</b>（什么时候可以去掉我们的改动，或要重新评估）、<b>实现</b>（改在哪里，链接到附录 A 的详细登记）。标签：<span class="tag kind-product">产品决定</span> 是我们要的不同，上游更新不会让它失效；<span class="tag kind-workaround">绕开上游问题</span> 是上游有问题我们先绕开，上游修好就该去掉。</p>',
+    `<p><b>上游发新版本时</b>：先看下面「需要注意」，再按第 ${checklistNumber} 节逐步检查。<b>以后有新修改</b>：写进对应功能章的差异点，并在该章「修改记录」加一行（见第 ${checklistNumber} 节最后）。</p>`,
+    '</div>',
     `<p class="note">当前上游基线：Desktop <code>${escapeHtml(upstream.desktop.slice(0, 10))}</code>，DSH <code>${escapeHtml(upstream.dsh.slice(0, 10))}</code>（运行时 ${escapeHtml(upstream.runtime)}）。</p>`,
+    '<h3>章节一览</h3>',
+    `<div class="tablewrap"><table class="chaptable"><thead><tr><th></th><th>章</th><th>一句话</th><th>差异点</th></tr></thead><tbody>\n${chapterRows.join('\n')}\n</tbody></table></div>`,
+    '<h3>需要注意</h3>',
+    attention.length
+      ? `<ul class="attention">${attention.map(item => `<li><span class="kind">${escapeHtml(item.kind)}</span><a href="#${escapeHtml(item.id)}">${item.code ? `<code>${escapeHtml(item.label)}</code>` : escapeHtml(item.label)}</a><p>${rich(item.text)}</p></li>`).join('\n')}</ul>`
+      : '<p class="note">目前没有需要特别注意的条目。</p>',
+    '<h3>数量</h3>',
     '<div class="cards">',
     ...cards.map(([label, value, href, flag, kind]) => `<a class="card ${kind}" href="${href}"${flag ? ` data-set="${flag}"` : ''}><b>${value}</b><span>${escapeHtml(label)}</span></a>`),
     '</div>',
-    '<h3>需要注意</h3>',
-    attention.length
-      ? `<ul class="attention">${attention.map(item => `<li><span class="kind">${escapeHtml(item.kind)}</span><a href="#${escapeHtml(item.id)}">${escapeHtml(item.id)}</a><p>${inline(item.text)}</p></li>`).join('\n')}</ul>`
-      : '<p class="note">目前没有需要特别注意的条目。</p>',
-    '<p class="note">本页由 <code>yarn product:upstream-differences</code> 从 <code>build/modules/*/overlays.mjs</code>、各模块 <code>review.json</code>、<code>build/modules/config-differences.json</code>、<code>build/modules/plugin-workarounds.json</code>、<code>build/modules/requirements.json</code>、<code>product.json</code> 与插件补丁生成，不要手改；过期或登记不完整时 <code>yarn test:build</code> 与 <code>yarn product:overlays --check</code> 失败。</p>',
+    '<p class="note">本页由 <code>yarn product:upstream-differences</code> 生成，不要手改：正文来自 <code>build/modules/differences-by-feature.json</code>，附录 A 来自 <code>build/modules/*/overlays.mjs</code>、各模块 <code>review.json</code>、<code>build/modules/config-differences.json</code>、<code>build/modules/plugin-workarounds.json</code>、<code>build/modules/requirements.json</code>、<code>product.json</code> 与插件补丁。过期、登记不完整或有登记没归到功能章时，<code>yarn test:build</code> 与 <code>yarn product:overlays --check</code> 失败。</p>',
     '</section>',
   ]
 
-  /* 附录：按需求查 */
+  /* 附录 C：按需求查 */
   const categories = catalogue.categories ?? {}
   const requirementIds = Object.keys(catalogue.requirements)
   const letters = [...new Set(requirementIds.map(id => id.replace(/\d+$/u, '')))]
@@ -721,7 +865,12 @@ export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) 
     `<tr class="cat-row"><th colspan="3">${escapeHtml(letter)}${categories[letter] ? ` ${escapeHtml(categories[letter])}` : ''}</th></tr>`,
     ...requirementIds.filter(id => id.replace(/\d+$/u, '') === letter).map(id => {
       const linked = entries.filter(entry => entry.requirements.includes(id))
-      return `<tr id="req-${escapeHtml(id)}"><td>${escapeHtml(id)}</td><td>${escapeHtml(catalogue.requirements[id])}</td><td class="links">${linked.length ? linked.map(entry => `<a href="#${escapeHtml(entry.id)}">${escapeHtml(entry.id)}</a>`).join(' ') : '<span class="none">—</span>'}</td></tr>`
+      const owners = points.filter(point => point.refs.some(ref => linked.some(entry => entry.id === ref)))
+      const links = [
+        ...owners.map(point => `<a class="pref" href="#${escapeHtml(point.id)}">${escapeHtml(point.id)}</a>`),
+        ...linked.map(entry => `<a href="#${escapeHtml(entry.id)}">${escapeHtml(entry.id)}</a>`),
+      ]
+      return `<tr id="req-${escapeHtml(id)}"><td>${escapeHtml(id)}</td><td>${escapeHtml(catalogue.requirements[id])}</td><td class="links">${links.length ? links.join(' ') : '<span class="none">—</span>'}</td></tr>`
     }),
   ])
 
@@ -747,7 +896,7 @@ export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) 
     '<div class="layout">',
     '<aside class="sidebar" id="sidebar" aria-label="目录与筛选">',
     '<div class="side-tools" role="search">',
-    '<input class="search" type="search" id="q" placeholder="搜索 id、文件、需求、原因…（/）" aria-label="搜索">',
+    '<input class="search" type="search" id="q" placeholder="搜索差异点、id、文件、原因…（/）" aria-label="搜索">',
     `<details class="filter-panel" id="filters"><summary>${chevron}筛选<span class="badge" id="filter-badge" hidden></span></summary><div class="filter-body">`,
     ...Object.entries(flagNames).map(([flag, name]) => `<label><input type="checkbox" id="flag-${flag}" data-flag="${flag}" data-name="${name}">${name}</label>`),
     `<select id="f-req" aria-label="需求">${option('', '全部需求')}${usedRequirements.map(id => option(id, `${id} ${short(catalogue.requirements[id])}`)).join('')}</select>`,
@@ -760,16 +909,59 @@ export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) 
     '<div class="filter-status" id="filter-status" hidden><span id="filter-text"></span><span class="spacer"></span><button class="linkish" type="button" data-reset>清除筛选</button></div>',
     '<p class="empty" id="none" hidden>没有符合筛选条件的差异。</p>',
     ...overview,
+  ]
+
+  /* 按功能分章 */
+  for (const chapter of chapters) {
+    lines.push(
+      `<section class="chapter" data-section="feature" id="${escapeHtml(chapter.id)}" data-toc-target>`,
+      `<h2><span class="secnum">${chapter.number}</span>${escapeHtml(chapter.title)} <span class="pill" data-count-for="${escapeHtml(chapter.id)}">${chapter.points.length}</span></h2>`,
+      `<p class="lead">${rich(chapter.intro)}</p>`,
+      chapter.notice ? `<div class="notice"><p><b>升级上游时要特别注意</b>：${rich(chapter.notice)}</p></div>` : '',
+    )
+    chapter.sections.forEach((section, index) => {
+      lines.push(
+        `<section class="group" id="${escapeHtml(section.id)}" data-toc-target>`,
+        `<p class="eyebrow"><a href="#${escapeHtml(chapter.id)}">${chapter.number} ${escapeHtml(chapter.title)}</a> ›</p>`,
+        `<h3><span class="secnum">${chapter.number}.${index + 1}</span>${escapeHtml(section.title)} <span class="pill" data-count-for="${escapeHtml(section.id)}">${section.points.length}</span></h3>`,
+        ...section.points.map(point => renderPoint(point, byId)),
+        '</section>',
+      )
+    })
+    if (chapter.compat) {
+      lines.push(
+        '<h3 class="subhead">兼容性（开发参考）</h3>',
+        `<p class="hint">${rich(chapter.compat.intro ?? '')}</p>`,
+        rowsTable(chapter.compat.rows, byId),
+      )
+    }
+    lines.push(
+      '<h3 class="subhead">修改记录</h3>',
+      '<p class="hint">本章每次修改一行，新的在上；更早的修改见 <code>docs/releases/</code> 的发布说明。</p>',
+      logTable(chapter.log),
+      '</section>',
+    )
+  }
+
+  /* 上游更新时怎么检查 */
+  lines.push(
     '<section class="chapter" id="checklist" data-plain data-toc-target>',
-    '<h2><span class="secnum">2</span>上游更新时怎么检查</h2>',
+    `<h2><span class="secnum">${checklistNumber}</span>上游更新时怎么检查</h2>`,
     checklist,
     '</section>',
-  ]
+  )
+
+  /* 附录 A：代码改动明细 */
+  lines.push(
+    '<section class="chapter" data-section="appendix" id="appendix-a" data-toc-target>',
+    `<h2><span class="secnum">A</span>附录：代码改动明细 <span class="pill" data-count-for="appendix-a">${entries.length}</span></h2>`,
+    '<p class="hint">正文每个差异点的「实现」链接到这里。每条登记写明改了哪些文件、怎么改、为什么、什么时候可以去掉、上游更新后检查什么、测试与证据；标签里的蓝色编号是它所属的差异点。</p>',
+  )
   for (const category of Object.keys(categoryNames)) {
-    const number = chapterNumbers[category]
+    const number = appendixNumbers[category]
     lines.push(
-      `<section class="chapter" data-section="${category}" id="section-${category}" data-toc-target>`,
-      `<h2><span class="secnum">${number}</span>${escapeHtml(categoryNames[category])} <span class="pill" data-count-for="section-${category}">${by(category).length}</span></h2>`,
+      `<section class="group category" id="section-${category}" data-toc-target>`,
+      `<h3 class="cathead"><span class="secnum">${number}</span>${escapeHtml(categoryNames[category])} <span class="pill" data-count-for="section-${category}">${by(category).length}</span></h3>`,
       `<p class="hint">${escapeHtml(categoryHints[category])}</p>`,
     )
     grouped[category].forEach((group, index) => {
@@ -784,10 +976,18 @@ export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) 
     })
     lines.push('</section>')
   }
+  lines.push('</section>')
+
+  /* 附录 B、C */
   lines.push(
+    '<section class="chapter" id="appendix-b" data-plain data-toc-target>',
+    '<h2><span class="secnum">B</span>附录：构建与测试适配</h2>',
+    `<p class="hint">${rich(features.appendixB.intro)}</p>`,
+    ...features.appendixB.groups.flatMap(group => [`<h3 class="subhead">${escapeHtml(group.title)}</h3>`, rowsTable(group.rows, byId)]),
+    '</section>',
     '<section class="chapter" id="requirements" data-plain data-toc-target>',
-    '<h2><span class="secnum">6</span>附录：按需求查</h2>',
-    '<p class="hint">用户看得到的产品需求（<code>build/modules/requirements.json</code>）与支撑它的差异。没有差异的需求由上游原样满足。</p>',
+    '<h2><span class="secnum">C</span>附录：按需求查</h2>',
+    '<p class="hint">用户看得到的产品需求（<code>build/modules/requirements.json</code>）与支撑它的差异点、登记条目。没有差异的需求由上游原样满足。</p>',
     `<div class="tablewrap"><table class="reqtable"><colgroup><col class="c-id"><col class="c-text"><col></colgroup><thead><tr><th>编号</th><th>需求</th><th>相关差异</th></tr></thead><tbody>\n${requirementRows.join('\n')}\n</tbody></table></div>`,
     '</section>',
     '</div></main>',
@@ -797,5 +997,5 @@ export function renderDifferencesHtml({ entries, catalogue, groups, upstream }) 
     '</html>',
     '',
   )
-  return lines.join('\n')
+  return lines.filter(line => line !== '').join('\n') + '\n'
 }

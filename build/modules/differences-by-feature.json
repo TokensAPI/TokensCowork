@@ -1,0 +1,880 @@
+{
+  "note": "「与上游的差异」文档的正文：按产品功能分章，每个差异点固定写 上游 / 我们 / 原因 / 上游改了怎么办，并用 refs 指向附录 A 的登记条目（覆盖 id、config.* 或 plugin.*）。每条登记必须被至少一个差异点、兼容性行或附录 B 行引用；生成器与 --check 会校验。kind：product = 产品决定，workaround = 绕开上游问题；upgrade: true = 升级上游时必查。log 记录本章每次修改，新的在上。",
+  "chapters": [
+    {
+      "id": "branding",
+      "prefix": "UI",
+      "title": "品牌与界面",
+      "summary": "看不到 DeepSeek 字样与标志，产品图标与主题，首次启动不走官方向导",
+      "intro": "上游是 DeepSeek 的产品：名称、图标、鲸鱼标志、官方账号页、意见反馈和首次登录向导都指向 DeepSeek。TokensCowork 把用户能看到的品牌全部换成自己的，并按 API Key 所属组织自动换主题。",
+      "sections": [
+        {
+          "id": "branding-name",
+          "title": "名称与图标",
+          "points": [
+            {
+              "id": "UI1",
+              "title": "应用里看不到 DeepSeek 字样",
+              "kind": "product",
+              "upstream": "应用名、窗口标题、菜单、托盘、原生对话框、通知、安装器提示和模型的自我介绍都写 DeepSeek Harness / DSH。",
+              "ours": "这些地方全部写 TokensCowork；模型自我介绍只说运行在 TokensCowork 里。",
+              "why": "产品用自己的品牌。",
+              "ifUpstream": "产品决定，不因上游更新去掉。上游新增带品牌的文案或文件时要补进替换列表；上游删掉某个文件时从列表里去掉。",
+              "refs": ["branding.desktop-source", "branding.native-copy", "branding.installed-runtime", "branding.desktop-patch"]
+            },
+            {
+              "id": "UI2",
+              "title": "应用、任务栏、托盘和安装包用产品图标",
+              "kind": "product",
+              "upstream": "图标、favicon、托盘图标都是 DeepSeek 的。",
+              "ours": "全部换成 TokensCowork 图标；各尺寸图标用上游自己的图标生成工具生成。",
+              "why": "产品用自己的品牌。",
+              "ifUpstream": "产品决定。上游改了图标文件的位置或生成工具时，重新核对生成结果。",
+              "refs": ["branding.icon-configuration", "branding.product-logo", "branding.product-icons"]
+            },
+            {
+              "id": "UI3",
+              "title": "侧栏和首页是 TokensCowork 标志，没有鲸鱼和「预览版」",
+              "kind": "product",
+              "upstream": "侧栏与首页显示鲸鱼标志、DeepSeek 名称、标语「探索未至之境」和「预览版」徽标；回答进行中的图标也是 DeepSeek 标志。",
+              "ours": "停用上游的品牌插件，由我们的界面插件放 TokensCowork 标志（带版本号）；标语和「预览版」隐藏；运行中图标换成产品标志。",
+              "why": "产品用自己的品牌。",
+              "ifUpstream": "标语和「预览版」是按文字找到再隐藏的，上游改了这几句文案就会失效，要重新核对。上游给标语提供插槽或开关时改用它。",
+              "refs": ["branding.desktop-patch", "plugin.dsh-tokensapi-ui.brand-slots", "plugin.dsh-tokensapi-ui.hero-headline", "plugin.dsh-tokensapi-ui.running-indicator"]
+            },
+            {
+              "id": "UI4",
+              "title": "回答进行中写「正在思考中」",
+              "kind": "product",
+              "upstream": "状态行写「深度求索中 / Deep diving」。",
+              "ours": "改成「正在思考中 / Thinking」（直接改上游语言表）。界面插件里旧的按文字替换已经不起作用，可以删掉。",
+              "why": "「深度求索」是 DeepSeek 的品牌说法。",
+              "ifUpstream": "上游把这句改成可配置，或改由插槽提供时去掉。界面插件里的旧代码在插件下次发版时删除。",
+              "refs": ["branding.turn-status-copy", "plugin.dsh-tokensapi-ui.turn-status-copy"]
+            }
+          ]
+        },
+        {
+          "id": "branding-entries",
+          "title": "去掉的官方入口",
+          "points": [
+            {
+              "id": "UI5",
+              "title": "没有「意见反馈」和 DeepSeek 官方账号页",
+              "kind": "product",
+              "upstream": "侧栏「更多」里有指向 DeepSeek 的「意见反馈」；设置里有 DeepSeek 官方账号页。",
+              "ours": "这两个都不显示；账号由我们的「TokensAPI 账户」页管理（见 [[L2]]）。",
+              "why": "产品不提供 DeepSeek 账号和 DeepSeek 反馈渠道。",
+              "ifUpstream": "上游提供隐藏开关时改用开关；产品有了自己的反馈渠道时再接上。",
+              "refs": ["branding.hide-feedback", "branding.hide-deepseek-account"]
+            },
+            {
+              "id": "UI6",
+              "title": "首次启动不出现 DeepSeek 欢迎向导",
+              "kind": "product",
+              "upstream": "首次启动先走 DeepSeek 的登录 / 欢迎向导。",
+              "ours": "跳过上游向导，直接进入 TokensAPI 登录页（安全模式除外）。",
+              "why": "用户用的是 TokensAPI，不需要 DeepSeek 账号。",
+              "ifUpstream": "上游提供跳过向导的配置时改用配置。",
+              "refs": ["runtime.skip-setup-wizard"]
+            },
+            {
+              "id": "UI7",
+              "title": "不露出远程控制（手机连接）",
+              "kind": "product",
+              "upstream": "侧栏和插件页都有 Agents Anywhere 远程控制的入口。",
+              "ours": "入口都隐藏；功能本身随包保留，不改它的启停。",
+              "why": "产品暂不提供远程控制。",
+              "ifUpstream": "产品决定正式提供远程控制时去掉。上游给入口加了开关时改用开关。",
+              "refs": ["market.plugin-page-hide-remote-control", "branding.installed-runtime"]
+            }
+          ]
+        },
+        {
+          "id": "branding-theme",
+          "title": "主题与入口",
+          "points": [
+            {
+              "id": "UI8",
+              "title": "按 API Key 所属组织自动换主题，也能手动换",
+              "kind": "product",
+              "upstream": "界面颜色、字体由上游设计令牌决定（DeepSeek 蓝）；很多位置没有主题接口。",
+              "ours": "界面插件把上游设计令牌全部映射到产品 / 合作方主题；没有接口的位置按类名或文字改样式；Desktop 设置页的下拉框换成能跟随主题的列表。",
+              "why": "合作方要用自己的主题，其他用户用 TokensAPI 基础主题。",
+              "ifUpstream": "按类名、文字定位的部分最容易被上游改动打断：上游改了界面结构要逐页核对主题。上游为某个位置提供令牌或插槽时逐个改用。",
+              "refs": ["plugin.dsh-tokensapi-ui.token-bridge", "plugin.dsh-tokensapi-ui.host-class-selectors", "plugin.dsh-tokensapi-ui.desktop-select"]
+            },
+            {
+              "id": "UI9",
+              "title": "技能与自动化入口在新旧客户端都能用",
+              "kind": "workaround",
+              "upstream": "旧版客户端没有打开面板的接口。",
+              "ours": "有接口时用原生面板，没有时用覆盖在主区域上的工作区打开。",
+              "why": "技能和自动化入口要在两代客户端上都能用。",
+              "ifUpstream": "插件的最低宿主版本都带面板接口后去掉回退（覆盖层还承载合作方产品栏，删前先迁走）。",
+              "refs": ["plugin.dsh-tokensapi-ui.overlay-navigation"]
+            }
+          ]
+        }
+      ],
+      "log": [
+        { "date": "2026-12-11", "version": "—", "text": "本章建立；之前的修改见各版本发布说明。", "points": [] }
+      ]
+    },
+    {
+      "id": "account",
+      "prefix": "L",
+      "title": "账号与登录",
+      "summary": "用 TokensAPI 账号登录（浏览器或填 Key），侧栏显示账号",
+      "intro": "上游用 DeepSeek 账号。TokensCowork 首屏就是 TokensAPI 登录：可以在默认浏览器里登录，也可以直接填 API Key；登录后侧栏左下显示 TokensAPI 账号。登录页本身由我们的登录插件提供，下面只列和上游不同、需要改上游或绕开上游的地方。",
+      "sections": [
+        {
+          "id": "account-login",
+          "title": "登录与账户",
+          "points": [
+            {
+              "id": "L1",
+              "title": "在自己的默认浏览器里登录",
+              "kind": "workaround",
+              "upstream": "插件运行在隔离进程里，没有办法打开系统浏览器。",
+              "ours": "给 Desktop 加一个只允许打开 HTTPS 和本机地址的「打开外部链接」接口，登录插件用它在默认浏览器里打开 TokensAPI 登录页（支持密码、Google、钱包等），回来后自动填好 Key。",
+              "why": "用户要用自己浏览器里已有的登录方式。",
+              "ifUpstream": "上游自己提供打开外部链接的能力时改用它；或者产品改为服务端设备码登录时去掉。",
+              "refs": ["runtime.open-external", "plugin.tokens-login.open-external"]
+            },
+            {
+              "id": "L2",
+              "title": "侧栏左下显示 TokensAPI 账号，设置里有「TokensAPI 账户」",
+              "kind": "product",
+              "upstream": "侧栏左下是 DeepSeek 账户菜单（含「意见反馈」），点开是 DeepSeek 账号页。",
+              "ours": "换成我们自己的账户菜单（设置、退出登录），样式照搬上游；头像大小和边距调成与上方各行对齐。",
+              "why": "账号是 TokensAPI 的；上游账户页和反馈入口不能出现。",
+              "ifUpstream": "产品决定，一直需要。上游改了账户菜单的样式时，重新核对我们的菜单是否还一致、是否对齐。",
+              "refs": ["plugin.tokens-login.account-launcher", "branding.sidebar-account-row"]
+            }
+          ]
+        }
+      ],
+      "compat": {
+        "intro": "不改变用户看到的行为，只让登录插件在上游不同版本上正常显示。",
+        "rows": [
+          { "text": "旧宿主缺少部分界面组件和样式变量时，用插件自带的替代", "ifUpstream": "不再支持 DSH 0.1 宿主时去掉", "refs": ["plugin.tokens-login.primitives-fallback"] }
+        ]
+      },
+      "log": [
+        { "date": "2026-11-22", "version": "应用 0.7.19 · 账户插件 0.1.14", "text": "在启动登录页登录后，左下角立即显示用户名，不用打开设置或重启。", "points": ["L2"] }
+      ]
+    },
+    {
+      "id": "models",
+      "prefix": "M",
+      "title": "模型",
+      "summary": "只用 TokensAPI 的模型，按每个模型算上下文，输出上限 32K，不能看图的模型也能发图",
+      "intro": "上游的模型能力由 DSH 运行时提供：默认接 DeepSeek 官方服务，用自己的默认值决定上下文多长、每次最多输出多少。TokensCowork 全部改走 TokensAPI，并修正了几处上游默认值不适合 TokensAPI 的地方。",
+      "notice": "上游 DSH 从 0.2.2 起把两个默认值改大了：上下文默认 1M（现在 256K），输出上限默认 128K（现在 32K）。升级前必须先处理 [[M5]]、[[M6]]，否则长会话会出错或被 TokensAPI 拒绝。",
+      "sections": [
+        {
+          "id": "models-source",
+          "title": "模型从哪来",
+          "points": [
+            {
+              "id": "M1",
+              "title": "只用 TokensAPI 的模型",
+              "kind": "product",
+              "upstream": "默认接 DeepSeek 官方服务；模型菜单按服务商分组，不能隐藏某一组；设置里有通用的「模型」页，可以添加任意服务商。",
+              "ours": "所有模型走一条 TokensAPI 线路；模型菜单只显示 TokensAPI 的模型；通用「模型」页换成我们自己的模型设置页。",
+              "why": "产品只提供 TokensAPI 的模型；同一个模型不能在菜单里出现两次；已有会话切换到列表里的任意模型都不能被拒绝。",
+              "ifUpstream": "产品决定，不会因上游更新失效。上游改了模型菜单、设置页或「一条线路只能用一种协议」的限制时，核对我们的替换是否还完整。",
+              "refs": ["config.bundle.tokensapi-provider", "config.bundle.models-settings-page", "plugin.tokens-model-manager.composer-model-menu", "plugin.tokens-model-manager.single-route-catalog"]
+            },
+            {
+              "id": "M2",
+              "title": "默认模型是 deepseek-v4.1-flash",
+              "kind": "product",
+              "upstream": "新用户默认用 DeepSeek 官方的 `deepseek-flash`。",
+              "ours": "新用户默认 `deepseek-v4.1-flash`（TokensAPI，能直接看图）；用户自己选过的模型优先。",
+              "why": "新用户没有 DeepSeek 官方 Key；默认模型要走 TokensAPI 且能直接看图。",
+              "ifUpstream": "产品决定，和上游无关；默认模型下线或换代时修改。",
+              "refs": ["config.bundle.default-model"]
+            },
+            {
+              "id": "M3",
+              "title": "登录后模型列表马上出现，上新不用重启",
+              "kind": "workaround",
+              "upstream": "还没有 Key 时模型列表是空的；之后写入 Key，上游不会自己重新读取列表。",
+              "ours": "Key 一写入就重新读取模型列表；TokensAPI 新增或下线模型后，打开设置、点「刷新」或请求失败时也会重新读取。",
+              "why": "用户登录后要立刻能选模型；模型上新不应要求重启。",
+              "ifUpstream": "上游在 Key 变化时自己刷新列表后可以去掉。",
+              "refs": ["plugin.tokens-model-manager.credential-catalog-refresh"]
+            },
+            {
+              "id": "M4",
+              "title": "正在用的模型下线时，自动换回默认模型",
+              "kind": "workaround",
+              "upstream": "保存的模型下线后会一直指向它，每次发消息都报错；TokensAPI 的「模型不存在」到上游只剩一个笼统的服务错误。",
+              "ours": "发现选中的模型已不在列表里，就换回默认模型并提示「模型 A 已下线，已切换为 B」；失败的那条消息不自动重发。",
+              "why": "模型下线后用户不应卡在报错里，也不应需要重启。",
+              "ifUpstream": "上游能自己处理「保存的模型已不可用」时可以去掉；TokensAPI 改了「模型不存在」的报错内容时，要同步更新判断。",
+              "refs": ["plugin.tokens-model-manager.offline-model-replacement"]
+            }
+          ]
+        },
+        {
+          "id": "models-length",
+          "title": "上下文与输出长度",
+          "points": [
+            {
+              "id": "M5",
+              "title": "上下文大小按每个模型自己算",
+              "kind": "workaround",
+              "upgrade": true,
+              "upstream": "模型没有声明上下文大小时按运行时默认值算：现在是 256K，上游 0.2.2 起是 1M。上下文大小决定什么时候压缩对话。",
+              "ours": "TokensAPI 返回了大小的模型用返回值（例如开了 1M 的账号，v4.1-flash 是 1M）；没返回的一律按 256K；不把主模型的大小套给其他模型。",
+              "why": "TokensAPI 只给少数模型返回大小。按 1M 算会迟迟不压缩，超过模型真实上限后请求报错（「切到其他模型还显示 1M」就是这个问题）。",
+              "ifUpstream": "升级到上游 0.2.2 及以后时，确认没有模型落到 1M 默认值。TokensAPI 给每个模型都返回大小后，256K 的兜底可以去掉。",
+              "refs": ["plugin.tokens-model-manager.context-window", "config.bundle.tokensapi-provider"]
+            },
+            {
+              "id": "M6",
+              "title": "每次回答的输出上限 32K，长会话里不被压短",
+              "kind": "workaround",
+              "upgrade": true,
+              "upstream": "① 模型没声明输出上限时按默认值：现在 32K，上游 0.2.2 起 128K。② 上游按字数粗估已用的上下文，长会话里会把输出上限压到几百甚至 1 个 token，回答被截断。",
+              "ours": "已知的 DeepSeek 模型写明 32K；拿不到真实用量时按配置的上限请求，不再按字数粗估压低。",
+              "why": "TokensAPI 的模型不接受 128K；长会话里回答被截成几个字是真实发生过的问题。",
+              "ifUpstream": "升级到上游 0.2.2 及以后之前，必须给所有模型写明 32K（现在只写了 3 个），否则其他模型会按 128K 请求。上游改为用真实用量计算后，第 ② 部分可以去掉。",
+              "refs": ["plugin.tokens-model-manager.known-model-capacities", "runtime.output-limit"]
+            },
+            {
+              "id": "M7",
+              "title": "压缩出错时不丢历史",
+              "kind": "workaround",
+              "upstream": "压缩时如果模型只回了「好的」或拒绝的话，这段话会直接顶替掉整段历史。",
+              "ours": "压缩摘要单独生成并检查格式，不合格就保留原来的历史。",
+              "why": "真实发生过历史被一句「好的」替换、对话前后接不上。",
+              "ifUpstream": "上游自己加了同样的检查，并且在「只回好的 / 拒绝 / 截断 / 失败」几种情况下都保留历史时可以去掉；不能只看版本号。",
+              "refs": ["runtime.compaction-summary"]
+            }
+          ]
+        },
+        {
+          "id": "models-request",
+          "title": "请求怎么发",
+          "points": [
+            {
+              "id": "M8",
+              "title": "每次请求带会话编号（X-Session-Id）",
+              "kind": "product",
+              "upstream": "请求里不带会话编号（上游有相关开关，但默认关闭且不能配置）。",
+              "ours": "每次模型请求都带 `X-Session-Id`，所有服务都带。",
+              "why": "TokensAPI 要按会话归集请求、排查问题。",
+              "ifUpstream": "上游自己发送会话头，或允许配置成 `X-Session-Id` 时，改用配置并去掉补丁。",
+              "refs": ["runtime.session-id-header"]
+            },
+            {
+              "id": "M9",
+              "title": "Claude 模型用 TokensAPI 要求的身份发请求",
+              "kind": "workaround",
+              "upstream": "请求的 User-Agent 由上游统一设置，线路自己的设置会被覆盖。",
+              "ours": "Claude 模型的请求经过插件在本机开的转发，把 User-Agent 改成 TokensAPI 要求的值。",
+              "why": "TokensAPI 的 Claude 接口要求特定身份，否则拒绝。",
+              "ifUpstream": "上游允许线路自己设置 User-Agent，或 TokensAPI 不再要求时去掉。",
+              "refs": ["plugin.tokens-model-manager.claude-user-agent-proxy"]
+            },
+            {
+              "id": "M10",
+              "title": "模型一次写很长的内容时不卡",
+              "kind": "workaround",
+              "upstream": "模型每输出一小段工具参数，上游就把已收到的全部内容重新解析一遍，内容越长越慢，长文件写入时像卡死。",
+              "ours": "只在这次调用结束时解析一次（照搬上游自己对旧版本的修法）。100 KB 的内容从约 21 秒降到约 0.2 秒。",
+              "why": "模型写大报告、长文件时会明显卡住。",
+              "ifUpstream": "上游的模型库自己去掉重复解析后，体检会报「锚点消失」，核对后删除。",
+              "refs": ["runtime.streaming-tool-arguments"]
+            },
+            {
+              "id": "M11",
+              "title": "切换主模型后马上发消息，不会打到半更新的线路",
+              "kind": "workaround",
+              "upstream": "改线路设置时会重新加载（约 1 秒），这期间旧线路可能已经卸下。",
+              "ours": "改线路时排队，改完前先挂起模型请求，失败就回到上一条线路。",
+              "why": "切换模型后马上发的消息不能失败。",
+              "ifUpstream": "上游改设置变成一次性替换、不再重新加载时可以去掉。",
+              "refs": ["plugin.tokens-model-manager.route-write-gate"]
+            }
+          ]
+        },
+        {
+          "id": "models-image",
+          "title": "图片",
+          "points": [
+            {
+              "id": "M12",
+              "title": "不能看图的模型也能发图（视觉模型代看）",
+              "kind": "product",
+              "upstream": "模型没声明能看图，就拒收图片，读图工具也用不了。",
+              "ours": "主模型不能看图时，图片先交给视觉模型（默认 `qwen3.8-flash-next`）转成文字，失败自动重试 2 次；多轮对话里保留思考内容，不混进回答。",
+              "why": "TokensAPI 上很多主模型不能看图，用户仍要能发图。",
+              "ifUpstream": "TokensAPI 的模型都能直接看图，或上游自带「图片转文字」回退时去掉。",
+              "refs": ["plugin.tokens-model-manager.vision-bridge", "plugin.tokens-model-manager.replay-state"]
+            }
+          ]
+        }
+      ],
+      "compat": {
+        "intro": "不改变用户看到的行为，只让模型插件在上游不同版本上正常工作。",
+        "rows": [
+          { "text": "插件的模型包装继承上游的基类，上游加新方法时自动可用", "ifUpstream": "上游提供稳定的包装接口时去掉", "refs": ["plugin.tokens-model-manager.host-adapter-base"] },
+          { "text": "包装后沿用原线路的重试策略；线路晚加载也能注册", "ifUpstream": "上游改为调用时读取重试策略时去掉", "refs": ["plugin.tokens-model-manager.retry-policy"] },
+          { "text": "同时适配上游 0.1 和 0.2 的设置接口", "ifUpstream": "不再支持 0.1 时去掉 0.1 部分", "refs": ["plugin.tokens-model-manager.settings-api-shim"] },
+          { "text": "备用线路挂在同一个模型适配器里，不依赖上游是否装了 DeepSeek 插件", "ifUpstream": "产品不再需要备用线路时去掉", "refs": ["plugin.tokens-model-manager.fallback-route"] }
+        ]
+      },
+      "log": [
+        { "date": "2026-12-11", "version": "应用 0.7.25 · 模型插件 0.2.33", "text": "每个模型按 TokensAPI 返回的上下文大小计算，没返回的按 256K，不再沿用主模型的大小；之前保存的错误设置自动改正。", "points": ["M5"] },
+        { "date": "2026-12-03", "version": "应用 0.7.23 · 模型插件 0.2.32", "text": "默认模型改为 deepseek-v4.1-flash；模型新增或下线不用重启；向已下线的模型发消息失败后自动换回默认模型。", "points": ["M2", "M3", "M4"] },
+        { "date": "2026-12-03", "version": "应用 0.7.23", "text": "每次模型请求带 X-Session-Id。", "points": ["M8"] },
+        { "date": "2026-11-25", "version": "应用 0.7.20", "text": "模型一次写很长的内容时不再越写越慢。", "points": ["M10"] },
+        { "date": "2026-11-22", "version": "应用 0.7.19", "text": "长会话里输出上限不再被压到几百甚至 1 个 token。", "points": ["M6"] },
+        { "date": "2026-11-18", "version": "应用 0.7.18 · 模型插件 0.2.31", "text": "视觉模型识别失败自动重试 2 次。", "points": ["M12"] }
+      ]
+    },
+    {
+      "id": "tools",
+      "prefix": "T",
+      "title": "对话与工具",
+      "summary": "免 Key 联网搜索，系统代理下能联网，重复调用工具会被提醒和阻断",
+      "intro": "对话里用到的工具和防护：联网搜索、网络代理、防止模型反复调用同一个工具，以及日志与插件接口的两处修正。",
+      "sections": [
+        {
+          "id": "tools-web",
+          "title": "联网",
+          "points": [
+            {
+              "id": "T1",
+              "title": "联网搜索不需要额外的 Key，引擎失败自动换下一个",
+              "kind": "product",
+              "upstream": "搜索走 DeepSeek 官方，需要 DeepSeek Key；Desktop 里默认没有 web_search 工具；一次只能选一个搜索服务，没有回退。",
+              "ours": "重新打开上游的 web_search 工具（网页抓取保持关闭），搜索改用我们插件提供的免 Key 搜索：默认 Bing，失败或没结果时换下一个免费引擎；设置里不出现需要 DeepSeek Key 的搜索配置。",
+              "why": "用户没有 DeepSeek Key；单个免费引擎经常失败或被限流。",
+              "ifUpstream": "上游的补丁配置改成合并（不再整体替换）时，可以去掉显式写回的抓取设置；上游支持搜索回退链时，插件内部的回退可以去掉；上游 Desktop 默认打开 web_search 时去掉「重新打开」。",
+              "refs": ["config.bundle.web-search-provider", "config.bundle.deepseek-search-disabled", "config.bundle.tool-web-enabled", "plugin.tokens-dsh-web-search.single-provider-fallback"]
+            },
+            {
+              "id": "T2",
+              "title": "开着系统代理（如 Clash）时也能联网",
+              "kind": "workaround",
+              "upstream": "网页抓取只认环境变量里的代理，不认系统代理和 PAC；开着「系统代理」时连不上。",
+              "ours": "没有其他代理设置时，按请求地址向系统查询代理并使用；NO_PROXY 和内网限制照旧优先。",
+              "why": "很多用户只开了系统代理。",
+              "ifUpstream": "上游网页抓取自己支持系统代理，并且无代理、PAC、取消、内网拒绝几种情况回归通过后去掉。",
+              "refs": ["platform.system-proxy-bridge", "platform.web-fetch-proxy-fallback"]
+            }
+          ]
+        },
+        {
+          "id": "tools-guard",
+          "title": "防护",
+          "points": [
+            {
+              "id": "T3",
+              "title": "模型反复调用同一个工具时，先提醒、再阻断",
+              "kind": "workaround",
+              "upstream": "只认完全相同的重复，只提醒、不阻断。",
+              "ours": "停用上游的提醒，改用我们的护栏插件：完全相同的重复 3、5 次提醒，8 次起阻断；只差一点的命令（换参数、换路径）也能认出来，5、8 次提醒，12 次起阻断。",
+              "why": "真实会话里出现过 16 种命令变体从未触发提醒、58 次完全相同的重复无视提醒。",
+              "ifUpstream": "上游支持识别近似重复和硬阻断时，删掉插件这部分并恢复上游的提醒。",
+              "refs": ["guard.disable-repeat-reminder", "plugin.tokens-loop-guard.replace-repeat-reminder"]
+            },
+            {
+              "id": "T4",
+              "title": "回答文本陷入循环时截断",
+              "kind": "workaround",
+              "upstream": "没有针对单次回答里文字重复的保护（出现过一次回答 14.7 万字、不停重复）。",
+              "ours": "护栏插件在输出过程中发现重复文字就截断。",
+              "why": "模型陷入文字循环时会一直消耗 token、自己停不下来。",
+              "ifUpstream": "上游提供生成过程中的重复截断时去掉。",
+              "refs": ["plugin.tokens-loop-guard.text-guard"]
+            }
+          ]
+        },
+        {
+          "id": "tools-host",
+          "title": "日志与插件接口",
+          "points": [
+            {
+              "id": "T5",
+              "title": "日志里能看到错误码",
+              "kind": "product",
+              "upstream": "日志脱敏把所有叫 code 的字段当密钥打码，错误码全变成 ****。",
+              "ours": "code 不再按字段名打码；auth_code、网址里的参数和长 token 照旧打码。",
+              "why": "排查问题要看错误码。",
+              "ifUpstream": "上游不再把 code 当密钥字段时去掉。",
+              "refs": ["runtime.log-error-codes"]
+            },
+            {
+              "id": "T6",
+              "title": "插件注册的接口能正常工作",
+              "kind": "workaround",
+              "upstream": "插件注册接口时拿不到网页服务（上游框架的一个属性遮蔽问题），插件功能用不了。",
+              "ours": "注册时把网页服务显式传进去。",
+              "why": "内置插件和市场插件都依赖这些接口。",
+              "ifUpstream": "上游未加工的版本通过同样的注册、鉴权、注销和卸载回归后去掉。",
+              "refs": ["runtime.rpc-scope"]
+            }
+          ]
+        }
+      ],
+      "compat": {
+        "intro": "不改变用户看到的行为，只让联网搜索插件在上游不同版本上读写设置。",
+        "rows": [
+          { "text": "同时适配两代设置接口，并沿用旧的 free-search 设置名", "ifUpstream": "不再支持 DSH 0.1 宿主时去掉 0.1 部分", "refs": ["plugin.tokens-dsh-web-search.settings-api-shim"] }
+        ]
+      },
+      "log": [
+        { "date": "2026-11-25", "version": "应用 0.7.20 · 联网搜索插件 0.2.5", "text": "高级搜索、平台搜索、搜索引擎自检三个工具不再报错；打开网页抓取后不再报「注册了多个可用的网页抓取方式」。", "points": ["T1"] }
+      ]
+    },
+    {
+      "id": "sessions",
+      "prefix": "S",
+      "title": "会话",
+      "summary": "会话可以右键、可以真正删除，组织成员的会话日志上传到 TokensCowork",
+      "intro": "上游的会话只能归档、不能删除，会话日志只随 DeepSeek 官方请求上传。TokensCowork 加了删除和右键菜单，并把会话日志改为单独上传。",
+      "sections": [
+        {
+          "id": "sessions-manage",
+          "title": "管理会话",
+          "points": [
+            {
+              "id": "S1",
+              "title": "会话行可以右键打开菜单",
+              "kind": "product",
+              "upstream": "当前固定的版本只有行尾「…」菜单，没有右键菜单（上游之后的版本才加）。",
+              "ours": "右键在光标处打开同一个「…」菜单，菜单项不变。",
+              "why": "用户习惯右键删除。",
+              "ifUpstream": "上游会话行自带右键菜单，并且同样显示插件加的菜单项时去掉。",
+              "refs": ["session.row-context-menu"]
+            },
+            {
+              "id": "S2",
+              "title": "会话可以永久删除",
+              "kind": "product",
+              "upstream": "没有删除会话的功能；归档只改列表，不动磁盘上的文件。",
+              "ours": "会话菜单里加「删除」，确认框写明不可恢复；先停止会话、释放占用，再把会话连同子会话和附件从磁盘删除，重启后不会回来。删除只接受本机窗口的请求。",
+              "why": "用户要能真正删掉会话。",
+              "ifUpstream": "上游提供删除会话的功能并真的删掉磁盘上的目录时，整体去掉我们的实现。上游提供按会话释放的公开接口时，改用接口。",
+              "refs": ["session.delete-sources", "session.delete-host", "session.delete-client", "session.agent-handles"]
+            }
+          ]
+        },
+        {
+          "id": "sessions-log",
+          "title": "会话日志",
+          "points": [
+            {
+              "id": "S3",
+              "title": "组织成员的会话日志上传到 TokensCowork 服务",
+              "kind": "product",
+              "upstream": "会话日志只夹带在 DeepSeek 官方请求里上传，用 TokensAPI 时从不上传；设置里有一个只管这条官方通道的开关。",
+              "ours": "会话日志插件按上游相同的格式单独上传到固定地址，只为组织成员上传；隐藏上游那个容易误解的开关。",
+              "why": "组织用户的会话需要在服务端排查；上游开关对我们不起作用，留着会误导用户。",
+              "ifUpstream": "上游允许配置与模型无关的上传地址时去掉。",
+              "refs": ["sessionlog.disable-upstream-setting", "plugin.tokens-session-log.own-upload-path"]
+            }
+          ]
+        }
+      ],
+      "log": [
+        { "date": "2026-12-11", "version": "—", "text": "本章建立；之前的修改见各版本发布说明。", "points": [] }
+      ]
+    },
+    {
+      "id": "market",
+      "prefix": "P",
+      "title": "插件市场",
+      "summary": "只有一个产品市场，带 Key 看授权插件，私有源安装与更新，发现页标状态",
+      "intro": "上游市场可以接多个来源、自定义索引，也能按 npm 包名、Git、本地目录直接装插件，但没有插件更新。TokensCowork 只保留一个产品市场，插件只能从市场装，并补上更新、更新说明、重启提示，以及慢网络、代理下的几处修正。",
+      "sections": [
+        {
+          "id": "market-source",
+          "title": "来源与入口",
+          "points": [
+            {
+              "id": "P1",
+              "title": "只有 TokensCowork 一个插件来源",
+              "kind": "product",
+              "upstream": "可以增删来源、切换到其他市场或自定义索引；插件页并排列出多个市场，有「来源配置」和市场开关；崩溃恢复可能把市场关掉。",
+              "ours": "来源固定为产品市场，旧来源自动修复；来源增删、来源说明、其他市场和官方「自定义插件市场」全部隐藏或关闭；每次正常启动都确保市场是开着的。",
+              "why": "插件只能来自我们自己的市场。",
+              "ifUpstream": "产品决定。上游给市场 / 来源加了开关时改用开关；上游在插件页新增市场入口时要补上隐藏。",
+              "refs": ["market.pin-source", "market.desktop-provider", "market.desktop-official-market-off", "market.plugin-page-single-market", "market.plugin-page-hide-official-market"]
+            },
+            {
+              "id": "P2",
+              "title": "点侧栏「插件」就是市场；插件只能从市场装",
+              "kind": "product",
+              "upstream": "市场入口在侧栏底部的浮层；侧栏「插件」打开官方插件页，那里可以按 npm 包名、Git 地址或本地目录直接装插件。",
+              "ours": "侧栏上方只有一行「插件」，点开就是市场的「发现」页；官方插件页不在侧栏出现（仍可从设置进入），去掉它的「添加插件」。",
+              "why": "只有一个入口；直接安装会绕过私有源、版本和兼容性检查。",
+              "ifUpstream": "上游给这些入口加了开关时改用开关。官方插件页还能从设置进入，所以那一页的其他隐藏（P1、[[UI7]]）要一直保留。",
+              "refs": ["market.sidebar-panel", "market.plugin-page-sidebar-entry", "market.plugin-page-install"]
+            },
+            {
+              "id": "P3",
+              "title": "带 API Key 看到授权插件，Key 不写盘",
+              "kind": "product",
+              "upstream": "目录请求不带用户身份，看到的都一样；目录会缓存到磁盘。",
+              "ours": "请求带当前 API Key，按账号返回授权插件；换 Key 时缓存失效；授权目录不落盘；跳到第三方地址时不带 Key。",
+              "why": "部分插件只给授权账号。",
+              "ifUpstream": "上游提供按用户授权和缓存隔离的扩展点时改用，并保留「跳转不带 Key」的回归。",
+              "refs": ["market.auth"]
+            }
+          ]
+        },
+        {
+          "id": "market-install",
+          "title": "安装与更新",
+          "points": [
+            {
+              "id": "P4",
+              "title": "从私有源安装，版本按后台灰度",
+              "kind": "product",
+              "upstream": "只认公开 npm 包。",
+              "ours": "支持 TokensCowork 私有包的身份和版本校验，从私有 Registry 安装，版本按后台灰度给的答案；临时凭据用完即删。",
+              "why": "产品插件发布在私有源，按账号分批放量。",
+              "ifUpstream": "上游支持同样的私有源安装时改用；公开包和私有包都要回归。",
+              "refs": ["market.registry"]
+            },
+            {
+              "id": "P5",
+              "title": "插件可以更新",
+              "kind": "product",
+              "upstream": "没有「有新版本」的提示，也没有更新按钮。",
+              "ours": "检查已装插件有没有新版本，确认后更新（先卸载再安装，保留配置和启用状态）；打开市场只检查一次，点 ↻ 会重新检查，失败显示重试并写日志。",
+              "why": "用户要能在市场里更新插件。",
+              "ifUpstream": "上游自己提供更新检查和更新动作，并通过我们的行为测试后去掉。",
+              "refs": ["market.updates", "market.update-checks-api"]
+            },
+            {
+              "id": "P6",
+              "title": "看得到这次更新了什么",
+              "kind": "product",
+              "upstream": "插件详情和更新确认里没有版本说明。",
+              "ours": "插件详情显示「v旧 → v新 更新了什么」，确认更新时列出中间每一版；按界面语言显示中文或英文，只有一种时注明；读不到也不挡更新。",
+              "why": "用户要求更新前知道改了什么。",
+              "ifUpstream": "上游市场自己显示版本说明时去掉。",
+              "refs": ["market.plugin-notes"]
+            },
+            {
+              "id": "P7",
+              "title": "更新后需要重启时，说清是哪个插件并能「立即重启」",
+              "kind": "workaround",
+              "upstream": "需要重启时只闪一下提示，不说是哪个插件、没有重启按钮；在确认框点「取消」后，重启按钮再也弹不出来。",
+              "ours": "面板顶部常驻横幅，写明哪个插件、为什么要重启，带「立即重启」；取消后还能再点。",
+              "why": "插件依赖的共享模块不会热替换，不重启就是「新代码 + 旧依赖」（连接中心更新后出过问题）。",
+              "ifUpstream": "上游自己在市场里给出待重启插件和重启入口，或能连同依赖一起热替换时去掉；上游修好「取消后闩住」时去掉那部分。",
+              "refs": ["market.restart-prompt", "runtime.restart-requestable"]
+            },
+            {
+              "id": "P8",
+              "title": "更新 / 卸载插件不会卡在「正在更新…」10 分钟",
+              "kind": "workaround",
+              "upstream": "当前固定的版本自带 pnpm 11.8.0，装完后进程偶尔不退出，市场一直等到 10 分钟超时。",
+              "ours": "换成 pnpm 11.28.5（和上游后来的做法一样）。",
+              "why": "带其他平台可选依赖的插件更新时最容易卡住。",
+              "ifUpstream": "固定的 Desktop 版本自带 pnpm 11.23 或更新时去掉。",
+              "refs": ["runtime.pnpm-version"]
+            },
+            {
+              "id": "P9",
+              "title": "慢网络下装插件不超时",
+              "kind": "workaround",
+              "upstream": "下载插件只给 60 秒，慢链路必然超时，并提示「包管理器未成功完成」。",
+              "ours": "下载预算放宽到 10 分钟；超时时提示检查网络。",
+              "why": "用户网络慢时装不上插件，提示也看不懂。",
+              "ifUpstream": "上游自己给插件下载足够的时间并区分超时后去掉。",
+              "refs": ["market.slow-network"]
+            }
+          ]
+        },
+        {
+          "id": "market-page",
+          "title": "发现页与显示",
+          "points": [
+            {
+              "id": "P10",
+              "title": "默认打开「发现」，卡片标出能不能装",
+              "kind": "product",
+              "upstream": "卡片只是打开详情的按钮，看不出装没装。",
+              "ours": "默认进入「发现」；未安装的卡片右上角是绿色「+」，已安装是灰色「✓」且底色深一档，底部再加「可安装 / 已安装」标签；安装、卸载仍在详情里。",
+              "why": "用户一眼要看出哪些已经装了。",
+              "ifUpstream": "上游卡片自己显示安装状态时去掉。上游改了卡片结构时要核对标记位置。",
+              "refs": ["market.discover-home", "market.discover-home-styles"]
+            },
+            {
+              "id": "P11",
+              "title": "「发现」页不长时间转圈",
+              "kind": "workaround",
+              "upstream": "目录过期后要等一次完整的远程扫描；单次请求最长 30 秒；每次扫描前都重拉一次来源清单。代理下偶尔一条连接挂住，后面每次打开都要等。",
+              "ours": "过期时先显示上次的目录，再在后台刷新（失败保留旧内容并给重试）；产品来源的单次请求 8 秒就放弃；来源清单缓存 24 小时。其他来源保持上游默认。",
+              "why": "真机上「发现」转几十秒然后突然好。",
+              "ifUpstream": "上游自己先显示旧目录再刷新、缩短请求时间或缓存来源清单时，分别去掉对应部分。",
+              "refs": ["market.catalog-fast-fail", "market.catalog-manifest-cache", "market.catalog-stale-first"]
+            },
+            {
+              "id": "P12",
+              "title": "开 fake-IP 代理时市场和插件图标也能加载",
+              "kind": "workaround",
+              "upstream": "出于安全，市场请求和图片拉取拒绝解析到保留网段的地址；fake-IP 代理正好把域名解析到这些地址。",
+              "ours": "只对产品市场的域名放行（含 IPv6），其他域名仍按上游限制。",
+              "why": "很多用户开着 fake-IP 模式的代理。",
+              "ifUpstream": "上游能配置可信域名，并通过同样的网络与安全测试后去掉。",
+              "refs": ["market.synthetic-proxy", "market.icon-synthetic-proxy"]
+            },
+            {
+              "id": "P13",
+              "title": "「教程」入口打开插件文档中心并已登录",
+              "kind": "product",
+              "upstream": "右上角和卡片底部是「来源」链接，指向来源主页。",
+              "ours": "改成「教程」，在浏览器打开插件文档中心并已登录；网址里只放一次性登录码，不放 Key。",
+              "why": "用户要能直接看插件文档。",
+              "ifUpstream": "产品不再从市场跳文档，或上游提供文档入口时去掉。",
+              "refs": ["market.docs-link"]
+            },
+            {
+              "id": "P14",
+              "title": "时间按本机时区显示",
+              "kind": "workaround",
+              "upstream": "「目录更新于 / 缓存有效期至」直接显示 UTC 时间，北京时间 11:58 显示成 03:58。",
+              "ours": "按本机时区和语言显示。",
+              "why": "用户以为时间错了。",
+              "ifUpstream": "上游自己按本地时间显示时去掉。",
+              "refs": ["market.local-timestamps"]
+            },
+            {
+              "id": "P15",
+              "title": "市场里的文案用产品名",
+              "kind": "product",
+              "upstream": "安装、卸载、更新、重启的提示里写上游品牌。",
+              "ours": "写 TokensCowork。",
+              "why": "产品用自己的品牌（同 [[UI1]]）。",
+              "ifUpstream": "产品决定。上游新增文案时补进替换。",
+              "refs": ["market.brand-copy"]
+            }
+          ]
+        }
+      ],
+      "log": [
+        { "date": "2026-12-07", "version": "应用 0.7.24", "text": "点 ↻ 刷新后会在重新读取插件列表之后再检查一次更新，新版本马上显示「可更新」。", "points": ["P5"] },
+        { "date": "2026-12-03", "version": "应用 0.7.23", "text": "第一次打开市场时，同时进行的检查更新不再被中断。", "points": ["P5"] },
+        { "date": "2026-11-26", "version": "应用 0.7.22", "text": "插件详情和更新确认里显示「更新了什么」。", "points": ["P6"] },
+        { "date": "2026-11-25", "version": "应用 0.7.20", "text": "检查插件更新失败时把原因写进日志。", "points": ["P5"] },
+        { "date": "2026-11-18", "version": "应用 0.7.17", "text": "内置 pnpm 升级到 11.28.5，更新 / 卸载插件不再卡 10 分钟。", "points": ["P8"] }
+      ]
+    },
+    {
+      "id": "updates",
+      "prefix": "UP",
+      "title": "应用更新",
+      "summary": "更新来自 TokensCowork 自己的发布，分批推送，下载前看得到更新说明",
+      "intro": "上游从 DeepSeek 的服务器检查更新。TokensCowork 停用上游更新，由我们的更新插件从自己的发布检查，并按后台「版本发布」分批推送。",
+      "sections": [
+        {
+          "id": "updates-source",
+          "title": "更新来源与提示",
+          "points": [
+            {
+              "id": "UP1",
+              "title": "更新来自 TokensCowork 自己的发布，分批推送，下载后校验",
+              "kind": "product",
+              "upstream": "向 DeepSeek 的服务器检查更新。",
+              "ours": "停用上游更新；更新插件读 TokensCowork 的发布，先问市场服务这台机器能更新到哪个版本（分批推送），自己下载并校验 SHA-256 后安装。只有大版本弹一次提示，其余只在侧栏 / 托盘提示。",
+              "why": "应用更新只能来自我们自己的发布，并按后台灰度推送。",
+              "ifUpstream": "上游能配置成我们的发布源和灰度时改用配置。上游改了更新相关的接口时，核对插件是否还能工作。",
+              "refs": ["updates.disable-official", "updates.release-source", "plugin.tokens-version-updates.replace-desktop-updates", "plugin.tokens-version-updates.installer-download"]
+            },
+            {
+              "id": "UP2",
+              "title": "菜单、托盘和版本按钮都能「检查更新」",
+              "kind": "workaround",
+              "upstream": "版本按钮和托盘的「检查更新」都连到上游的更新功能；停用后没人应答。",
+              "ours": "更新插件接管同一个入口，执行自己的手动检查；已是最新时明确告知。",
+              "why": "停用上游更新后，这些按钮还要能用。",
+              "ifUpstream": "上游改了这些入口的命令或接口时，按新接口重新接上。",
+              "refs": ["updates.tray-command-id", "plugin.tokens-version-updates.version-button-route"]
+            },
+            {
+              "id": "UP3",
+              "title": "下载前看得到这一版更新了什么",
+              "kind": "workaround",
+              "upstream": "更新确认框和手动检查结果只显示版本号。",
+              "ours": "能拿到系统对话框时直接显示更新说明；拿不到时把说明交给上游的结果框一起显示。",
+              "why": "用户要求下载前知道改了什么。",
+              "ifUpstream": "上游的弹窗自己显示更新说明，或给插件开放通用弹窗时去掉。",
+              "refs": ["updates.manual-check-notes", "updates.manual-check-notes-source", "plugin.tokens-version-updates.native-dialog"]
+            },
+            {
+              "id": "UP4",
+              "title": "侧栏的更新提示和侧栏样式一致",
+              "kind": "workaround",
+              "upstream": "侧栏插槽没有给插件布局的接口。",
+              "ours": "插件按侧栏的样式变量和结构给提示定位。",
+              "why": "更新提示要和侧栏看起来一样。",
+              "ifUpstream": "上游改了侧栏结构或样式变量时核对提示是否错位；插槽提供布局接口时改用。",
+              "refs": ["plugin.tokens-version-updates.sidebar-footer-slot"]
+            }
+          ]
+        }
+      ],
+      "log": [
+        { "date": "2026-11-26", "version": "应用 0.7.22 · 更新插件 0.2.1", "text": "点左下角下载新版本时，先显示这一版的更新内容，点「下载」才开始。", "points": ["UP3"] },
+        { "date": "2026-11-25", "version": "应用 0.7.20", "text": "只有大版本弹一次提示，其余只在左下角和托盘提示；新版本按后台分批推送。", "points": ["UP1"] }
+      ]
+    },
+    {
+      "id": "install",
+      "prefix": "IN",
+      "title": "安装与升级",
+      "summary": "覆盖安装、卸载保留数据、安装包更小，老用户数据迁移，Windows 沙箱不闪窗",
+      "intro": "安装包、平台相关的修正，以及从老版本升级时的数据迁移。只影响构建过程、用户感知不到的改动在附录 B。",
+      "sections": [
+        {
+          "id": "install-package",
+          "title": "安装包",
+          "points": [
+            {
+              "id": "IN1",
+              "title": "Windows 新安装包直接覆盖旧版，卸载保留用户数据",
+              "kind": "product",
+              "upstream": "产品身份是 DeepSeek 的；上游安装器改为卸载时删除用户数据；NSIS 捆绑包里有一个放错的解压组件。",
+              "ours": "用 TokensCowork 自己的应用标识和安装器标识，新版原地替换旧版；升级时检查程序是否还在运行；卸载保留用户数据；解压组件换成验证过的版本。",
+              "why": "升级不能出现两个安装项，卸载不能丢数据。",
+              "ifUpstream": "上游安装器自己处理占用检查和保留数据，并通过覆盖安装与卸载测试后逐项去掉；electron-builder 修好组件后去掉那部分。",
+              "refs": ["platform.package-identity", "platform.windows-installer-guard", "platform.nsis-resources"]
+            },
+            {
+              "id": "IN2",
+              "title": "安装包只带本平台、本架构的文件",
+              "kind": "product",
+              "upstream": "安装包里带着其他架构的原生依赖。",
+              "ours": "按打包目标剔除其他架构的原生依赖（Windows 去掉 arm64 / ia32，macOS 只留本架构），体积约减四分之一。",
+              "why": "安装包翻倍、签名公证时间也翻倍。",
+              "ifUpstream": "上游支持按目标裁剪架构时改用上游配置。",
+              "refs": ["platform.package-identity"]
+            },
+            {
+              "id": "IN3",
+              "title": "macOS 公证超时后能接着等，不用重新打包",
+              "kind": "product",
+              "upstream": "公证在打包过程中一次等完，超时就整次失败。",
+              "ours": "签名后先保存应用和 Apple 的提交编号再等公证；超时后可以接着原提交继续。",
+              "why": "Apple 公证偶尔很慢，重新打包要很久。",
+              "ifUpstream": "产品发布要求，一直保留。",
+              "refs": ["platform.mac-notarization-hook"]
+            },
+            {
+              "id": "IN4",
+              "title": "Microsoft Store 版",
+              "kind": "product",
+              "upstream": "没有商店包。",
+              "ours": "多打一个商店包（MSIX），带商店图标；关闭商店包的数据重定向，让数据和 EXE 版互通；商店包里不重复设置应用 ID，任务栏图标不会分成两个。",
+              "why": "产品上架 Microsoft Store。",
+              "ifUpstream": "产品不再上架商店时全部去掉；electron-builder 能直接关闭重定向时去掉那部分。",
+              "refs": ["platform.windows-store-package", "platform.windows-store-assets", "platform.windows-store-manifest", "platform.windows-store-app-id"]
+            }
+          ]
+        },
+        {
+          "id": "install-runtime",
+          "title": "运行",
+          "points": [
+            {
+              "id": "IN5",
+              "title": "Windows 上沙箱命令不闪黑窗、不报 0xC0000142",
+              "kind": "workaround",
+              "upstream": "沙箱每次运行命令都分配一个控制台窗口，会连续闪窗，部分机器报 0xC0000142 后反复重试。",
+              "ours": "换成不显示窗口的控制台；遇到这个错误按会话停止重试。",
+              "why": "用户看到黑窗不停闪，命令也跑不起来。",
+              "ifUpstream": "上游提供同样的处理，并通过同样的 Windows 真机测试后去掉。",
+              "refs": ["platform.windows-acl-assets", "platform.windows-acl-console", "platform.windows-acl-fuse"]
+            },
+            {
+              "id": "IN6",
+              "title": "和官方 DeepSeek Harness 装在同一台电脑上互不影响",
+              "kind": "workaround",
+              "upstream": "两个程序共用数据目录时，官方程序装的新一代运行时会替换我们的，导致启动失败。",
+              "ours": "跨代的运行时包不替换我们内置的运行时；市场插件等其他包照常更新。",
+              "why": "有用户两个都装。",
+              "ifUpstream": "产品改用独立的数据目录，或上游自己拒绝不兼容的运行时后去掉。",
+              "refs": ["runtime.profile-runtime-series"]
+            }
+          ]
+        },
+        {
+          "id": "install-upgrade",
+          "title": "老用户升级",
+          "points": [
+            {
+              "id": "IN7",
+              "title": "0.5 / TokensHarness 老用户升级后数据和设置还在",
+              "kind": "product",
+              "upstream": "没有我们旧版本的迁移。",
+              "ours": "首次启动迁移 TokensHarness 的旧数据；旧的联网搜索设置（free-search）导入到联网搜索插件。",
+              "why": "老用户升级不能丢会话和设置。",
+              "ifUpstream": "停止支持老用户升级时另行决定；上游的设置导入能识别插件设置时去掉 free-search 映射。",
+              "refs": ["branding.desktop-source", "runtime.web-search-settings"]
+            }
+          ]
+        }
+      ],
+      "log": [
+        { "date": "2026-12-11", "version": "—", "text": "本章建立；之前的修改见各版本发布说明。", "points": [] }
+      ]
+    }
+  ],
+  "appendixB": {
+    "intro": "这些改动只为让构建、打包和测试在我们的流程里跑通，用户感知不到。上游改了对应脚本或测试时按「上游改了怎么办」处理。",
+    "groups": [
+      {
+        "title": "版本固定与装配",
+        "rows": [
+          { "text": "固定上游 Desktop、DSH 源码和 DSH 运行时的版本组合", "ifUpstream": "不删除；每次升级按「上游更新时怎么检查」换版本", "refs": ["config.pins.upstream"] },
+          { "text": "把内置产品插件装进安装包并默认启用", "ifUpstream": "某个插件不再内置时去掉对应一项", "refs": ["config.bundle.product-plugins"] },
+          { "text": "Desktop 各部分、内置插件的 DSH 依赖统一成产品固定的版本", "ifUpstream": "上游依赖与产品固定版本一致时评估缩减；不单独删除", "refs": ["runtime.dsh-version", "runtime.plugin-dependencies", "config.bundle.plugin-runtime-dependencies"] },
+          { "text": "用产品自己的锁文件替换上游 yarn.lock", "ifUpstream": "不删除：内置插件改变了依赖图就需要", "refs": ["config.lockfile.product-lock"] },
+          { "text": "界面插件构建时复用宿主那一份共享模块", "ifUpstream": "宿主提供正式的插件依赖声明时去掉", "refs": ["plugin.dsh-tokensapi-ui.loader-externals"] }
+        ]
+      },
+      {
+        "title": "macOS 打包",
+        "rows": [
+          { "text": "只构建本机架构、公证交给产品脚本、DMG 压缩方式调整，并让各项校验只查本架构", "ifUpstream": "上游支持配置化架构后缩减", "refs": ["platform.mac-single-arch-release", "platform.mac-packaged-uv-check", "platform.mac-release-verification", "platform.mac-entitlement-arch", "platform.fs-ext-architecture"] },
+          { "text": "没有正式签名凭据时用临时签名", "ifUpstream": "上游提供等效的未签名打包时去掉", "refs": ["platform.mac-adhoc-sign"] },
+          { "text": "把上游打包要读的签名权限清单和解释器锁文件放到原路径", "ifUpstream": "上游把这些文件移进 Desktop 目录后去掉", "refs": ["platform.mac-entitlements-plist", "platform.harness-primary-runtime-lock"] },
+          { "text": "macOS 发布校验按产品名找应用", "ifUpstream": "随产品品牌保留", "refs": ["branding.mac-release-identity"] }
+        ]
+      },
+      {
+        "title": "Windows 与启动验收",
+        "rows": [
+          { "text": "Windows 图形界面启动时，写已断开的错误输出不再抛错，免得掩盖真正的启动错误", "ifUpstream": "上游自带同样的防护后去掉", "refs": ["runtime.gui-stderr"] },
+          { "text": "命令行冒烟测试和模块解析测试适配 Windows 路径", "ifUpstream": "上游测试支持 Windows 路径后去掉", "refs": ["runtime.cli-smoke-platform", "runtime.resolver-test-urls"] },
+          { "text": "启动验收脚本按产品的更新菜单和托盘文案检查", "ifUpstream": "随停用官方更新、托盘文案替换一起去掉", "refs": ["updates.profile-menu-check", "branding.profile-terminal-check"] }
+        ]
+      },
+      {
+        "title": "上游测试用例的适配",
+        "rows": [
+          { "text": "固定来源后跳过多来源、来源增删、来源说明的上游用例，补上旧来源自愈的用例", "ifUpstream": "随 [[P1]] 一起去掉", "refs": ["market.test-builtin-source", "market.test-builtin-runtime", "market.test-add-source-ui", "market.test-source-description", "market.test-source-repair", "market.test-lifecycle-migration"] },
+          { "text": "授权目录不落盘，跳过持久化目录用例", "ifUpstream": "随 [[P3]] 一起去掉", "refs": ["market.test-persisted-catalog"] },
+          { "text": "私有源安装、插件更新、发现页延迟的产品用例；上游安装用例改用真实临时目录", "ifUpstream": "随 [[P4]]、[[P5]]、[[P11]] 一起去掉", "refs": ["market.test-product-specs", "market.test-upstream-install-specs", "market.test-update-ui", "market.test-stale-scan-option"] },
+          { "text": "侧栏入口改了，上游注册用例相应改写", "ifUpstream": "随 [[P2]] 一起去掉", "refs": ["market.test-client-sidebar-panel", "market.test-browser-no-launcher"] },
+          { "text": "默认进入发现页、卡片状态标记的用例", "ifUpstream": "随 [[P10]] 一起去掉", "refs": ["market.test-discover-overlay", "market.test-discover-home", "market.test-setup"] },
+          { "text": "重启横幅、更新说明、教程入口、本地时间的用例", "ifUpstream": "随对应差异点（[[P7]]、[[P6]]、[[P13]]、[[P14]]）一起去掉", "refs": ["market.test-restart-ui", "market.test-plugin-notes", "market.test-docs-link", "market.test-local-timestamps"] },
+          { "text": "关闭官方「自定义插件市场」的 Profile 用例", "ifUpstream": "随 [[P1]] 一起去掉", "refs": ["market.desktop-official-market-off-test"] },
+          { "text": "pnpm 版本断言、日志脱敏样例改成产品口径", "ifUpstream": "随 [[P8]]、[[T5]] 一起去掉", "refs": ["runtime.test-pnpm-version", "runtime.test-log-error-codes"] }
+        ]
+      }
+    ]
+  }
+}

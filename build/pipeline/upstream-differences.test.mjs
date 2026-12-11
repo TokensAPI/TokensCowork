@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import {
-  checkDifferences, classifyRetire, collectDifferences, deriveConfigItems, docsPath, parsePatchRows, recheckSteps, validateEntries,
+  checkDifferences, classifyRetire, collectDifferences, deriveConfigItems, docsPath, parsePatchRows, recheckSteps, validateEntries, validateFeatures,
 } from './upstream-differences.mjs'
 import { attentionItems, entryFlags, firstSentence, groupAnchor, renderDifferencesHtml } from './upstream-differences-html.mjs'
 
@@ -162,56 +162,107 @@ const overlayFact = fields => ({
   recheck: ['查'], location: ['build/modules/runtime/overlays.mjs'], ...fields,
 })
 
-test('the rendered page has a sidebar table of contents, summary cards, filters, six chapters and escaped entries; output is deterministic', () => {
+const point = fields => ({
+  id: 'M1', title: '只用 TokensAPI', kind: 'workaround', upgrade: true,
+  upstream: '上游 <默认>', ours: '我们改成 `x`', why: '原因见 [[M2]]', ifUpstream: '上游修好后去掉',
+  refs: ['runtime.sample', 'config.sample', 'plugin.sample.thing'], ...fields,
+})
+const features = (fields = {}) => ({
+  chapters: [{
+    id: 'models', prefix: 'M', title: '模型', summary: '只用 TokensAPI', intro: '模型章', notice: '升级前先看 [[M1]]',
+    sections: [{ id: 'models-source', title: '模型从哪来', points: [point({}), point({ id: 'M2', kind: 'product', upgrade: undefined, why: '产品', refs: ['runtime.sample'] })] }],
+    compat: { intro: '开发参考', rows: [{ text: '兼容', ifUpstream: '去掉', refs: ['runtime.untested'] }] },
+    log: [{ date: '2026-12-11', version: '应用 0.7.25', text: '改了 M1', points: ['M1'] }],
+  }],
+  appendixB: { intro: '构建', groups: [{ title: '装配', rows: [{ text: '锁文件', ifUpstream: '不删', refs: ['config.sample'] }] }] },
+  ...fields,
+})
+const entryIds = ['runtime.sample', 'runtime.untested', 'config.sample', 'plugin.sample.thing']
+
+test('feature chapters validate: every registry entry is referenced, refs and point links exist, points are complete', () => {
+  assert.deepEqual(validateFeatures(features(), entryIds), [])
+  const errors = ids => validateFeatures(features(), ids).join('\n')
+  assert.match(errors([...entryIds, 'runtime.orphan']), /runtime\.orphan 没有被任何差异点、兼容性行或附录 B 行引用/u)
+  assert.match(errors(entryIds.filter(id => id !== 'plugin.sample.thing')), /差异点 M1 引用的 plugin\.sample\.thing 不在/u)
+  const broken = features()
+  broken.chapters[0].sections[0].points[0] = point({ id: 'X1', ifUpstream: '', why: '见 [[M9]]', kind: 'other' })
+  broken.chapters[0].log[0].points = ['M7']
+  const text = validateFeatures(broken, entryIds).join('\n')
+  assert.match(text, /差异点 X1 的编号必须是 M<数字>/u)
+  assert.match(text, /差异点 X1 缺少 ifUpstream/u)
+  assert.match(text, /差异点 X1 的 kind 只能是/u)
+  assert.match(text, /引用的 \[\[M9\]\] 不存在/u)
+  assert.match(text, /修改记录引用的差异点 M7 不存在/u)
+  assert.match(validateFeatures(features({ chapters: [{ ...features().chapters[0], log: [] }] }), entryIds).join('\n'), /缺少 log/u)
+})
+
+test('the rendered page leads with feature chapters, then the checklist and appendices A–C; output is deterministic', () => {
+  const entries = [
+    overlayFact({ points: [{ id: 'M1', title: '只用 TokensAPI', chapter: '模型' }] }),
+    overlayFact({ id: 'runtime.untested', tests: [], evidence: [], retire: { type: 'product', linked: [] }, retireWhen: '已可删：上游已修复。' }),
+    { ...configEntry({ recheck: ['升到 DSH 0.2.2 及以后：核对默认值。'] }), category: 'config', derived: [{ key: 'lockfile', text: '锁文件' }], retire: { type: 'upstream', linked: [] } },
+    { ...pluginEntry({}), category: 'plugin', group: 'sample', pluginPath: 'plugins/sample', currentVersion: '1.1.0', stale: true, retire: { type: 'upstream', linked: [] } },
+  ]
   const model = {
     catalogue: { requirements: { E1: '模型可用', A1: '产品名' } },
     groups: { code: ['runtime'], config: ['sample'], plugin: ['sample'] },
     upstream: { desktop: 'a'.repeat(40), dsh: 'b'.repeat(40), runtime: '0.2.1' },
-    entries: [
-      overlayFact({}),
-      overlayFact({ id: 'runtime.untested', tests: [], evidence: [], retire: { type: 'product', linked: [] }, retireWhen: '已可删：上游已修复。' }),
-      { ...configEntry({ recheck: ['升到 DSH 0.2.2 及以后：核对默认值。'] }), category: 'config', derived: [{ key: 'lockfile', text: '锁文件' }], retire: { type: 'upstream', linked: [] } },
-      { ...pluginEntry({}), category: 'plugin', group: 'sample', pluginPath: 'plugins/sample', currentVersion: '1.1.0', stale: true, retire: { type: 'upstream', linked: [] } },
-    ],
+    features: features(),
+    entries,
   }
   const page = renderDifferencesHtml(model)
   assert.equal(page, renderDifferencesHtml(model))
   assert.ok(page.endsWith('</html>\n') && !page.includes('\r'))
-  assert.match(page, /<b>4<\/b><span>全部差异/u)
+  assert.match(page, /<b>2<\/b><span>功能差异点/u)
   assert.match(page, /<b>3<\/b><span>没有测试/u)
   assert.match(page, /<b>1<\/b><span>插件版本已变需复查/u)
-  for (const id of ['q', 'f-req', 'theme', 'menu', 'sidebar', 'overview', 'checklist', 'section-code', 'section-config', 'section-plugin', 'requirements']) {
+  for (const id of ['q', 'f-req', 'theme', 'menu', 'sidebar', 'overview', 'models', 'models-source', 'M1', 'checklist', 'appendix-a', 'section-code', 'section-config', 'section-plugin', 'appendix-b', 'requirements']) {
     assert.match(page, new RegExp(`id="${id}"`, 'u'))
   }
-  // 目录：章节 → 模块 / 插件（带条数）→ 条目，锚点与正文一致。
-  assert.match(page, /<a href="#section-code"><span class="num">3<\/span>改了上游代码<\/a><span class="count" data-count-for="section-code">2<\/span>/u)
+  // 目录：功能章 → 小节 → 差异点；检查步骤；附录 A → 类别 → 模块 → 条目；附录 B、C。
+  assert.match(page, /<a href="#models"><span class="num">2<\/span>模型<\/a><span class="count" data-count-for="models">2<\/span>/u)
+  assert.match(page, /<li data-toc="M1" class="tp"><div class="toc-row"><a href="#M1" title="M1 只用 TokensAPI"><span class="tpid">M1<\/span>只用 TokensAPI<\/a>/u)
+  assert.match(page, /<a href="#checklist"><span class="num">3<\/span>上游更新时怎么检查<\/a>/u)
+  assert.match(page, /<a href="#section-code"><span class="num">A\.1<\/span>改了上游代码<\/a><span class="count" data-count-for="section-code">2<\/span>/u)
   assert.match(page, /<a href="#group-code-runtime">runtime<\/a><span class="count" data-count-for="group-code-runtime">2<\/span>/u)
-  assert.match(page, /<section class="group" id="group-code-runtime"/u)
-  assert.match(page, /<li data-toc="runtime\.untested"><div class="toc-row"><a href="#runtime\.untested"/u)
-  assert.match(page, /<a href="#requirements"><span class="num">6<\/span>附录：按需求查<\/a>/u)
-  // 附录：需求 → 相关差异；没有差异的需求也列出。
-  assert.match(page, /<tr id="req-E1"><td>E1<\/td><td>模型可用<\/td><td class="links"><a href="#runtime\.sample">/u)
-  assert.match(page, /<tr id="req-A1"><td>A1<\/td><td>产品名<\/td><td class="links"><span class="none">—<\/span>/u)
-  // 需要注意：升级会变的默认值、已可删的条目、需复查的插件绕行。
-  assert.match(page, /<span class="kind">上游升级时<\/span><a href="#config\.sample">/u)
+  assert.match(page, /<a href="#requirements"><span class="num">C<\/span>附录：按需求查<\/a>/u)
+  // 差异点：五行、筛选属性取引用条目的并集、升级必查与插件需复查标签、[[编号]] 链接、HTML 转义。
+  assert.match(page, /<article class="entry point" id="M1" data-toc-target data-req="E1" data-flags="notest noevidence stale">/u)
+  for (const label of ['上游', '我们', '原因', '上游改了怎么办', '实现']) assert.equal(page.split(`<dt>${label}</dt>`).length - 1, 2, `每个差异点都有「${label}」`)
+  assert.match(page, /<span class="tag warn">升级上游时必查<\/span>/u)
+  assert.match(page, /插件已从 1\.0\.0 变为 1\.1\.0：需复查/u)
+  assert.match(page, /原因见 <a class="pref" href="#M2">M2<\/a>/u)
+  assert.match(page, /上游 &lt;默认&gt;/u)
+  assert.match(page, /<li><a href="#config\.sample"><code>config\.sample<\/code><\/a><span class="tag cat cat-config">上游配置<\/span>/u)
+  // 兼容性表、修改记录、附录 B；附录 A 条目反链到差异点。
+  assert.match(page, /<td>兼容<\/td><td>去掉<\/td><td class="links"><a href="#runtime\.untested"/u)
+  assert.match(page, /<td>2026-12-11<\/td><td>应用 0\.7\.25<\/td><td>改了 M1<\/td><td class="links"><a href="#M1">M1<\/a>/u)
+  assert.match(page, /<td>锁文件<\/td><td>不删<\/td>/u)
+  assert.match(page, /<a class="tag point-link" href="#M1" title="模型：只用 TokensAPI">M1 模型<\/a>/u)
+  // 需要注意：章节提示与必查差异点；被必查差异点覆盖的「升到 x.y」不重复；现在可删；需复查。
+  assert.match(page, /<span class="kind">上游升级时<\/span><a href="#models">模型<\/a><p>升级前先看 <a class="pref" href="#M1">M1<\/a><\/p>/u)
+  assert.match(page, /<span class="kind">上游升级时<\/span><a href="#M1">M1 只用 TokensAPI<\/a>/u)
+  assert.doesNotMatch(page, /<span class="kind">上游升级时<\/span><a href="#config\.sample">/u)
   assert.match(page, /<span class="kind">现在可删<\/span><a href="#runtime\.untested">/u)
   assert.match(page, /<span class="kind">需复查<\/span><a href="#plugin\.sample\.thing">/u)
-  assert.match(page, /<a class="anchor" href="#runtime\.sample"/u)
+  // 附录 A：七行事实、证据、筛选标记；附录 C：需求 → 差异点与条目。
+  for (const title of ['上游原本怎样', '我们改成什么', '为什么', '什么时候可以去掉', '上游更新后检查什么', '测试与证据', '位置']) {
+    assert.equal(page.split(`<dt>${title}</dt>`).length - 1, 4, `每条登记都有「${title}」`)
+  }
   assert.match(page, /<details class="evidence"><summary>证据（1 条）<\/summary>/u)
   for (const flag of ['notest', 'noevidence', 'product', 'stale']) assert.match(page, new RegExp(`data-flag="${flag}"`, 'u'))
   assert.match(page, /<option value="E1">E1 模型可用<\/option>/u)
   assert.doesNotMatch(page, /<option value="A1">/u, '没有条目用到的需求不进筛选')
   assert.match(page, /改 &lt;a&gt; \| b/u)
   assert.match(page, /data-flags="notest noevidence product"/u)
-  assert.match(page, /核对于 1\.0\.0，当前 1\.1\.0：需复查/u)
   assert.match(page, /推导项 <code>lockfile<\/code>/u)
   assert.match(page, /用例：<code>CASE-001<\/code>/u)
-  for (const title of ['上游原本怎样', '我们改成什么', '为什么', '什么时候可以去掉', '上游更新后检查什么', '测试与证据', '位置']) {
-    assert.equal(page.split(`<dt>${title}</dt>`).length - 1, 4, `每条都有「${title}」`)
-  }
-  assert.ok(page.indexOf('data-section="code"') < page.indexOf('data-section="config"'))
-  assert.ok(page.indexOf('data-section="config"') < page.indexOf('data-section="plugin"'))
-  assert.ok(page.indexOf('id="checklist"') < page.indexOf('data-section="code"') && page.indexOf('data-section="plugin"') < page.indexOf('id="requirements"'))
+  assert.match(page, /<tr id="req-E1"><td>E1<\/td><td>模型可用<\/td><td class="links"><a class="pref" href="#M1">M1<\/a> <a class="pref" href="#M2">M2<\/a> <a href="#runtime\.sample">/u)
+  assert.match(page, /<tr id="req-A1"><td>A1<\/td><td>产品名<\/td><td class="links"><span class="none">—<\/span>/u)
+  const at = marker => page.indexOf(marker)
+  assert.ok(at('id="overview"') < at('id="models"') && at('id="models"') < at('id="checklist"'))
+  assert.ok(at('id="checklist"') < at('id="appendix-a"') && at('id="section-code"') < at('id="section-config"') && at('id="section-config"') < at('id="section-plugin"'))
+  assert.ok(at('id="section-plugin"') < at('id="appendix-b"') && at('id="appendix-b"') < at('id="requirements"'))
   assert.deepEqual(entryFlags(model.entries[3]), ['notest', 'noevidence', 'stale'])
 })
 

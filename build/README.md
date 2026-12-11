@@ -72,7 +72,7 @@ build/
 
 CI 文件、用途与触发条件统一见 [工作流表](../README.md#发布流程)。
 
-TokensCowork 与上游的每一处差异——改了上游代码（覆盖）、改了上游配置、内置插件里绕开上游的做法——上游原本怎样、我们改成什么、对应哪条需求、何时可删、升级后查什么，见生成的 [与上游的差异](../docs/upstream-differences.html)。升级上游时必须走其中的「上游升级检查清单」：先 `--upstream-diff` 预检候选提交，再按 [上游升级检查指南](../docs/upstream-upgrade.md) 与[模块说明](modules/README.md)的升级步骤运行 `yarn product:overlays --doctor`。结构测试与装配一致不代表跨平台安装和模型功能已验收，不能替代 CI、许可证门禁或真机测试。
+TokensCowork 与上游的每一处差异见生成的 [与上游的差异](../docs/upstream-differences.html)：正文按产品功能分章（品牌与界面、账号与登录、模型、对话与工具、会话、插件市场、应用更新、安装与升级），每个差异点写上游原本怎样、我们改成什么、原因、上游改了怎么办，章末有修改记录；附录 A 是三类登记的明细——改了上游代码（覆盖）、改了上游配置、内置插件里绕开上游的做法——含需求、何时可删、升级后查什么。升级上游时必须走其中的「上游升级检查清单」：先 `--upstream-diff` 预检候选提交，再按 [上游升级检查指南](../docs/upstream-upgrade.md) 与[模块说明](modules/README.md)的升级步骤运行 `yarn product:overlays --doctor`。结构测试与装配一致不代表跨平台安装和模型功能已验收，不能替代 CI、许可证门禁或真机测试。
 
 macOS 正式发布在 GitHub Actions Repository Secrets 中配置五项：
 `APPLE_CERT_BASE64`（含私钥的 Developer ID Application `.p12` 的 Base64）、
