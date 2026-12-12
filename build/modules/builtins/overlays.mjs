@@ -44,6 +44,25 @@ export function profileFirstForProductBundles(source, names) {
     'resolveBundleDir anchors')
 }
 
+/**
+ * 产品插件是「自己插入自己」的 bundle（插件行的 name 就是 bundle 包本身）。官方 mergeBundlePlugins 只把
+ * bundle 在 dependencies / optionalDependencies 里声明过的包当作它携带的插件；Desktop 宿主的安装范围又从
+ * dsh 包出发、不经过 dsh-desktop-host，于是这些行既不在安装范围、也不是 bundle 插件，被静默丢弃（界面上
+ * 没有任何产品插件）。只对 product.json 的产品插件放开：自己插入自己的行算作 bundle 自带。
+ * 依赖 profileFirstForProductBundles 定义的 PRODUCT_BUNDLES，必须在它之后应用。
+ */
+export function selfInsertedProductBundles(source) {
+  return replaceOnce(source,
+    '    const declared = { ...manifest.optionalDependencies, ...manifest.dependencies }\n',
+    '    const declared: Record<string, string> = { ...manifest.optionalDependencies, ...manifest.dependencies }\n'
+    + '    // TokensCowork: a product bundle whose patch inserts its own package carries that plugin itself.\n'
+    + "    const ownVersion = (manifest as { version?: unknown }).version\n"
+    + "    if (PRODUCT_BUNDLES.has(layer.packageName) && typeof ownVersion === 'string' && !Object.hasOwn(declared, layer.packageName)) {\n"
+    + '      declared[layer.packageName] = ownVersion\n'
+    + '    }\n',
+    'mergeBundlePlugins declared')
+}
+
 export function builtinList(source, names) {
   return replaceOnce(source,
     '  // BUILTIN_PLUGINS: filled from product.json at build time (build/modules/builtins).\n',
@@ -70,9 +89,13 @@ export default [
     upstream: ['harness', 'product'],
     kind: 'customization',
     files: { profile: profileSource },
-    apply: ({ profile }, { product }) => ({ profile: profileFirstForProductBundles(profile, builtinPackages(product)) }),
-    why: '官方 resolveBundleDir 写死安装包优先：在线更新到 profile 的内置插件会「新代码配旧 patch 层」（model-manager 的模型表在 patch 里）。',
-    retireWhen: '上游支持按包声明 profile 优先（或内置插件改为 peer 方式随附）后删除。',
+    apply: ({ profile }, { product }) => ({
+      profile: selfInsertedProductBundles(profileFirstForProductBundles(profile, builtinPackages(product))),
+    }),
+    why: '① 官方 resolveBundleDir 写死安装包优先：在线更新到 profile 的内置插件会「新代码配旧 patch 层」（model-manager 的模型表在 patch 里）。'
+      + '② 产品插件都是「自己插入自己」的 bundle，官方 mergeBundlePlugins 只认 bundle 声明过的依赖，Desktop 宿主的安装范围又不经过 dsh-desktop-host，'
+      + '不放开时所有产品插件的行被静默丢弃（2026-12-12 开发版实测：界面只有上游插件，没有登录、插件市场、TokensAPI 模型与产品品牌）。',
+    retireWhen: '上游支持按包声明 profile 优先、并认可自己插入自己的 bundle（或内置插件改为由某个 bundle 声明依赖后插入）后删除。',
   },
   {
     id: 'builtins.reconcile-source',

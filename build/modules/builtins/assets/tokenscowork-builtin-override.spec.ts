@@ -48,12 +48,18 @@ function rowsBundle(dir: string, name: string, rows: string[], manifest: Record<
 
 const PLUGIN = '@tokensapi/dsh-login'
 
-function world(options: { shipped?: string; installed?: string; layout: 'own-bundle' | 'rows-dependency' | 'rows-peer' }) {
+function world(options: {
+  shipped?: string
+  installed?: string
+  layout: 'own-bundle' | 'rows-dependency' | 'rows-peer'
+  /** The real Desktop: dsh (the installation anchor) does not depend on the desktop host, so nothing the host declares is in the installation scope. */
+  hostOutsideInstallScope?: boolean
+}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tcw-builtin-')))
   roots.push(root)
   const installDir = join(root, 'install')
   const hostName = '@deepseek-ai/dsh-desktop-host'
-  const installDeps: Record<string, string> = { [hostName]: '*' }
+  const installDeps: Record<string, string> = options.hostOutsideInstallScope === true ? {} : { [hostName]: '*' }
   file(join(installDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.3', type: 'module', dependencies: installDeps }))
   const hostDir = join(installDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host')
   const bundles = [hostName]
@@ -126,6 +132,20 @@ describe('TokensCowork built-in plugin vs profile-installed copy', () => {
     const result = { layer: layerVersion(profile), row: rowVersion(resolution, w.tree) }
     console.log('own-bundle shipped=1.0.0 installed=-', result)
     expect(result.row).toBe('1.0.0')
+  })
+
+  it('real Desktop layout (dsh does not depend on the host): a built-in bundle inserting its own row still runs', async () => {
+    // 2026-12-12 regression: without the self-insert rule every product plugin row was dropped silently.
+    const w = world({ layout: 'own-bundle', shipped: '1.0.0', hostOutsideInstallScope: true })
+    const { resolution } = await w.load()
+    expect(resolution.bundlePlugins.map(plugin => plugin.name)).toContain(PLUGIN)
+    expect(rowVersion(resolution, w.tree)).toBe('1.0.0')
+  })
+
+  it('real Desktop layout with a newer profile copy — the profile copy runs', async () => {
+    const w = world({ layout: 'own-bundle', shipped: '1.0.0', installed: '1.1.0', hostOutsideInstallScope: true })
+    const { profile, resolution } = await w.load()
+    expect({ layer: layerVersion(profile), row: rowVersion(resolution, w.tree) }).toEqual({ layer: '1.1.0', row: '1.1.0' })
   })
 
   it('product bundle inserting the row and declaring it as a dependency — the shipped copy always wins', async () => {
