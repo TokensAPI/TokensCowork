@@ -33,6 +33,19 @@ export function isSameOriginRequest(req) {
   }
 }
 
+/**
+ * Whether a request may reach the owner-only delete route. A browser always sends Origin on a POST, so a request
+ * carrying one must name this Host (no cross-site page can delete sessions). The Desktop window does not reach the
+ * Host directly: its dsh-app:// proxy (apps/desktop web-document forwardWebRequest) admits only the application
+ * origin and strips Origin and Sec-Fetch-Site before forwarding, the same way every upstream owner-only route is
+ * reached. Such a request, with no Origin and no cross-site marker, relies on the owner credential alone.
+ */
+export function isTrustedCaller(req) {
+  const origin = req.headers?.origin
+  if (typeof origin === 'string') return isSameOriginRequest(req)
+  return req.headers?.['sec-fetch-site'] === undefined
+}
+
 function send(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
@@ -66,7 +79,7 @@ export function createSessionDeleteHandler(bind, log) {
       res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end()
       return
     }
-    if (peer?.principal?.kind !== 'owner' || !isSameOriginRequest(req)) {
+    if (peer?.principal?.kind !== 'owner' || !isTrustedCaller(req)) {
       send(res, 403, { error: 'forbidden' })
       return
     }

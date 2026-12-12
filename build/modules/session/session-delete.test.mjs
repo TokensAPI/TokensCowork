@@ -120,7 +120,9 @@ test('the route answers only the owner, same-origin, JSON, one session id', asyn
     [request(), undefined, 403],
     [request(), { principal: { kind: 'remote' } }, 403],
     [request({ headers: { origin: 'http://evil.test' } }), owner, 403],
-    [request({ headers: { origin: undefined } }), owner, 403],
+    [request({ headers: { origin: undefined, 'sec-fetch-site': 'cross-site' } }), owner, 403],
+    [request({ headers: { origin: undefined, 'sec-fetch-site': 'same-origin' } }), owner, 403],
+    [request({ headers: { origin: undefined } }), undefined, 403],
     [request({ headers: { 'sec-fetch-site': 'cross-site' } }), owner, 403],
     [request({ headers: { 'content-type': 'text/plain' } }), owner, 415],
     [request({ body: '{"sessionId":"p","extra":1}' }), owner, 400],
@@ -152,6 +154,16 @@ test('refusals map to 409 with their code; host faults to 500 without details', 
   await failing(request(), fault, owner)
   assert.equal(fault.status, 500)
   assert.doesNotMatch(fault.body, /secret/u)
+})
+
+test('the Desktop window reaches the route through its dsh-app:// proxy, which strips Origin (2026-12-12 「删除失败：forbidden」)', async () => {
+  const handler = createSessionDeleteHandler(() => fakeHost({ sessions: [top('p')] }).host, quiet)
+  const forwarded = request({ headers: { origin: undefined } })
+  delete forwarded.headers.origin
+  const res = response()
+  await handler(forwarded, res, owner)
+  assert.equal(res.status, 200)
+  assert.deepEqual(JSON.parse(res.body), { deleted: ['p'] })
 })
 
 test('same-origin needs an Origin naming this Host', () => {
