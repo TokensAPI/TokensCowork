@@ -285,7 +285,7 @@ pre code{white-space:pre-wrap}
 <p><b>怎么读</b>：章节与差异点编号沿用 0.7（M5 还是 M5）。每个差异点 6 行：<b>上游</b>、<b>我们</b>、<b>原因</b>、<b>上游改了怎么办</b>、<b>与 0.7 对照</b>（<span class="tag st st-aligned">✔ 已对齐</span> <span class="tag st st-pending">◔ 已做，待验证</span> <span class="tag st st-upstream">◎ 上游已有</span> <span class="tag st st-missing">✘ 缺</span> <span class="tag st st-decide">? 需用户定</span> <span class="tag st st-new">＋ 新增差异</span>）、<b>实现</b>（链接到附录 A 的登记）。0.7 没有的差异按章节编号续加，标「新增差异」。</p>
 <p><b>规格</b>：0.7 的用户可见行为就是规格，0.7 的需求一条不能变。0.7 那份文档在 <code>master（0.7 线；新底座稳定后归 release/0.7）</code> 的 <code>docs/upstream-differences.html</code>（7249712）；新底座稳定后它作废、留在 release/0.7。</p>
 </div>
-<p class="note">当前上游基线：deepseek-harness <code>dsh-v0.2.3-alpha.4</code>（<code>da0d984253</code>，运行时 0.2.3-alpha.4），产品版本 0.8.1。对照方法：0.7 = 主检出 .build/desktop 已装配的 0.7.24/0.7.25 宿主（dsh web，只读）；新底座 = archive/official-base（6183703）同内容的 staging（dsh web）。同一个 Key、同一脚本、无头 Chromium 成对截图：TokensCowork-official-poc-data/shots/t0134-07 ↔ t0134-official（另 t0134-official-b 为先点侧栏「插件」的顺序）。只在桌面外壳生效的行为按代码核对，标「未真机」。（T0134，2026-12-11）</p>
+<p class="note">当前上游基线：deepseek-harness <code>dsh-v0.2.3-alpha.4</code>（<code>da0d984253</code>，运行时 0.2.3-alpha.4），产品版本 0.8.2。对照方法：0.7 = 主检出 .build/desktop 已装配的 0.7.24/0.7.25 宿主（dsh web，只读）；新底座 = archive/official-base（6183703）同内容的 staging（dsh web）。同一个 Key、同一脚本、无头 Chromium 成对截图：TokensCowork-official-poc-data/shots/t0134-07 ↔ t0134-official（另 t0134-official-b 为先点侧栏「插件」的顺序）。只在桌面外壳生效的行为按代码核对，标「未真机」。（T0134，2026-12-11）</p>
 <div class="cards">
 <a class="card " href="#compare"><b>58</b><span>0.7 的差异点</span></a>
 <a class="card cat-config" href="#compare"><b>47</b><span>✔ 已对齐</span></a>
