@@ -1082,7 +1082,7 @@
                 "G15"
               ],
               "upstream": "官方插件页列出实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）和需要官方助手的 Computer Use。",
-              "ours": "市场包固定唯一产品来源；官方插件页隐藏市场自身、官方实验性市场、4 个 DeepSeek 服务类附加包和 Computer Use（用户 12-11 定，X6）。",
+              "ours": "市场包固定唯一产品来源；官方插件页隐藏市场自身、官方实验性市场、4 个 DeepSeek 服务类附加包、Computer Use（用户 12-11 定，X6）和 DSH 徽章技能（12-13 自测）。",
               "why": "插件只能来自我们自己的市场。",
               "ifUpstream": "上游在插件页新增市场或改 HIDDEN_BUNDLES 结构时，doctor 会报 market.plugins-page-hidden-bundles。",
               "refs": [
@@ -1844,7 +1844,7 @@
       "where": "插件页「已安装」→ 实验性插件 → 更多",
       "text": "Inspector、Computer Use、时间线、持久终端、思维链翻译、会话搜索、会话标题、徽章技能、Ralph 循环、Office 帧转发、会话自动恢复、Codex / Claude Code 子智能体。",
       "suggest": "Computer Use 官方助手未接入，建议隐藏；其余逐个定。",
-      "decision": "隐藏 Computer Use（P1），其余保留。"
+      "decision": "隐藏 Computer Use（P1）；隐藏会给文档、PR 加「powered by dsh」徽章的 DSH 徽章技能（2026-12-13 自测发现）；其余保留。"
     },
     {
       "id": "X7",

@@ -23,7 +23,7 @@ export const MARKET_PANEL_ID = 'tokenscowork-market'
 
 /**
  * 插件页不列出的 bundle：市场自身（它是侧栏「插件」的独立页面）、官方实验性「自定义插件索引」市场、
- * 依赖 DeepSeek 服务的官方附加包，以及没有接入官方助手的 Computer Use（T0135 X6）。
+ * 依赖 DeepSeek 服务的官方附加包，以及没有接入官方助手的 Computer Use（T0135 X6）、加「powered by dsh」徽章的 DSH 徽章技能。
  */
 export function hiddenBundles(source, product) {
   return replaceOnce(source, "  '@deepseek-ai/dsh-client-ui-environment',\n])",
@@ -40,7 +40,10 @@ export function hiddenBundles(source, product) {
     + "  '@deepseek-ai/dsh-client-ui-connectors',\n"
     + '  // TokensCowork: Computer Use needs the official helper app, which the product does not ship.\n'
     + "  '@deepseek-ai/dsh-cua-bundle',\n"
-    + "  '@deepseek-ai/dsh-cua-mcp',\n])",
+    + "  '@deepseek-ai/dsh-cua-mcp',\n"
+    + '  // TokensCowork: the badge skill makes the agent stamp 「powered by dsh」 on documents and PRs (upstream branding).\n'
+    + "  '@deepseek-ai/dsh-experimental-badge-skill-bundle',\n"
+    + "  '@deepseek-ai/dsh-skill-badge',\n])",
     'HIDDEN_BUNDLES')
 }
 
@@ -180,7 +183,7 @@ export default [
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）；没有接入官方助手的 Computer Use 隐藏（T0135 X6）。',
+    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）；没有接入官方助手的 Computer Use 隐藏（T0135 X6）；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
     retireWhen: '不删除：产品只从自己的市场装插件。',
   },
   {
