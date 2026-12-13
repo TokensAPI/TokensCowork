@@ -200,6 +200,15 @@ export async function deleteSession(host, id, options = {}) {
   }
 
   for (const target of targets) await host.forget(target)
+  // DSH 0.2.3 keeps a projection checkpoint of each Session (title, stats, last messages) in its own storage domain.
+  // It is a cache, so a failure only warns; the Session itself is already gone.
+  for (const target of targets) {
+    try {
+      await host.forgetCachedProjection?.(target)
+    } catch (error) {
+      host.warn(`session delete: could not drop the cached projection of "${target}": ${String(error)}`)
+    }
+  }
   return { deleted: deleted.reverse() }
 }
 
@@ -267,6 +276,22 @@ export function bindSessionDeleteHost(ctx) {
       await registry.unpinSession(id)
       // Last: the id leaves the archive set only after its storage is gone.
       await registry.unarchiveSession(id)
+    },
+    // The projection cache (session-projection-cache) exposes no removal; its storage-domain table does. A Host without
+    // the cache, or a changed private shape, leaves the record to the cache's own identity check and only warns.
+    forgetCachedProjection: async (id) => {
+      let cache
+      try {
+        cache = typeof ctx.get === 'function' ? ctx.get('sessionProjectionCache') : undefined
+      } catch {
+        cache = undefined
+      }
+      if (cache === undefined) return
+      const table = cache.table
+      if (typeof table?.delete !== 'function') {
+        throw new Error('sessionProjectionCache has no deletable table')
+      }
+      await table.delete(id)
     },
     sleep: ms => delay(ms),
     now: () => Date.now(),

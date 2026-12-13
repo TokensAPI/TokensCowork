@@ -38,6 +38,7 @@ function fakeHost({ sessions, running = new Set(), owned = new Set(), unowned = 
       stored.delete(path.split(/[\\/]/u).pop())
     },
     forget: async (id) => { calls.push(`forget ${id}`) },
+    forgetCachedProjection: async (id) => { calls.push(`uncache ${id}`) },
     sleep: async (ms) => { clock.now += ms },
     now: () => clock.now,
     warn: () => {},
@@ -67,8 +68,17 @@ test('the session directory must sit exactly two levels below the root', () => {
 test('archive, release, remove, then forget — children before the parent', async () => {
   const { host, calls, stored } = fakeHost({ sessions: [top('p'), sub('c', 'p'), top('other')] })
   assert.deepEqual(await deleteSession(host, 'p'), { deleted: ['p', 'c'] })
-  assert.deepEqual(calls, ['archive p', 'release c', 'release p', 'rm c', 'rm p', 'forget c', 'forget p'])
+  assert.deepEqual(calls, ['archive p', 'release c', 'release p', 'rm c', 'rm p', 'forget c', 'forget p', 'uncache c', 'uncache p'])
   assert.deepEqual([...stored.keys()], ['other'])
+})
+
+test('the cached projection (title and last messages) is dropped too; a cache failure only warns (2026-12-13)', async () => {
+  const { host, stored } = fakeHost({ sessions: [top('p')] })
+  const warnings = []
+  const failing = { ...host, warn: message => warnings.push(message), forgetCachedProjection: async () => { throw new Error('no table') } }
+  assert.deepEqual(await deleteSession(failing, 'p'), { deleted: ['p'] })
+  assert.equal(stored.size, 0)
+  assert.match(warnings.join('\n'), /could not drop the cached projection of "p"/u)
 })
 
 test('running work past the stop timeout refuses and keeps the archived session', async () => {
