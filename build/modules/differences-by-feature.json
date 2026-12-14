@@ -1322,17 +1322,18 @@
               "requirements": [
                 "G8"
               ],
-              "upstream": "目录过期要等完整远程扫描，单次请求最长 30 秒。",
-              "ours": "市场包先显示上次目录、单次请求 8 秒、来源清单缓存 24 小时。",
-              "why": "真机上「发现」转几十秒然后突然好。",
-              "ifUpstream": "上游自己先显示旧目录时去掉。",
+              "upstream": "目录过期要等完整远程扫描，单次请求最长 30 秒；官方插件管理器的 listBundles() 每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据，宿主启动后第一次约 40 秒，期间占住宿主。",
+              "ours": "市场包先显示上次目录、单次请求 8 秒、来源清单缓存 24 小时；listBundles 加可选名单，市场只列它管的包（profile 的直接依赖与选中的非官方 bundle、迁移记录里的旧包、按名检查时的那一个）。",
+              "why": "真机上「发现」转几十秒然后突然好；新底座上应用启动后第一次打开插件页要等约 40 秒（T0138，migration 接口冷启动 43.5 s）。",
+              "ifUpstream": "上游自己先显示旧目录时去掉对应部分；上游 listBundles 接受名单或整表不再同步按行计算时删掉 market.plugin-manager-named-listing。",
               "refs": [
-                "market.package"
+                "market.package",
+                "market.plugin-manager-named-listing"
               ],
               "vs07": {
                 "status": "aligned",
-                "how": "市场包。",
-                "evidence": "市场用例 market-discover-latency.spec。"
+                "how": "市场包 + 覆盖 market.plugin-manager-named-listing（T0138）。",
+                "evidence": "市场用例 market-discover-latency.spec、market-install.spec（每次列表都带名单）；覆盖锚点用例 build/modules/market/named-listing.test.mjs；冷启动耗时待主控开发版实测。"
               }
             },
             {
@@ -1419,6 +1420,14 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-14",
+          "version": "0.8.2（官方底座）",
+          "text": "T0138：插件管理器 listBundles 收名单，市场只列它管的包，冷启动不再整表计算（[[P11]]）。",
+          "points": [
+            "P11"
+          ]
+        },
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",

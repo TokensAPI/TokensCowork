@@ -92,7 +92,11 @@ export interface MarketDesktopProfile {
  * interface structurally; tests supply an in-memory implementation.
  */
 export interface MarketPluginManager {
-  listBundles(): Promise<readonly BundleInfo[]>
+  /**
+   * @param names - only these packages (TokensCowork's product overlay `market.plugin-manager-named-listing`): a cold
+   *   full listing computes every official bundle's rows and holds the Host for tens of seconds.
+   */
+  listBundles(names?: readonly string[]): Promise<readonly BundleInfo[]>
   listPlugins(): Promise<readonly PluginInfo[]>
   installBundle(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult>
@@ -617,7 +621,8 @@ export class MarketInstallService {
     operationSignal.throwIfAborted()
     if (recorded.handled) return { packages: [], handled: true }
     if (recorded.packages.length === 0) return recorded
-    const bundles = await this.listBundles()
+    // Only the recorded 0.7.x packages matter here (T0138: a full listing is the slow part of a cold Host).
+    const bundles = await this.listBundles(recorded.packages.map(item => item.packageName))
     operationSignal.throwIfAborted()
     // Shipped bundles count as present: a 0.7.x plugin that 0.8 now ships is not reinstalled into the profile.
     const present = new Set(bundles.filter(bundle => bundle.installed || bundle.availability === 'installation').map(bundle => bundle.name))
@@ -639,7 +644,7 @@ export class MarketInstallService {
   /** Read the active profile's bundles as the official manager reports them. */
   async listInstallations(signal: AbortSignal): Promise<readonly MarketInstallationView[]> {
     const operationSignal = this.operationSignal(signal)
-    const bundles = await this.listBundles()
+    const bundles = await this.listBundles(await this.marketBundleNames())
     operationSignal.throwIfAborted()
     return bundles.flatMap(bundle => {
       const view = marketInstallationView(bundle)
@@ -969,9 +974,22 @@ export class MarketInstallService {
     return current
   }
 
-  private async listBundles(): Promise<readonly BundleInfo[]> {
+  /**
+   * The packages the Installed view can list: the profile's direct dependencies and selected bundles, without the
+   * official ones (marketListedBundle drops those anyway). Undefined, a full listing, when the manifest is unreadable.
+   */
+  private async marketBundleNames(): Promise<readonly string[] | undefined> {
+    let manifest: { dependencies?: Record<string, string>; dsh?: { profile?: { bundles?: unknown } } }
+    try { manifest = JSON.parse(await readFile(join(this.profile().dir, 'package.json'), 'utf8')) as typeof manifest }
+    catch { return undefined }
+    const bundles = Array.isArray(manifest.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles.filter(name => typeof name === 'string') : []
+    const names = new Set([...Object.keys(manifest.dependencies ?? {}), ...bundles as string[]])
+    return [...names].filter(name => !name.startsWith(OFFICIAL_SCOPE) && !DESKTOP_BUILT_IN_BUNDLES.has(name)).sort()
+  }
+
+  private async listBundles(names?: readonly string[]): Promise<readonly BundleInfo[]> {
     try {
-      return await this.manager.listBundles()
+      return await this.manager.listBundles(names)
     } catch (cause) {
       throw this.packageManagerError(
         'The plugin manager could not read the active profile.',
@@ -981,7 +999,7 @@ export class MarketInstallService {
   }
 
   private async assertNotInstalled(packageName: string): Promise<void> {
-    const bundles = await this.listBundles()
+    const bundles = await this.listBundles([packageName])
     if (bundles.some(bundle => bundle.name === packageName && bundleKnown(bundle))) {
       throw new MarketInstallError('conflict', 'This plugin is already managed by the active profile.')
     }
@@ -991,7 +1009,7 @@ export class MarketInstallService {
     if (!safePackageName(packageName) || !marketManagedPackage(packageName)) {
       throw new MarketInstallError('invalid-request', 'The Profile plugin package name is invalid.')
     }
-    const bundle = (await this.listBundles()).find(item => item.name === packageName)
+    const bundle = (await this.listBundles([packageName])).find(item => item.name === packageName)
     if (bundle === undefined || marketInstallationView(bundle)?.removable !== true) {
       throw new MarketInstallError('conflict', 'This plugin is no longer a removable dependency of the active Profile.')
     }
@@ -1083,7 +1101,7 @@ export class MarketInstallService {
   private async awaitActivation(name: string, enabled: boolean, failed: ChangeResult, signal: AbortSignal): Promise<boolean> {
     const deadline = this.now() + this.activationGraceMs
     while (!signal.aborted) {
-      const bundle = (await this.manager.listBundles()).find(item => item.name === name)
+      const bundle = (await this.manager.listBundles([name])).find(item => item.name === name)
       if (bundle === undefined || bundle.enabled !== enabled || bundle.error !== undefined) return false
       if (!enabled) {
         if (bundle.rows.every(row => row.entryId === undefined)) return true

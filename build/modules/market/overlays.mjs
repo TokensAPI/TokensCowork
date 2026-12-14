@@ -142,6 +142,28 @@ export function productPluginsUpdateInMarket(source, product) {
     'listing update kind')
 }
 
+/**
+ * 插件管理器服务的 listBundles 收可选名单（T0138）：传了就只读这些包（内部已有的 listing(only)，插件引用那条
+ * 通道早就这样用），不传与上游完全相同。市场冷启动时整表要对 dsh-base / dsh-web-app 的几百行逐个算行与元数据，
+ * 第一次约 40 秒且同步占住宿主；市场只需要它管的那几个包。
+ */
+export function namedListing(source) {
+  return replaceOnce(source,
+    '  @Remote\n'
+    + '  listBundles(): Promise<BundleInfo[]> {\n'
+    + '    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.\n'
+    + '    return Promise.resolve().then(() => this.listing())\n'
+    + '  }\n',
+    '  @Remote\n'
+    + '  listBundles(names?: string[]): Promise<BundleInfo[]> {\n'
+    + '    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.\n'
+    + '    // TokensCowork: `names` limits the listing to those packages (each record equals its full-listing record), so the\n'
+    + '    // product market does not compute the rows of every official bundle on a cold Host; without it nothing changes.\n'
+    + '    return Promise.resolve().then(() => this.listing(names === undefined ? undefined : new Set(names)))\n'
+    + '  }\n',
+    'listBundles')
+}
+
 export function hostDesktopActions(source) {
   const text = insertAfter(source, "import { installOperationDiagnostics } from './operation-diagnostics.ts'\n",
     "import { provideTokensCoworkDesktopActions } from './tokenscowork-desktop-actions.ts'\n", 'import')
@@ -238,6 +260,16 @@ export default [
     apply: ({ manager }, { product }) => ({ manager: productPluginsUpdateInMarket(manager, product) }),
     why: '与 0.7 一致，产品插件只在市场更新（私有 Registry + 灰度）；官方「已安装」对它们去 npm 公共源查版本，会给出走错源的「更新」（G16，T0132）。',
     retireWhen: '上游插件管理器支持按来源 Registry 查更新后改为配置。',
+  },
+  {
+    id: 'market.plugin-manager-named-listing',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
+    apply: ({ manager }) => ({ manager: namedListing(manager) }),
+    why: '应用启动后第一次打开插件市场要等约 40 秒（T0138，主控实测 migration 接口冷启动 43.5 s）：官方插件管理器的 listBundles() 不收参数，每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据并占住宿主，市场的其他请求一起排队。加可选名单，市场只列它管的包；不传名单的上游调用方不变。',
+    retireWhen: '上游 listBundles 接受名单，或整表列举不再按行同步计算时删除。',
   },
   {
     id: 'market.desktop-actions-host',
