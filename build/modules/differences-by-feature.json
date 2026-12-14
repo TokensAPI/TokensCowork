@@ -141,13 +141,14 @@
                 "I4"
               ],
               "upstream": "侧栏与首页显示鲸鱼标志、DeepSeek 名称和标语；侧栏没有产品版本。",
-              "ours": "产品 bundle 停用上游官方品牌插件（ui-brand-official），Tokens Cowork UI 放 TokensCowork 标志；产品版本经 TOKENSCOWORK_VERSION 交给宿主，显示在字标旁。",
+              "ours": "产品 bundle 停用上游官方品牌插件（ui-brand-official），Tokens Cowork UI 放 TokensCowork 标志；产品版本经 TOKENSCOWORK_VERSION 交给宿主，显示在字标旁；启动加载页的上游字标「HARNESS」也换成产品名，提示按系统语言中英文显示。",
               "why": "产品用自己的品牌。",
               "ifUpstream": "上游给品牌位置提供插槽或改了品牌插件的行 id 时核对；Tokens Cowork UI 现在内置的是 0.2.32-rc.1，正式发版前换正式版。",
               "refs": [
                 "config.bundle.ui-brand-official",
                 "plugin.dsh-tokensapi-ui",
-                "product.version-to-host"
+                "product.version-to-host",
+                "brand.boot-page"
               ],
               "vs07": {
                 "status": "aligned",

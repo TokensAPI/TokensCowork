@@ -96,6 +96,14 @@ export function turnStatusCopy(source) {
   return TURN_STATUS_COPY.reduce((text, [from, to]) => replaceOnce(text, from, to, 'turn status copy'), source)
 }
 
+/** 启动加载页：上游字标「HARNESS」换成产品名；页面在语言插件之前渲染，文案按系统语言选中文或英文。 */
+const BOOT_ZH = "(globalThis.navigator?.language ?? '').toLowerCase().startsWith('zh')"
+export function bootPageCopy(source) {
+  let text = replaceOnce(source, "div(css.wordmark, 'HARNESS')", "div(css.wordmark, 'TokensCowork')", 'boot wordmark')
+  text = replaceOnce(text, "div(css.hint, 'Loading plugins…')", `div(css.hint, ${BOOT_ZH} ? '正在加载插件…' : 'Loading plugins…')`, 'boot hint')
+  return replaceOnce(text, "div(css.failedTitle, 'Failed to load plugins')", `div(css.failedTitle, ${BOOT_ZH} ? '插件加载失败' : 'Failed to load plugins')`, 'boot failed title')
+}
+
 export default [
   {
     id: 'brand.shell-text',
@@ -142,6 +150,16 @@ export default [
     },
     why: '网页标题（正式与本地构建）与侧栏本地构建标签。',
     retireWhen: '不删除：产品品牌。',
+  },
+  {
+    id: 'brand.boot-page',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: { page: 'packages/client/web/src/boot-page.ts' },
+    apply: ({ page }) => ({ page: bootPageCopy(page) }),
+    why: '每次启动加载插件时的启动页写着上游字标「HARNESS」和英文「Loading plugins…」（2026-12-14 新底座开发版自测）。字标换成产品名；这一页在语言插件之前渲染，提示与失败标题按系统语言给中文或英文。',
+    retireWhen: '不删除：产品品牌。上游改启动页文案时锚点失配，按新文案改写。',
   },
   {
     id: 'brand.turn-status-copy',
