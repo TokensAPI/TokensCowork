@@ -84,11 +84,12 @@ export function noProtocolClaim(source) {
 }
 
 /** 宿主进程拿到产品版本（品牌插件侧栏显示「TokensCowork + 版本」；DSH_CLIENT_VERSION 是 dsh 自己的版本）。 */
-export function productVersionToHost(source) {
+export function productVersionToHost(source, product) {
   return replaceOnce(source,
     '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },\n',
     '      // TokensCowork: the product release for plugins that show it (dsh-tokensapi-ui sidebar wordmark).\n'
-    + '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), TOKENSCOWORK_VERSION: app.getVersion() },\n',
+    + '      // Packaged builds carry it as the app version; a dev run reports the dsh package version, so use product.json.\n'
+    + `      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), TOKENSCOWORK_VERSION: app.isPackaged ? app.getVersion() : '${product.product.version}' },\n`,
     'host environment')
 }
 
@@ -225,8 +226,8 @@ export default [
     upstream: ['harness'],
     kind: 'customization',
     files: { main: `${desktop}/src/main.ts` },
-    apply: ({ main }) => ({ main: productVersionToHost(main) }),
-    why: '侧栏品牌显示产品版本（T0126）：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本 app.getVersion() 经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
+    apply: ({ main }, { product }) => ({ main: productVersionToHost(main, product) }),
+    why: '侧栏品牌显示产品版本（T0126）：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本（安装版取 app.getVersion()，开发版取 product.json）经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
     retireWhen: '上游给插件提供应用版本（宿主服务或客户端接口）后改用它。',
   },
   {
