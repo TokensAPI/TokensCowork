@@ -2,6 +2,8 @@
  * staging：deepseek-harness 固定提交的 git worktree + 全部产品覆盖 + 产品锁文件
  * 每次都从固定提交重置（保留 node_modules 与 .desktop-build/downloads 加速），
  * 所以覆盖总是作用在原样的上游源码上；锚点变化时整步报错并指出覆盖 id。
+ * 开发装配（keepBuildCache）另外保留各包的 lib/ 与 *.tsbuildinfo，tsc -b 只重编源码变了的包；
+ * CI、check 与打包仍然全量清理。
  * ==================================================================== */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
@@ -26,7 +28,7 @@ export function verifyHarnessPin(product = readProduct()) {
 }
 
 /** 建立或重置 staging worktree 到固定提交。 */
-export function resetStage({ product = readProduct(), stage = stageDir() } = {}) {
+export function resetStage({ product = readProduct(), stage = stageDir(), keepBuildCache = false } = {}) {
   const commit = verifyHarnessPin(product)
   const harness = harnessDir(product)
   if (existsSync(resolve(stage, '.git'))) {
@@ -34,7 +36,8 @@ export function resetStage({ product = readProduct(), stage = stageDir() } = {})
     const expected = resolve(git(harness, ['rev-parse', '--path-format=absolute', '--git-common-dir']))
     if (common !== expected) throw new Error(`${stage} is a worktree of another repository (${common})`)
     git(stage, ['checkout', '--quiet', '--detach', '--force', commit])
-    git(stage, ['clean', '-ffdxq', '-e', 'node_modules', '-e', '.desktop-build'])
+    const keep = keepBuildCache ? ['-e', 'lib', '-e', '*.tsbuildinfo'] : []
+    git(stage, ['clean', '-ffdxq', '-e', 'node_modules', '-e', '.desktop-build', ...keep])
     rmSync(resolve(stage, 'apps/desktop/.desktop-build/targets'), { recursive: true, force: true })
     rmSync(resolve(stage, 'apps/desktop/.env.windows'), { force: true })
     rmSync(resolve(stage, 'apps/desktop/.env.macos'), { force: true })
@@ -58,8 +61,8 @@ export function applyLockPatch(stage) {
 }
 
 /** 重置 staging、执行全部覆盖、套用产品锁文件。返回覆盖结果。 */
-export async function prepareStage({ product = readProduct(), stage = stageDir(), audit = false, lock = true } = {}) {
-  resetStage({ product, stage })
+export async function prepareStage({ product = readProduct(), stage = stageDir(), audit = false, lock = true, keepBuildCache = false } = {}) {
+  resetStage({ product, stage, keepBuildCache })
   const overlays = await loadOverlays()
   const results = await runOverlays('prepare', { stage, product, overlays, audit })
   if (lock) applyLockPatch(stage)

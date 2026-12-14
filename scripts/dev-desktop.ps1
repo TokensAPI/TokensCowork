@@ -3,7 +3,7 @@
 # 用法（在仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1            # 需要时装配 / 构建，然后启动（真实数据）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Sandbox   # 隔离沙箱数据，不碰 ~/.tokenscowork 与 ~/.dsh
-#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Prepare   # 强制重新装配 staging（stage + 安装 + 构建）
+#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Prepare   # 强制全量重新装配 staging（清掉编译缓存，stage + 安装 + 构建）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Build     # 不重新装配，只重新构建（在 staging 里直接改了源码时）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -NoLaunch  # 只装配 / 构建，不启动
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -WhatIf    # 只打印将要做的事：不装配、不构建、不迁移、不启动
@@ -181,32 +181,40 @@ function Clear-ConflictingApp {
 $status = Invoke-Node @((Join-Path $root 'build\pipeline\dev-desktop.mjs'), 'status') | ConvertFrom-Json
 $needStage = [bool]$Prepare -or $status.needsStage
 $needInstall = $needStage -or $status.needsInstall
+$needMarket = -not $needStage -and [bool]$status.needsMarket
 $needBuild = [bool]$Build -or $needStage -or $status.needsBuild
 Write-Host "==> staging：$stage（固定 $($product.harness.tag)）" -ForegroundColor Cyan
 if ($Prepare) { Write-Host '    -Prepare：重新装配' -ForegroundColor DarkGray }
 foreach ($reason in $status.reasons) { Write-Host "    需要重新装配：$reason" -ForegroundColor DarkGray }
 foreach ($missing in $status.missingOutputs) { Write-Host "    缺少构建产物：$missing" -ForegroundColor DarkGray }
-if (-not ($needStage -or $needInstall -or $needBuild)) { Write-Host '    已是最新，直接启动' -ForegroundColor DarkGray }
+if ($needMarket) { Write-Host '    只有市场包源码变化：只重新构建市场（约半分钟）' -ForegroundColor DarkGray }
+if (-not ($needStage -or $needInstall -or $needBuild -or $needMarket)) { Write-Host '    已是最新，直接启动' -ForegroundColor DarkGray }
 
-if ($needStage -or $needInstall -or $needBuild) {
+if ($needStage -or $needInstall -or $needBuild -or $needMarket) {
   # 装配会重置 staging、构建会改写产物：先关掉从这个 staging 跑起来的上一轮实例。
   Stop-StaleDevApp
   # 先作废上次的装配记录：这一轮中途被打断时，staging 可能已被重置一半，下次必须重新装配。
   Remove-Item -LiteralPath "$stage.dev-stamp.json" -Force -ErrorAction SilentlyContinue
 }
 if ($needStage) {
-  Invoke-Step '装配 staging（重置到固定提交 + 产品覆盖 + 产品锁）' $root 'node build\build.mjs stage'
+  # --keep-build-cache：保留上次的编译产物，只重编变了的包（CI / 打包仍全量）。-Prepare 时全量重来。
+  $stageCommand = if ($Prepare) { 'node build\build.mjs stage' } else { 'node build\build.mjs stage --keep-build-cache' }
+  Invoke-Step '装配 staging（重置到固定提交 + 产品覆盖 + 产品锁）' $root $stageCommand
 }
 if ($needInstall) {
   # CI=true：上游 postinstall 不往 staging worktree 装 git hooks（与 build.mjs 相同）。
   Invoke-Step '安装依赖（pnpm install --frozen-lockfile，首次约 5–10 分钟）' $stage 'set CI=true&& pnpm install --frozen-lockfile'
+}
+if ($needMarket -and -not $needBuild) {
+  Invoke-Step '同步市场包源码' $root 'node build\pipeline\dev-desktop.mjs sync-market'
+  Invoke-Step "构建产品插件市场（$($product.officialBase.market.package)）" $stage "pnpm --dir tokenscowork/packages/$($product.officialBase.market.directory) run build"
 }
 if ($needBuild) {
   Invoke-Step '构建运行产物（pnpm run build:artifacts，同官方 dev:desktop）' $stage 'pnpm run build:artifacts'
   Invoke-Step '构建桌面端（@deepseek-ai/dsh-desktop build）' $stage 'pnpm --filter @deepseek-ai/dsh-desktop run build'
   Invoke-Step "构建产品插件市场（$($product.officialBase.market.package)）" $stage "pnpm --dir tokenscowork/packages/$($product.officialBase.market.directory) run build"
 }
-if ($needStage -or $needInstall -or $needBuild) {
+if ($needStage -or $needInstall -or $needBuild -or $needMarket) {
   if ($PSCmdlet.ShouldProcess($stage, '记录装配输入指纹')) {
     $after = Invoke-Node @((Join-Path $root 'build\pipeline\dev-desktop.mjs'), 'status') | ConvertFrom-Json
     if ($after.missingOutputs.Count -gt 0) {

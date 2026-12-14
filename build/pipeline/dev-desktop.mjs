@@ -5,6 +5,7 @@
  *
  *   node build/pipeline/dev-desktop.mjs status                     JSON：staging 状态、是否需要装配 / 构建
  *   node build/pipeline/dev-desktop.mjs stamp                      装配 + 构建成功后记录输入指纹
+ *   node build/pipeline/dev-desktop.mjs sync-market                只把市场包源码同步进 staging（只改了市场时用，不重新装配）
  *   node build/pipeline/dev-desktop.mjs home --home <dir> --app-data <dir> [--dry-run]
  *                                                                  迁移 0.7.x 数据（与安装包首次启动同一份代码）
  *
@@ -15,7 +16,7 @@
  * ==================================================================== */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -23,6 +24,22 @@ import { PRODUCT_PACKAGES, readProduct, root, stageDir } from './paths.mjs'
 
 /** 指纹记录放在 staging 旁边：stage 会 git clean 整个 staging。 */
 export const stampPath = (stage = stageDir()) => `${stage}.dev-stamp.json`
+
+/** 市场包源码里不进 staging 的目录（依赖与构建产物）。 */
+const MARKET_SKIP = new Set(['node_modules', 'lib', '.turbo'])
+
+/** 市场包源码目录（相对仓库根，正斜杠）。 */
+const marketSource = (product = readProduct()) => product.officialBase.market.source.replaceAll('\\', '/').replace(/\/+$/u, '')
+
+/**
+ * 输入分两类：market = 市场包源码（package.json 除外：依赖变了要重新安装，算 core）；core = 其余全部。
+ * 只有 market 变化时开发脚本只同步源码、重建市场包，不重新装配整个 staging。
+ */
+export function inputScope(file, base = root, product = readProduct()) {
+  const path = relative(base, file).replaceAll('\\', '/')
+  const market = marketSource(product)
+  return path.startsWith(`${market}/`) && path !== `${market}/package.json` ? 'market' : 'core'
+}
 
 /** 决定 staging 内容的输入：product.json、覆盖与流水线（不含用例与说明）、市场包源码。 */
 export function fingerprintInputs(base = root) {
@@ -42,9 +59,11 @@ export function fingerprintInputs(base = root) {
   return files.filter(path => !path.endsWith(`${join('pipeline', 'dev-desktop.mjs')}`)).sort()
 }
 
-export function fingerprint(base = root) {
+/** scope：all（默认）/ core / market，见 inputScope。 */
+export function fingerprint(base = root, scope = 'all', product = readProduct()) {
   const hash = createHash('sha256')
   for (const path of fingerprintInputs(base)) {
+    if (scope !== 'all' && inputScope(path, base, product) !== scope) continue
     hash.update(relative(base, path).replaceAll('\\', '/'))
     hash.update('\0')
     hash.update(readFileSync(path))
@@ -80,13 +99,20 @@ export function status({ stage = stageDir(), product = readProduct(), base = roo
   const exists = existsSync(join(stage, '.git'))
   const head = exists ? stageHead(stage) : undefined
   const stamp = readStamp(stage)
-  const current = fingerprint(base)
+  const current = fingerprint(base, 'all', product)
+  const core = fingerprint(base, 'core', product)
+  const market = fingerprint(base, 'market', product)
   const missing = requiredOutputs(stage, product).filter(path => !existsSync(path))
   const reasons = []
+  let marketOnly = false
   if (!exists) reasons.push('staging 不存在')
   else if (head !== product.harness.commit) reasons.push(`staging 不在固定提交（${head?.slice(0, 10) ?? '未知'} ≠ ${product.harness.commit.slice(0, 10)}）`)
   if (exists && stamp === undefined) reasons.push('没有开发装配记录（可能由 check / package 装配，或上次装配未完成）')
-  else if (stamp !== undefined && stamp.fingerprint !== current) reasons.push('product.json / 覆盖 / 流水线 / 市场包源码已变化')
+  else if (stamp !== undefined && stamp.fingerprint !== current) {
+    // 旧记录没有分类指纹：按整体变化处理。
+    if (stamp.core !== undefined && stamp.core === core && stamp.market !== market) marketOnly = true
+    else reasons.push('product.json / 覆盖 / 流水线 / 市场包源码已变化')
+  }
   return {
     stage,
     exists,
@@ -94,6 +120,8 @@ export function status({ stage = stageDir(), product = readProduct(), base = roo
     pin: product.harness.commit,
     needsStage: reasons.length > 0,
     reasons,
+    // 只有市场包源码变了：同步源码 + 重建市场包即可（约半分钟），不必重新装配；needsStage 为真时以装配为准。
+    needsMarket: marketOnly,
     needsInstall: !existsSync(join(stage, 'node_modules')) || !existsSync(join(stage, 'apps/desktop/node_modules')),
     missingOutputs: missing,
     needsBuild: missing.length > 0,
@@ -102,8 +130,13 @@ export function status({ stage = stageDir(), product = readProduct(), base = roo
   }
 }
 
-export function stamp({ stage = stageDir(), base = root, now = () => new Date() } = {}) {
-  const value = { fingerprint: fingerprint(base), stampedAt: now().toISOString() }
+export function stamp({ stage = stageDir(), base = root, product = readProduct(), now = () => new Date() } = {}) {
+  const value = {
+    fingerprint: fingerprint(base, 'all', product),
+    core: fingerprint(base, 'core', product),
+    market: fingerprint(base, 'market', product),
+    stampedAt: now().toISOString(),
+  }
   writeFileSync(stampPath(stage), `${JSON.stringify(value, undefined, 2)}\n`)
   return value
 }
@@ -128,6 +161,24 @@ export async function home({ home: target, appData, dryRun = false, product = re
   return { status: 'would-migrate', from: legacy, into: options.home, existingEntriesKept: existing, dryRun: true }
 }
 
+/**
+ * 把市场包源码同步进 staging（与覆盖 market.* 的 copy 同一目标），跳过依赖与构建产物；
+ * 先删目标里的同名条目，源码里删掉的文件不会留在 staging。
+ */
+export function syncMarket({ stage = stageDir(), base = root, product = readProduct() } = {}) {
+  const source = resolve(base, marketSource(product))
+  const target = join(stage, PRODUCT_PACKAGES, product.officialBase.market.directory)
+  if (!existsSync(target)) throw new Error(`${target} 不存在：staging 还没装配过`)
+  const copied = []
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    if (MARKET_SKIP.has(entry.name)) continue
+    rmSync(join(target, entry.name), { recursive: true, force: true })
+    cpSync(join(source, entry.name), join(target, entry.name), { recursive: true })
+    copied.push(entry.name)
+  }
+  return { target, copied }
+}
+
 /** JSON with every non-ASCII character escaped as \uXXXX. */
 export const asciiJson = value => JSON.stringify(value)
   .replace(/[\u007f-￿]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
@@ -140,10 +191,11 @@ async function main() {
   let result
   if (command === 'status') result = status()
   else if (command === 'stamp') result = stamp()
+  else if (command === 'sync-market') result = syncMarket()
   else if (command === 'home') {
     if (!values.home || !values['app-data']) throw new Error('home needs --home and --app-data')
     result = await home({ home: values.home, appData: values['app-data'], dryRun: values['dry-run'] })
-  } else throw new Error('usage: dev-desktop.mjs status | stamp | home --home <dir> --app-data <dir> [--dry-run]')
+  } else throw new Error('usage: dev-desktop.mjs status | stamp | sync-market | home --home <dir> --app-data <dir> [--dry-run]')
   // Windows PowerShell 5.1 decodes native output with the console code page (GBK on Chinese Windows), which mangles
   // UTF-8 text and breaks ConvertFrom-Json; ASCII-only JSON reads the same under any code page.
   process.stdout.write(`${asciiJson(result)}\n`)

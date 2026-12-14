@@ -116,6 +116,8 @@ function collectArtifacts({ stage: stageRoot, target, unsigned, version }) {
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
     target: { type: 'string' }, 'build-version': { type: 'string' }, unsigned: { type: 'boolean', default: false },
+    // 只给开发脚本用：装配时保留各包编译产物，增量编译。
+    'keep-build-cache': { type: 'boolean', default: false },
   } })
   const [command = 'plan'] = positionals
   const product = readProduct()
@@ -126,7 +128,7 @@ async function main() {
       for (const line of PLAN) console.log(`  ${line}`)
       return
     case 'stage':
-      await stage()
+      await stage({ keepBuildCache: values['keep-build-cache'] })
       return
     case 'doctor': {
       // 体检用独立 staging，不重置已构建的 .build/official。
