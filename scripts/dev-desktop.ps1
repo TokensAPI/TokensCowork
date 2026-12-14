@@ -191,6 +191,8 @@ if (-not ($needStage -or $needInstall -or $needBuild)) { Write-Host '    已是�
 if ($needStage -or $needInstall -or $needBuild) {
   # 装配会重置 staging、构建会改写产物：先关掉从这个 staging 跑起来的上一轮实例。
   Stop-StaleDevApp
+  # 先作废上次的装配记录：这一轮中途被打断时，staging 可能已被重置一半，下次必须重新装配。
+  Remove-Item -LiteralPath "$stage.dev-stamp.json" -Force -ErrorAction SilentlyContinue
 }
 if ($needStage) {
   Invoke-Step '装配 staging（重置到固定提交 + 产品覆盖 + 产品锁）' $root 'node build\build.mjs stage'
