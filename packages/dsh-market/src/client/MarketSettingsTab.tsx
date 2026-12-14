@@ -2219,7 +2219,7 @@ function OperationFacts({ operation, showExpiry = true, t }: {
       {operation.updateFrom !== undefined && <div><dt>{t('pluginVersion')}</dt><dd>{operation.updateFrom}</dd></div>}
       {operation.version !== undefined && <div><dt>{t('exactVersion')}</dt><dd>{operation.version}</dd></div>}
       <div><dt>{t('profile')}</dt><dd>{operation.profileName}</dd></div>
-      {showExpiry && <div><dt>{t('previewExpires')}</dt><dd>{operation.expiresAt}</dd></div>}
+      {showExpiry && <div><dt>{t('previewExpires')}</dt><dd>{formatMarketTime(operation.expiresAt)}</dd></div>}
     </dl>
   )
 }

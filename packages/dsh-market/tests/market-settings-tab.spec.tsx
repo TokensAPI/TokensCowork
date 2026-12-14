@@ -628,6 +628,9 @@ describe('MarketSettingsTab', () => {
     expect(previewSource.href).toBe('https://fixture-home.example/catalog')
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
     expect(screen.getByText(target.packageName)).toBeTruthy()
+    // The confirmation's expiry reads in local time, not as the raw UTC ISO string (2026-12-14 self-test).
+    expect(within(previewDialog).queryByText(preview.expiresAt)).toBeNull()
+    expect(within(previewDialog).getByText(new Date(preview.expiresAt).toLocaleString(undefined, { hour12: false }))).toBeTruthy()
     expect(screen.getByText(target.version)).toBeTruthy()
     expect(screen.getByText('web')).toBeTruthy()
     expect(screen.getByText(en.operationWarning)).toBeTruthy()
