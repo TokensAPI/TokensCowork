@@ -12,6 +12,7 @@ import {
   createNpmRegistryVerifier,
   MarketInstallService,
   marketInstallationView,
+  PRODUCT_BUILTIN_BUNDLES,
   type MarketPluginManager,
 } from '../src/install/service.js'
 
@@ -162,6 +163,14 @@ describe('official inventory projection', () => {
     expect(marketInstallationView(bundle('dsh-plugin-broken', {
       enabled: true, error: { code: 'incompatible-version' },
     }))).toMatchObject({ toggleable: true, error: 'incompatible-version' })
+  })
+
+  it('keeps the product built-in plugins listed but never offers to switch them off or remove them (2026-12-14)', () => {
+    for (const name of PRODUCT_BUILTIN_BUNDLES) {
+      expect(marketInstallationView(bundle(name))).toMatchObject({ packageName: name, toggleable: false, removable: false })
+    }
+    // A market-installed plugin keeps its actions.
+    expect(marketInstallationView(bundle('@tokensapi/dsh-runzhou-report'))).toMatchObject({ toggleable: true, removable: true })
   })
 
   it('lists neither official plugins nor Desktop built-in bundles', () => {

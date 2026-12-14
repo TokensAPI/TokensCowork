@@ -76,6 +76,21 @@ const DESKTOP_BUILT_IN_BUNDLES = new Set([
   'dshmarket',
   '@agents-anywhere/dsh-bridge-next',
 ])
+/**
+ * TokensCowork: the plugins the product ships built in (product.json builtinPackages, without the market itself).
+ * The Installed view keeps listing them so their online updates still show, but never offers to switch one off or
+ * remove it: without them there is no sign-in, no TokensAPI model, no product layer (0.7.x listed them read-only too).
+ * build/modules/market/product-builtins.test.mjs keeps this list equal to product.json.
+ */
+export const PRODUCT_BUILTIN_BUNDLES: ReadonlySet<string> = new Set([
+  '@tokenscowork/desktop-product',
+  'dsh-tokensapi-ui',
+  '@tokensapi/dsh-login',
+  '@tokens/dsh-model-manager',
+  'tokens-dsh-web-search',
+  '@tokens/dsh-loop-guard',
+  '@tokensapi/dsh-session-log',
+])
 /** DeepSeek's own packages are official plugins whatever the manager's catalog flags say. */
 const OFFICIAL_SCOPE = '@deepseek-ai/'
 
@@ -436,7 +451,7 @@ function marketListedBundle(bundle: BundleInfo): boolean {
  */
 export function marketInstallationView(bundle: BundleInfo): MarketInstallationView | undefined {
   if (!marketListedBundle(bundle)) return undefined
-  const editable = bundle.readOnlyReason === undefined
+  const editable = bundle.readOnlyReason === undefined && !PRODUCT_BUILTIN_BUNDLES.has(bundle.name)
   return {
     kind: 'profile',
     packageName: bundle.name,
