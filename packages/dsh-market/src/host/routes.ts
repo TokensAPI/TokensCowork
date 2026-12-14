@@ -8,10 +8,13 @@ import { parseCatalogSnapshot, parseCatalogSource, validateLocalSourceRecords } 
 import type { CatalogHttpClient, LocalSourceRecord } from '../contracts/types.js'
 import type {
   MarketBuiltInProvider,
+  MarketCatalogCompatibility,
   MarketCatalogErrorCode,
   MarketCatalogMetadata,
   MarketCatalogResponse,
   MarketCatalogSourceResult,
+  MarketCompatibilityIssue,
+  MarketInstallableResponse,
   MarketInstallationToggleRequest,
   MarketManualInstallHint,
   MarketSourceMutation,
@@ -99,7 +102,7 @@ function sendInstallError(res: ServerResponse, cause: unknown): void {
   }
   const status = cause.code === 'invalid-request' ? 400
     : cause.code === 'not-available' ? 404
-      : cause.code === 'conflict' ? 409
+      : cause.code === 'conflict' || cause.code === 'incompatible-version' ? 409
         : cause.code === 'intent-expired' ? 410
           : cause.code === 'verification-failed' ? 422
             : cause.code === 'operation-failed' ? 502
@@ -713,6 +716,25 @@ export function registerMarketRoutes(
       }`)
     }
   }
+  /**
+   * TokensCowork: which items of a catalog page the Host refuses to install, asked of the install service (the Host's
+   * compatibility rule over the install verification's Registry read). Without package operations, or when the answer
+   * cannot be read, nothing is marked and the page is unchanged.
+   */
+  const catalogIncompatibility = async (
+    results: readonly MarketCatalogSourceResult[],
+    signal: AbortSignal,
+  ): Promise<{ incompatible?: MarketCatalogCompatibility }> => {
+    const install = installProvider?.get()
+    if (install === undefined) return {}
+    const incompatible: Record<string, MarketCompatibilityIssue> = {}
+    for (const result of results) {
+      if (result.snapshot === undefined) continue
+      try { Object.assign(incompatible, await install.catalogIncompatibility(result.snapshot, signal)) }
+      catch { signal.throwIfAborted() }
+    }
+    return Object.keys(incompatible).length === 0 ? {} : { incompatible }
+  }
   const routes = [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_STATE, handler: async (_req, res) => {
       if (generationController.signal.aborted) return
@@ -818,6 +840,7 @@ export function registerMarketRoutes(
                 ?? []
             )))].sort((left, right) => left.localeCompare(right, 'en', { sensitivity: 'base' })),
             manualInstall: catalogManualInstall(results),
+            ...await catalogIncompatibility(results, signal),
             fetchedAt: new Date().toISOString(),
           }
           if (!signal.aborted && !res.destroyed) sendJson(res, 200, response)
@@ -861,7 +884,8 @@ export function registerMarketRoutes(
           return
         }
         signal.throwIfAborted()
-        const response = buildCatalogResponse(index, query, scope)
+        const built = buildCatalogResponse(index, query, scope)
+        const response: MarketCatalogResponse = { ...built, ...await catalogIncompatibility(built.results, signal) }
         if (!signal.aborted && !res.destroyed) sendJson(res, 200, response)
         if (previewKey !== undefined && previewSourceRecordId !== undefined
           && index !== undefined && !generationController.signal.aborted) {
@@ -1167,7 +1191,7 @@ export function registerMarketRoutes(
           if (result?.snapshot === undefined || result.error !== undefined) {
             throw new MarketInstallError('not-available', 'The installable catalog page is unavailable.')
           }
-          const response = install.listInstallablePage(
+          const page = install.listInstallablePage(
             result.source,
             result.snapshot,
             result.categories ?? [...new Set(result.snapshot.items.flatMap(item => item.categories ?? []))]
@@ -1175,6 +1199,7 @@ export function registerMarketRoutes(
             signal,
             metadata,
           )
+          const response: MarketInstallableResponse = { ...page, ...await catalogIncompatibility([result], signal) }
           if (!signal.aborted && !res.destroyed) sendJson(res, 200, response)
         } catch (cause) {
           if (!signal.aborted && !res.destroyed) sendInstallError(res, cause)

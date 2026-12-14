@@ -792,14 +792,14 @@ pre code{white-space:pre-wrap}
 <article class="entry point" id="P4" data-toc-target data-req="G2" data-flags="st-aligned notest">
 <h4><span class="pid">P4</span><span class="etitle">从私有源安装，版本按后台灰度</span><a class="anchor" href="#P4" aria-label="链接到 P4">#</a></h4>
 <div class="tags"><span class="tag st st-aligned">✔ 已对齐</span><span class="tag kind-product">产品决定</span></div>
-<dl class="facts"><div class="row"><dt>上游</dt><dd><p>只认公开 npm 包。</p></dd></div><div class="row"><dt>我们</dt><dd><p>市场包从私有 Registry 安装，版本按灰度答案；临时 .npmrc 用完即删。</p></dd></div><div class="row"><dt>原因</dt><dd><p>产品插件发布在私有源，按账号分批放量。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>上游支持私有源安装时改用。</p></dd></div>
+<dl class="facts"><div class="row"><dt>上游</dt><dd><p>只认公开 npm 包。</p></dd></div><div class="row"><dt>我们</dt><dd><p>市场包从私有 Registry 安装，版本按灰度答案；临时 .npmrc 用完即删。发现页和详情先用宿主安装时同一个兼容判断（app-boot 的 evaluatePluginCompatibility，读要装那一版的清单与 profile 豁免）标出「不兼容当前版本」，安装按钮禁用并写明「需要 DSH x，当前 y」；读不到清单按未知处理，照常可装、由宿主把关。</p></dd></div><div class="row"><dt>原因</dt><dd><p>产品插件发布在私有源，按账号分批放量。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>上游支持私有源安装时改用。</p></dd></div>
 <div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-aligned">✔ 已对齐</span> 市场包。</p><p class="note">依据：截图 05d-detail 安装确认框两边一致；网页冒烟（连接中心 2.7.0 → 灰度答案 2.10.2）。</p></dd></div>
 <div class="row impl"><dt>实现</dt><dd><ul class="refs"><li><a href="#market.package"><code>market.package</code></a><span class="tag cat cat-code">覆盖</span><span class="rtitle">产品市场（市场服务目录、带 Key 授权、私有 Registry 安装 / 更新、灰度答案、发现页、更新说明、0.7.x 插件重装）作为内置插件随安装包提供</span></li></ul></dd></div></dl>
 </article>
 <article class="entry point" id="P5" data-toc-target data-req="G2 G4" data-flags="st-aligned notest">
 <h4><span class="pid">P5</span><span class="etitle">插件可以更新</span><a class="anchor" href="#P5" aria-label="链接到 P5">#</a></h4>
 <div class="tags"><span class="tag st st-aligned">✔ 已对齐</span><span class="tag kind-product">产品决定</span></div>
-<dl class="facts"><div class="row"><dt>上游</dt><dd><p>官方「已安装」对插件去 npm 公共源查版本并给「更新」按钮。</p></dd></div><div class="row"><dt>我们</dt><dd><p>市场检查并执行更新（保留配置）；打开市场只检查一次，↻ 重新检查；官方「已安装」对产品插件不查、不显示更新（<a class="pref" href="#P16">P16</a>）。</p></dd></div><div class="row"><dt>原因</dt><dd><p>用户要能在市场里更新插件，且只走私有源。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>上游自己提供私有源更新时去掉。</p></dd></div>
+<dl class="facts"><div class="row"><dt>上游</dt><dd><p>官方「已安装」对插件去 npm 公共源查版本并给「更新」按钮。</p></dd></div><div class="row"><dt>我们</dt><dd><p>市场检查并执行更新（保留配置）；打开市场只检查一次，↻ 重新检查；新版本不兼容当前宿主时不提示更新、写明原因，预览也拒绝（更新先卸旧版，不能走到那一步）；官方「已安装」对产品插件不查、不显示更新（<a class="pref" href="#P16">P16</a>）。</p></dd></div><div class="row"><dt>原因</dt><dd><p>用户要能在市场里更新插件，且只走私有源。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>上游自己提供私有源更新时去掉。</p></dd></div>
 <div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-aligned">✔ 已对齐</span> 市场包。</p><p class="note">依据：市场用例 363 过 / 6 跳过；网页冒烟更新、卸载、重装均正常结束。</p></dd></div>
 <div class="row impl"><dt>实现</dt><dd><ul class="refs"><li><a href="#market.package"><code>market.package</code></a><span class="tag cat cat-code">覆盖</span><span class="rtitle">产品市场（市场服务目录、带 Key 授权、私有 Registry 安装 / 更新、灰度答案、发现页、更新说明、0.7.x 插件重装）作为内置插件随安装包提供</span></li></ul></dd></div></dl>
 </article>

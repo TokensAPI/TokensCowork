@@ -2430,3 +2430,68 @@ describe('product plugin release notes', () => {
     expect(executeMarketOperation).toHaveBeenCalledWith('update-token', expect.any(AbortSignal))
   })
 })
+
+describe('TokensCowork: plugins this Host refuses', () => {
+  const issue = {
+    version: '0.3.15',
+    runtimeVersion: '0.2.3-alpha.4',
+    requirements: { '@deepseek-ai/dsh-app-boot': '<=0.2.1-rc.2', '@deepseek-ai/dsh-client-ui-primitives': '<=0.2.1-rc.2' },
+  }
+  const blockedItem = makeInstallableItem(firstSource, 'media-generation', 'Media Generation', '@tokensapi/media-generation', '0.3.15')
+  const okItem = makeInstallableItem(firstSource, 'connect', 'Connect', '@tokensapi/connect', '0.4.0')
+  const reason = en.incompatibleReason.replace('{version}', '0.3.15').replace('{required}', '<=0.2.1-rc.2').replace('{runtime}', '0.2.3-alpha.4')
+
+  it('marks an incompatible card, keeps a compatible one installable, and disables install in its details', async () => {
+    vi.mocked(readMarketState).mockResolvedValue(enabledState)
+    vi.mocked(readMarketCatalog).mockResolvedValue({ ...catalogForSource(firstSource, [blockedItem, okItem]), incompatible: { 'media-generation': issue } })
+    render(<MarketSettingsTab {...props} />)
+
+    const blocked = await screen.findByRole('button', { name: /Media Generation/u })
+    const ok = screen.getByRole('button', { name: /Connect/u })
+    await waitFor(() => expect(ok.getAttribute('data-state')).toBe('install'))
+    expect(blocked.getAttribute('data-state')).toBe('incompatible')
+    expect(blocked.querySelector('.dshMarketCardMark')).toBeNull()
+    expect(blocked.querySelector('.dshMarketInstallableBadge')).toBeNull()
+    expect(within(blocked).getByText(en.incompatible)).toBeTruthy()
+    expect(ok.querySelector('.dshMarketInstallableBadge')?.textContent).toBe(en.installable)
+    expect(within(ok).queryByText(en.incompatible)).toBeNull()
+
+    fireEvent.click(blocked)
+    const details = await screen.findByRole('dialog', { name: 'Media Generation' })
+    expect(within(details).getByText(reason)).toBeTruthy()
+    expect(within(details).getByRole('button', { name: en.install }).hasAttribute('disabled')).toBe(true)
+    // The Host already refuses this target, so no install preview is even requested.
+    expect(previewMarketOperation).not.toHaveBeenCalled()
+  })
+
+  it('explains an install the Host refused when the list could not tell beforehand', async () => {
+    vi.mocked(readMarketState).mockResolvedValue(enabledState)
+    vi.mocked(readMarketCatalog).mockResolvedValue(catalogForSource(firstSource, [blockedItem]))
+    const { MarketApiError } = await vi.importActual<typeof import('../src/client/api.js')>('../src/client/api.js')
+    vi.mocked(previewMarketOperation).mockRejectedValue(new MarketApiError('refused', 409, 'incompatible-version', JSON.stringify(issue)))
+    render(<MarketSettingsTab {...props} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /Media Generation/u }))
+    const details = await screen.findByRole('dialog', { name: 'Media Generation' })
+    expect(await within(details).findByText(reason)).toBeTruthy()
+    expect(within(details).queryByRole('button', { name: en.confirmInstall })).toBeNull()
+  })
+
+  it('does not offer an update to a newer version the Host refuses', async () => {
+    vi.mocked(readMarketState).mockResolvedValue(enabledState)
+    vi.mocked(readMarketCatalog).mockResolvedValue(catalogForSource(firstSource, [blockedItem]))
+    vi.mocked(readMarketInstallations).mockResolvedValue({ installations: [{
+      kind: 'profile', packageName: '@tokensapi/media-generation', version: '0.3.10', enabled: true, installed: true,
+      toggleable: true, removable: true, updateStatus: 'incompatible', updateVersion: '0.3.15', updateIncompatible: issue,
+    }] })
+    render(<MarketSettingsTab {...props} />)
+
+    const card = await screen.findByRole('button', { name: /Media Generation/u })
+    await waitFor(() => expect(card.getAttribute('data-state')).toBe('installed'))
+    expect(card.querySelector('.dshMarketUpdatableBadge')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.installed }))
+    expect(await screen.findByText(en.updateIncompatible)).toBeTruthy()
+    expect(screen.getByText(en.updateIncompatibleReason.replace('{version}', '0.3.15').replace('{required}', '<=0.2.1-rc.2').replace('{runtime}', '0.2.3-alpha.4'))).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Update:/u })).toBeNull()
+  })
+})

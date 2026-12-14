@@ -114,7 +114,7 @@ describe('npm latest resolution', () => {
     }))
     const verifier = createNpmRegistryVerifier({ getJson } satisfies CatalogHttpClient)
 
-    await expect(verifier.verify({ packageName }, new AbortController().signal)).resolves.toEqual({ version })
+    await expect(verifier.verify({ packageName }, new AbortController().signal)).resolves.toMatchObject({ version, manifest: { name: packageName, version } })
     expect(getJson).toHaveBeenCalledWith(
       `https://registry.npmjs.org/${packageName}/latest`,
       expect.any(AbortSignal),

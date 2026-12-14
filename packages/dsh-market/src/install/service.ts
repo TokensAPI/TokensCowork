@@ -4,7 +4,9 @@ import { isAbsolute, join, resolve } from 'node:path'
 import type { BundleInfo, ChangeResult, InstallBundleOptions, ManagementError, PluginInfo } from '@deepseek-ai/dsh-plugin-manager'
 import { gt, prerelease, valid } from 'semver'
 import type {
+  MarketCatalogCompatibility,
   MarketCatalogMetadata,
+  MarketCompatibilityIssue,
   MarketPendingRestart,
   MarketRestartReason,
   MarketInstallableResponse,
@@ -24,6 +26,7 @@ import {
   type GitHubPackageVerification,
 } from './github.js'
 import { manualInstallHints } from './manual.js'
+import { describeCompatibilityIssue, type MarketCompatibilityCheck } from './compatibility.js'
 import {
   readMarketMigration,
   writeMarketMigrationOutcome,
@@ -63,6 +66,13 @@ const MAX_CANDIDATES = 10_000
 /** How long a saved selection may keep activating before its pending rows count as a failure. */
 const ACTIVATION_GRACE_MS = 5000
 const ACTIVATION_POLL_MS = 250
+/** TokensCowork: how long one version's compatibility answer is reused, and how soon an unknown one is asked again. */
+const COMPATIBILITY_TTL_MS = 30 * 60 * 1000
+const COMPATIBILITY_RETRY_MS = 60 * 1000
+/** TokensCowork: one registry read for a compatibility answer; it outlives the page request so the next read is cached. */
+const COMPATIBILITY_LOOKUP_TIMEOUT_MS = 15000
+/** TokensCowork: how long a catalog page waits for compatibility answers before it is sent with what it has. */
+const COMPATIBILITY_PAGE_BUDGET_MS = 4000
 const BLOCKED_PRODUCT_PACKAGES = new Set([
   'dsh-plugin-desktop',
   'dsh-plugin-desktop-beta',
@@ -172,6 +182,7 @@ export type MarketInstallErrorCode =
   | 'operation-failed'
   | 'operation-timeout'
   | 'persistence-failed'
+  | 'incompatible-version'
 
 /** Error whose message is safe to return through the loopback API. */
 export class MarketInstallError extends Error {
@@ -262,6 +273,8 @@ export interface MarketNpmPackageVerifier {
 
 export interface MarketNpmPackageVerification {
   readonly version: string
+  /** TokensCowork: the registry manifest of `version`, which the Host's compatibility check reads. */
+  readonly manifest?: Readonly<Record<string, unknown>>
 }
 
 export interface MarketPackageVerification extends MarketNpmPackageVerification {
@@ -296,14 +309,30 @@ export interface MarketInstallServiceOptions {
   readonly registryOrigin?: string
   /** Product overlay: short-lived customer API Key used only for the private Registry proxy. */
   readonly registryToken?: () => Promise<string | undefined>
+  /** TokensCowork: the Host's own compatibility rule; absent, every target counts as unknown and the installation decides. */
+  readonly checkCompatibility?: MarketCompatibilityCheck
+  /** TokensCowork: how long a catalog page waits for compatibility answers. */
+  readonly compatibilityPageBudgetMs?: number
 }
+
+/** TokensCowork: one registry package a compatibility answer is about. */
+interface CompatibilityTarget {
+  readonly packageName: string
+  readonly packageRegistry: 'npm' | 'tokenscowork'
+  readonly itemId?: string
+  /** The catalog's version hint; a new one asks again. */
+  readonly latestVersion?: string
+}
+
+/** `null`: compatible; `undefined`: not known. */
+type CompatibilityAnswer = MarketCompatibilityIssue | null | undefined
 
 /**
  * Product overlay: one log line for a failed update check. Only the error's
  * name and message are kept, without URL credentials, query strings or
  * token-shaped values, so no API Key or signed URL reaches the log.
  */
-export function describeUpdateCheckFailure(subject: string, phase: 'catalog scan' | 'version check', cause: unknown): string {
+export function describeUpdateCheckFailure(subject: string, phase: 'catalog scan' | 'version check' | 'compatibility check', cause: unknown): string {
   const name = cause instanceof Error ? cause.name : typeof cause
   const message = (cause instanceof Error ? cause.message : String(cause))
     .replace(/\s+/g, ' ')
@@ -390,7 +419,7 @@ export function createNpmRegistryVerifier(http: CatalogHttpClient, options: { pr
       const bundle = dsh !== null && typeof dsh === 'object' && !Array.isArray(dsh) ? (dsh as Record<string, unknown>).bundle : undefined
       const patch = bundle !== null && typeof bundle === 'object' && !Array.isArray(bundle) ? (bundle as Record<string, unknown>).patch : undefined
       if (!safeBundlePatch(patch)) throw new MarketInstallError('verification-failed', 'The package does not declare a valid DSH bundle.')
-      return { version: manifest.version as string }
+      return { version: manifest.version as string, manifest }
     },
   }
 }
@@ -506,6 +535,9 @@ export class MarketInstallService {
   private readonly updateRegistry = new Map<string, { readonly packageRegistry: 'npm' | 'tokenscowork'; readonly itemId: string }>()
   private readonly registryOrigin: string | undefined
   private readonly registryToken: (() => Promise<string | undefined>) | undefined
+  private readonly checkCompatibility: MarketCompatibilityCheck | undefined
+  private readonly compatibilityPageBudgetMs: number
+  private readonly compatibility = new Map<string, { expiresAt: number; readonly answer: Promise<CompatibilityAnswer> }>()
   private readonly generation = new AbortController()
   private operationActive = false
   private closed = false
@@ -526,6 +558,8 @@ export class MarketInstallService {
     this.logFailure = options.logFailure
     this.registryOrigin = options.registryOrigin
     this.registryToken = options.registryToken
+    this.checkCompatibility = options.checkCompatibility
+    this.compatibilityPageBudgetMs = options.compatibilityPageBudgetMs ?? COMPATIBILITY_PAGE_BUDGET_MS
     for (const [label, value] of [
       ['intent TTL', this.intentTtlMs],
       ['candidate TTL', this.candidateTtlMs],
@@ -693,6 +727,8 @@ export class MarketInstallService {
     if (!sameInstallTarget(this.candidates.get(key), candidate)) {
       throw new MarketInstallError('not-available', 'The catalog source changed during verification. Refresh it and try again.')
     }
+    await this.assertCompatible(verification.packageName ?? candidate.packageName ?? candidate.displayName, verification, profile)
+    operationSignal.throwIfAborted()
     const token = this.issueIntent({
       kind: 'install',
       candidate,
@@ -814,8 +850,13 @@ export class MarketInstallService {
             ? { version: target.latestVersion }
             : await this.verifier.verify({ packageName: item.packageName, ...(target ?? {}) }, operationSignal)
           if (!stableExactVersion(latest.version)) throw new Error('invalid latest')
-          return { ...item, updateVersion: latest.version,
-            updateStatus: gt(latest.version, current.version) ? 'available' as const : 'current' as const }
+          if (!gt(latest.version, current.version)) return { ...item, updateVersion: latest.version, updateStatus: 'current' as const }
+          // A newer version this Host refuses is not offered as an update; unknown stays available, the update re-checks.
+          const issue = await this.lookupCompatibility({ packageName: item.packageName, packageRegistry: target?.packageRegistry ?? 'npm',
+            ...(target?.itemId === undefined ? {} : { itemId: target.itemId }), latestVersion: latest.version }, profile)
+          return issue === null || issue === undefined
+            ? { ...item, updateVersion: latest.version, updateStatus: 'available' as const }
+            : { ...item, updateVersion: latest.version, updateStatus: 'incompatible' as const, updateIncompatible: issue }
         } catch (cause) {
           // The badge degrades to "check failed"; the reason goes to the Desktop log.
           try { this.logFailure?.(describeUpdateCheckFailure(item.packageName, 'version check', cause)) } catch {}
@@ -838,6 +879,8 @@ export class MarketInstallService {
     if (!stableExactVersion(verified.version) || !gt(verified.version, current.version)) {
       throw new MarketInstallError('conflict', 'No newer stable version is available. Refresh the installed list.')
     }
+    // An update removes the installed version first, so a target the Host refuses must stop here.
+    await this.assertCompatible(packageName, verified, profile)
     this.sameProfile(profile)
     operationSignal.throwIfAborted()
     const expiresAt = this.now() + this.intentTtlMs
@@ -964,6 +1007,75 @@ export class MarketInstallService {
     })
   }
 
+  /**
+   * TokensCowork: the items of one catalog page whose install target the Host refuses. Each answer comes from the
+   * same Registry read the install verification makes and the Host's own compatibility check; answers are cached,
+   * and the page waits at most the page budget, so a slow Registry leaves an item unknown (installable as before)
+   * rather than holding the page. An unreadable answer is never reported as incompatible.
+   */
+  async catalogIncompatibility(snapshot: CatalogSnapshot, signal: AbortSignal): Promise<MarketCatalogCompatibility> {
+    if (this.checkCompatibility === undefined || this.closed) return {}
+    const operationSignal = this.operationSignal(signal)
+    const profile = this.profile()
+    const found: Record<string, MarketCompatibilityIssue> = {}
+    const lookups = snapshot.items.flatMap(item => {
+      const registry = item.package?.registry
+      const packageName = item.package?.name
+      if (item.installSource !== undefined || (registry !== 'npm' && registry !== PRIVATE_REGISTRY_KIND)
+        || !safePackageName(packageName) || !marketManagedPackage(packageName)) return []
+      return [this.lookupCompatibility({ packageName, packageRegistry: registry, itemId: item.id,
+        ...(item.latestVersion === undefined ? {} : { latestVersion: item.latestVersion }) }, profile)
+        .then(issue => { if (issue !== null && issue !== undefined) found[item.id] = issue })]
+    })
+    if (lookups.length === 0) return {}
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      Promise.all(lookups),
+      new Promise<void>(resolve => { timer = setTimeout(resolve, this.compatibilityPageBudgetMs) }),
+      new Promise<void>(resolve => operationSignal.addEventListener('abort', () => resolve(), { once: true })),
+    ])
+    clearTimeout(timer)
+    operationSignal.throwIfAborted()
+    return { ...found }
+  }
+
+  /** TokensCowork: refuse a verified target the Host would refuse; an unknown answer lets the installation decide. */
+  private async assertCompatible(packageName: string, verification: MarketNpmPackageVerification, profile: MarketDesktopProfile): Promise<void> {
+    if (this.checkCompatibility === undefined || verification.manifest === undefined) return
+    let issue: MarketCompatibilityIssue | undefined
+    try { issue = await this.checkCompatibility(verification.manifest, profile.dir) }
+    catch { return }
+    if (issue === undefined) return
+    throw new MarketInstallError('incompatible-version', describeCompatibilityIssue(packageName, issue), JSON.stringify(issue))
+  }
+
+  /** TokensCowork: one cached compatibility answer for the version the Registry offers now. */
+  private lookupCompatibility(target: CompatibilityTarget, profile: MarketDesktopProfile): Promise<CompatibilityAnswer> {
+    const check = this.checkCompatibility
+    if (check === undefined) return Promise.resolve(undefined)
+    const key = [target.packageRegistry, target.itemId ?? '', target.packageName, target.latestVersion ?? '', profile.dir].join('\0')
+    const now = this.now()
+    const cached = this.compatibility.get(key)
+    if (cached !== undefined && cached.expiresAt > now) return cached.answer
+    const entry: { expiresAt: number; answer: Promise<CompatibilityAnswer> } = { expiresAt: now + COMPATIBILITY_TTL_MS, answer: Promise.resolve(undefined) }
+    entry.answer = (async (): Promise<CompatibilityAnswer> => {
+      try {
+        const signal = AbortSignal.any([this.generation.signal, AbortSignal.timeout(COMPATIBILITY_LOOKUP_TIMEOUT_MS)])
+        const verified = await this.verifier.verify({ packageName: target.packageName, packageRegistry: target.packageRegistry,
+          ...(target.itemId === undefined ? {} : { itemId: target.itemId }) }, signal)
+        if (verified.manifest === undefined) throw new Error('the Registry returned no manifest')
+        return await check(verified.manifest, profile.dir) ?? null
+      } catch (cause) {
+        entry.expiresAt = this.now() + COMPATIBILITY_RETRY_MS
+        try { this.logFailure?.(describeUpdateCheckFailure(target.packageName, 'compatibility check', cause)) } catch {}
+        return undefined
+      }
+    })()
+    this.compatibility.set(key, entry)
+    this.trim(this.compatibility, this.maxCandidates)
+    return entry.answer
+  }
+
   dispose(): void {
     if (this.closed) return
     this.closed = true
@@ -971,6 +1083,7 @@ export class MarketInstallService {
     this.candidates.clear()
     this.intents.clear()
     this.pendingRestarts.clear()
+    this.compatibility.clear()
   }
 
   private profile(): MarketDesktopProfile {

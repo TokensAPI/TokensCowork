@@ -12,6 +12,7 @@ import {
   MarketInstallService,
   type MarketPluginManager,
 } from './install/service.js'
+import { createHostCompatibilityCheck } from './install/compatibility.js'
 
 export const name = 'community-market'
 export const inject = ['webServer']
@@ -103,6 +104,8 @@ export function apply(ctx: Context): void {
           logFailure: message => ctx.logger.error(message),
           registryOrigin: productMarketRegistryOrigin,
           registryToken: readMarketKey,
+          // The Host's own rule (`evaluatePluginCompatibility`), so the Market never offers what the installation refuses.
+          checkCompatibility: createHostCompatibilityCheck(),
         },
       )
       installService = service

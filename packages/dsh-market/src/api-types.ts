@@ -76,6 +76,25 @@ export interface MarketCatalogSourceResult {
   readonly stale: boolean
 }
 
+/**
+ * TokensCowork: why the version an install would take cannot run on this Host, as the Host's own
+ * `evaluatePluginCompatibility` answered for that version's registry manifest.
+ */
+export interface MarketCompatibilityIssue {
+  /** The plugin version that was checked: the one an install or update would take. */
+  readonly version: string
+  /** The running DSH version. */
+  readonly runtimeVersion: string
+  /** Only the unmet requirements: `engines.dsh`, or DSH peer package names, mapped to their ranges. */
+  readonly requirements: Readonly<Record<string, string>>
+}
+
+/**
+ * TokensCowork: catalog item ids whose install target is known to be incompatible with this Host.
+ * An item that is absent is compatible or not known (metadata unreadable); either way the installation decides.
+ */
+export type MarketCatalogCompatibility = Readonly<Record<string, MarketCompatibilityIssue>>
+
 export interface MarketCatalogResponse {
   readonly query: Record<string, unknown>
   readonly results: readonly MarketCatalogSourceResult[]
@@ -83,6 +102,8 @@ export interface MarketCatalogResponse {
   readonly categories: readonly string[]
   /** Display-only hints for items in this response page; never executable targets. */
   readonly manualInstall: readonly MarketManualInstallHint[]
+  /** TokensCowork: items of this page whose install target this Host refuses. */
+  readonly incompatible?: MarketCatalogCompatibility
   readonly metadata?: MarketCatalogMetadata
   readonly fetchedAt: string
 }
@@ -139,8 +160,13 @@ export interface MarketInstallationView {
   readonly error?: string
   /** Product overlay: newest stable version the authorized catalog offers. */
   readonly updateVersion?: string
-  /** Product overlay: how this bundle's last update check ended. */
-  readonly updateStatus?: 'available' | 'current' | 'unavailable' | 'failed'
+  /**
+   * Product overlay: how this bundle's last update check ended. `incompatible`: a newer version exists
+   * (`updateVersion`) but this Host refuses it, for the reason in `updateIncompatible`.
+   */
+  readonly updateStatus?: 'available' | 'current' | 'unavailable' | 'failed' | 'incompatible'
+  /** TokensCowork: why the newer version cannot be installed here; set with `updateStatus: 'incompatible'`. */
+  readonly updateIncompatible?: MarketCompatibilityIssue
 }
 
 export interface MarketInstallationsResponse {
@@ -167,6 +193,8 @@ export interface MarketInstallableResponse {
   readonly items: CatalogSnapshot['items']
   readonly categories: readonly string[]
   readonly manualInstall: readonly MarketManualInstallHint[]
+  /** TokensCowork: items of this page whose install target this Host refuses. */
+  readonly incompatible?: MarketCatalogCompatibility
   readonly nextCursor?: string
   readonly metadata?: MarketCatalogMetadata
   readonly fetchedAt: string

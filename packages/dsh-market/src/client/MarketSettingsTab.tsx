@@ -26,8 +26,10 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import type { CatalogSnapshot } from '../contracts/generated/catalog-snapshot.js'
 import type {
   MarketBuiltInProvider,
+  MarketCatalogCompatibility,
   MarketCatalogResponse,
   MarketCatalogSourceResult,
+  MarketCompatibilityIssue,
   MarketInstallationView,
   MarketInstallableResponse,
   MarketOperationApplication,
@@ -139,6 +141,30 @@ function isDownloadTimeout(cause: unknown): boolean {
     && (cause as { readonly code?: unknown }).code === 'operation-timeout'
 }
 
+/** TokensCowork: the requirement the Host reported, as one localized sentence: needs DSH x, this app runs y. */
+function incompatibilityReason(
+  issue: MarketCompatibilityIssue,
+  t: MarketSettingsTabProps['t'],
+  key: 'incompatibleReason' | 'updateIncompatibleReason' = 'incompatibleReason',
+): string {
+  const required = [...new Set(Object.values(issue.requirements))].join(' / ')
+  return t(key).replace('{version}', issue.version).replace('{required}', required).replace('{runtime}', issue.runtimeVersion)
+}
+
+/** TokensCowork: the structured reason of an `incompatible-version` refusal, when the Host sent one. */
+function refusedIncompatibility(cause: unknown): MarketCompatibilityIssue | undefined {
+  if (cause === null || typeof cause !== 'object' || (cause as { code?: unknown }).code !== 'incompatible-version') return undefined
+  try {
+    const issue = JSON.parse(String((cause as { details?: unknown }).details)) as Partial<MarketCompatibilityIssue>
+    return typeof issue.version === 'string' && typeof issue.runtimeVersion === 'string'
+      && typeof issue.requirements === 'object' && issue.requirements !== null
+      ? issue as MarketCompatibilityIssue
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function operationErrorMessage(
   cause: unknown,
   t: MarketSettingsTabProps['t'],
@@ -147,6 +173,8 @@ function operationErrorMessage(
   // A download that ran out of time is the one failure the user can act on,
   // so it gets product copy; the detailed output below it is unchanged.
   if (isDownloadTimeout(cause)) return t('operationTimeout')
+  const incompatible = refusedIncompatibility(cause)
+  if (incompatible !== undefined) return incompatibilityReason(incompatible, t)
   return cause instanceof Error && cause.message.trim().length > 0
     ? cause.message
     : fallback
@@ -231,10 +259,18 @@ function selectedSource(sources: readonly MarketSourceView[]): MarketSourceView 
     .at(0)
 }
 
+function mergeIncompatible(
+  current: MarketCatalogCompatibility | undefined,
+  next: MarketCatalogCompatibility | undefined,
+): { readonly incompatible?: MarketCatalogCompatibility } {
+  return current === undefined && next === undefined ? {} : { incompatible: { ...current, ...next } }
+}
+
 function mergeCatalogPages(
   catalog: MarketCatalogResponse | undefined,
   pages: readonly MarketCatalogSourceResult[],
   manualInstall: readonly ManualInstallHint[],
+  incompatible?: MarketCatalogCompatibility,
 ): MarketCatalogResponse | undefined {
   if (catalog === undefined || pages.length === 0) return catalog
   const updates = new Map(pages.map(page => [page.source.sourceRecordId, page]))
@@ -257,7 +293,7 @@ function mergeCatalogPages(
     `${hint.sourceRecordId}:${hint.itemId}`,
     hint,
   ]))
-  return { ...catalog, results, manualInstall: [...hints.values()], fetchedAt: new Date().toISOString() }
+  return { ...catalog, results, manualInstall: [...hints.values()], ...mergeIncompatible(catalog.incompatible, incompatible), fetchedAt: new Date().toISOString() }
 }
 
 function mergeInstallablePages(
@@ -280,6 +316,7 @@ function mergeInstallablePages(
     items,
     categories: next.categories.length === 0 ? current.categories : next.categories,
     manualInstall: [...hints.values()],
+    ...mergeIncompatible(current.incompatible, next.incompatible),
   }
 }
 
@@ -496,7 +533,8 @@ export function MarketSurface({
       setInstallations(current => response.installations.map(item => {
         const known = current.find(old => old.packageName === item.packageName && old.version === item.version)
         if (known?.updateStatus === undefined) return item
-        return { ...item, updateStatus: known.updateStatus, ...(known.updateVersion === undefined ? {} : { updateVersion: known.updateVersion }) }
+        return { ...item, updateStatus: known.updateStatus, ...(known.updateVersion === undefined ? {} : { updateVersion: known.updateVersion }),
+          ...(known.updateIncompatible === undefined ? {} : { updateIncompatible: known.updateIncompatible }) }
       }))
       setInstallationsLoaded(true)
       setInstallationsUnavailable(false)
@@ -635,6 +673,13 @@ export function MarketSurface({
     return cursor === undefined ? [] : [{ sourceRecordId: result.source.sourceRecordId, cursor }]
   }).at(0), [catalog])
   const partialFailure = catalog?.results.some(result => result.error !== undefined) ?? false
+  /** TokensCowork: the Host's compatibility answer for one listed item; undefined when compatible or not known. */
+  const incompatibilityOf = (value: VisibleItem): MarketCompatibilityIssue | undefined => {
+    const answers = installableIndex?.source.sourceRecordId === value.source.sourceRecordId && view === 'installable'
+      ? installableIndex.incompatible
+      : catalog?.incompatible
+    return answers === undefined || !Object.hasOwn(answers, value.item.id) ? undefined : answers[value.item.id]
+  }
   const currentSource = state === undefined ? undefined : selectedSource(state.sources)
   const selectedManualInstall = useMemo(() => {
     if (selected === undefined) return undefined
@@ -742,7 +787,7 @@ export function MarketSurface({
         return
       }
       rememberCategories(next)
-      setCatalog(current => mergeCatalogPages(current, [page], next.manualInstall))
+      setCatalog(current => mergeCatalogPages(current, [page], next.manualInstall, next.incompatible))
     } catch {
       if (!request.signal.aborted && pageRequest.current === request) setLoadMoreError(t('loadMoreError'))
     } finally {
@@ -850,6 +895,8 @@ export function MarketSurface({
     setDesktopActionError(undefined)
     const beginInstallPreview = () => {
       if (selectedKeyRef.current !== selectionKey) return
+      // The Host already said it refuses this target; the details explain why instead of starting a preview.
+      if (incompatibilityOf(value) !== undefined) return
       void beginOperationPreview({
         action: 'install',
         sourceRecordId: value.source.sourceRecordId,
@@ -1159,6 +1206,7 @@ export function MarketSurface({
             hasMore={pageTarget !== undefined}
             onSources={() => selectMarketView('sources')}
             onSelect={openItem}
+            incompatibilityOf={incompatibilityOf}
             t={t}
           />
         ) : view === 'installable' ? (
@@ -1196,6 +1244,7 @@ export function MarketSurface({
             onRetry={() => { void loadInstallable(false, appliedInstallableQuery, installableCategories) }}
             onSources={() => selectMarketView('sources')}
             onInstall={openItem}
+            incompatibilityOf={incompatibilityOf}
             t={t}
           />
         ) : view === 'installed' ? (
@@ -1237,6 +1286,7 @@ export function MarketSurface({
           inventoryError={selectedInventoryError ?? (selectedInstallation === undefined ? undefined : installationsError)}
           onRetryInventory={() => { if (selectedInstallation !== undefined) void loadInstallations(true); else openItem(selected) }}
           manualInstall={selectedManualInstall}
+          incompatible={incompatibilityOf(selected)}
           preview={operationPreview?.action === 'install' ? operationPreview : undefined}
           pending={operationPending}
           operationError={operationError}
@@ -1383,6 +1433,7 @@ function DiscoverView(props: {
   onLoadMore: () => void
   onSources: () => void
   onSelect: (value: VisibleItem) => void
+  incompatibilityOf?: (value: VisibleItem) => MarketCompatibilityIssue | undefined
   t: MarketSettingsTabProps['t']
 }) {
   const noSources = props.state !== undefined && !props.state.sources.some(source => source.enabled)
@@ -1466,7 +1517,7 @@ function DiscoverView(props: {
         <div className="dshMarketEmpty"><h2>{props.t('noResults')}</h2></div>
       )}
       <div className="dshMarketGrid">
-        {props.items.map(value => <PluginCard key={`${value.source.sourceRecordId}:${value.item.id}`} value={value} installed={props.inventoryReady ? matchingInstallation(value, props.installations) ?? false : undefined} onClick={() => props.onSelect(value)} t={props.t} />)}
+        {props.items.map(value => <PluginCard key={`${value.source.sourceRecordId}:${value.item.id}`} value={value} installed={props.inventoryReady ? matchingInstallation(value, props.installations) ?? false : undefined} incompatible={props.incompatibilityOf?.(value)} onClick={() => props.onSelect(value)} t={props.t} />)}
       </div>
       {(props.hasMore || props.loadMoreError !== undefined) && (
         <div className="dshMarketPagination">
@@ -1508,6 +1559,7 @@ function InstallableView(props: {
   onRetry: () => void
   onSources: () => void
   onInstall: (value: VisibleItem) => void
+  incompatibilityOf?: (value: VisibleItem) => MarketCompatibilityIssue | undefined
   t: MarketSettingsTabProps['t']
 }) {
   const noSources = props.state !== undefined && !props.state.sources.some(source => source.enabled)
@@ -1605,7 +1657,8 @@ function InstallableView(props: {
           <PluginCard
             key={`${value.source.sourceRecordId}:${value.item.id}`}
             value={value}
-            actionLabel={props.t('install')}
+            actionLabel={props.incompatibilityOf?.(value) === undefined ? props.t('install') : undefined}
+            incompatible={props.incompatibilityOf?.(value)}
             disabled={props.operationPending}
             onClick={() => props.onInstall(value)}
             t={props.t}
@@ -1723,7 +1776,12 @@ function InstallationCard(props: {
             ? 'updateAvailable'
             : installation.updateStatus === 'current'
               ? 'upToDate'
-              : installation.updateStatus === 'failed' ? 'updateCheckFailed' : 'updateUnavailable')}{installation.updateStatus === 'available' && ' → ' + installation.updateVersion}</span>}
+              : installation.updateStatus === 'incompatible'
+                ? 'updateIncompatible'
+                : installation.updateStatus === 'failed' ? 'updateCheckFailed' : 'updateUnavailable')}{installation.updateStatus === 'available' && ' → ' + installation.updateVersion}</span>}
+          {installation.updateStatus === 'incompatible' && installation.updateIncompatible !== undefined && (
+            <span>{incompatibilityReason(installation.updateIncompatible, props.t, 'updateIncompatibleReason')}</span>
+          )}
           {installation.error !== undefined && <span>{installation.error}</span>}
         </div>
       </div>
@@ -1774,9 +1832,11 @@ function safeHttpsExternalHref(value: string | undefined): string | undefined {
   }
 }
 
-function PluginCard({ value, installed, actionLabel, disabled = false, onClick, t }: {
+function PluginCard({ value, installed, incompatible, actionLabel, disabled = false, onClick, t }: {
   value: VisibleItem
   installed?: MarketInstallationView | false | undefined
+  /** TokensCowork: the Host refuses this item's install target; the card says so instead of offering it. */
+  incompatible?: MarketCompatibilityIssue | undefined
   actionLabel?: string | undefined
   disabled?: boolean
   onClick: () => void
@@ -1784,11 +1844,14 @@ function PluginCard({ value, installed, actionLabel, disabled = false, onClick, 
 }) {
   const publisher = value.item.publisher?.name ?? value.source.name
   const updatable = installed !== undefined && installed !== false && installed.removable && installed.updateStatus === 'available'
+  // Only an item that is not installed is blocked; an installed one keeps its own state and update badge.
+  const blocked = incompatible !== undefined && (installed === undefined || installed === false)
+  const installable = installed === false && !blocked
   return (
     <button
       type="button"
       className="dshMarketCard"
-      data-state={installed === undefined ? undefined : installed === false ? 'install' : updatable ? 'update' : 'installed'}
+      data-state={installed === undefined ? (blocked ? 'incompatible' : undefined) : installed === false ? (blocked ? 'incompatible' : 'install') : updatable ? 'update' : 'installed'}
       aria-haspopup="dialog"
       aria-label={actionLabel === undefined ? undefined : `${actionLabel}: ${value.item.displayName}`}
       disabled={disabled}
@@ -1797,7 +1860,7 @@ function PluginCard({ value, installed, actionLabel, disabled = false, onClick, 
       <div className="dshMarketCardTop">
         <PluginIcon item={value.item} />
         <div className="dshMarketCardName"><strong>{value.item.displayName}</strong><span>{publisher}</span></div>
-        {installed === false && <span className="dshMarketCardMark" aria-hidden="true" data-mark="install"><IconPlusOutlineRegular /></span>}
+        {installable && <span className="dshMarketCardMark" aria-hidden="true" data-mark="install"><IconPlusOutlineRegular /></span>}
         {updatable && <span className="dshMarketCardMark" aria-hidden="true" data-mark="update"><IconRefreshOutlineRegular /></span>}
         {installed !== undefined && installed !== false && installed.removable && !updatable && (
           <span className="dshMarketCardMark" aria-hidden="true" data-mark="installed"><IconCheckOutlineRegular /></span>
@@ -1811,7 +1874,8 @@ function PluginCard({ value, installed, actionLabel, disabled = false, onClick, 
         {actionLabel !== undefined && <Pill>{actionLabel}</Pill>}
         {value.stale && <Pill>{t('stale')}</Pill>}
         {value.item.categories?.slice(0, 2).map(category => <Pill key={category}>{category}</Pill>)}
-        {installed === false && <Pill className="dshMarketInstallableBadge">{t('installable')}</Pill>}
+        {installable && <Pill className="dshMarketInstallableBadge">{t('installable')}</Pill>}
+        {blocked && incompatible !== undefined && <Pill title={incompatibilityReason(incompatible, t)}>{t('incompatible')}</Pill>}
         {updatable && <Pill className="dshMarketUpdatableBadge">{t('updateAvailable')}</Pill>}
         {installed !== undefined && installed !== false && installed.removable && !updatable && <Pill className="dshMarketInstalledBadge">{t('installed')}</Pill>}
       </div>
@@ -2298,6 +2362,7 @@ function ItemActionModal({
   inventoryLoading,
   inventoryError,
   manualInstall,
+  incompatible,
   preview,
   pending,
   operationError,
@@ -2325,6 +2390,8 @@ function ItemActionModal({
   inventoryLoading: boolean
   inventoryError?: string | undefined
   manualInstall: ManualInstallHint | undefined
+  /** TokensCowork: the Host refuses this item's install target; installing is disabled and the reason shown. */
+  incompatible?: MarketCompatibilityIssue | undefined
   preview: MarketOperationPreviewResponse | undefined
   pending: boolean
   operationError?: string | undefined
@@ -2349,6 +2416,7 @@ function ItemActionModal({
   t: MarketSettingsTabProps['t']
 }) {
   const checking = preview === undefined && pending && operationError === undefined
+  const blocked = incompatible !== undefined && installation === undefined && preview === undefined && !inventoryLoading
   const notesRequest = inventoryLoading ? undefined : detailNotesRequest(value, installation)
   const failureInstallCommand = preview === undefined
     ? undefined
@@ -2383,7 +2451,11 @@ function ItemActionModal({
     {installation !== undefined && onOpenPackage !== undefined && (
       <Button variant="outline" onClick={() => onOpenPackage(installation.packageName)}>{t('managePlugin')}</Button>
     )}
-    {installation === undefined
+    {blocked && (
+      <Button variant="primary" disabled icon={<IconDownloadOutlineRegular />}>{t('install')}</Button>
+    )}
+    {!blocked
+      && installation === undefined
       && !inventoryLoading
       && inventoryError === undefined
       && manualInstall !== undefined
@@ -2500,7 +2572,14 @@ function ItemActionModal({
                 </a>
               </div>
             )}
-            {installation === undefined && !inventoryLoading && inventoryError === undefined && !checking && manualInstall !== undefined ? (
+            {blocked && incompatible !== undefined && (
+              <div className="dshMarketBanner" role="status">
+                <StateDot state="warning" />
+                <strong>{t('incompatible')}</strong>
+                <span>{incompatibilityReason(incompatible, t)}</span>
+              </div>
+            )}
+            {blocked ? null : installation === undefined && !inventoryLoading && inventoryError === undefined && !checking && manualInstall !== undefined ? (
               <div className="dshMarketManualInstall">
                 <div><h3>{t('manualInstallTitle')}</h3><p>{t('manualInstallBody')}</p></div>
                 <div className="dshMarketCommand">
