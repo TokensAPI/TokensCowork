@@ -75,6 +75,23 @@ const TURN_STATUS_COPY = [
   ["'chat.deepDivingFor': 'Deep diving for {duration} ···'", "'chat.deepDivingFor': 'Thinking for {duration} ···'"],
 ]
 
+/** The Agent preset persona that opens every Session's prompt in DSH 0.2.3 (it replaces the system-prompt persona). */
+export const PRESET_PERSONA = 'You are a coding agent powered by the {{model}} model.'
+export const PRODUCT_PERSONA = 'You are the AI agent inside TokensCowork, powered by the {{model}} model.'
+
+/**
+ * Agent presets carry their own persona line, which is what a Session actually opens with; without the product name
+ * the model guesses from the「DSH file policy / DSH sandbox」context and introduces itself as DeepSeek Harness
+ * (2026-12-14 self-test). The customizing preset also names the upstream product.
+ */
+export function presetPersona(source, label) {
+  let text = replaceOnce(source, PRESET_PERSONA, PRODUCT_PERSONA, `${label} persona`)
+  if (text.includes('You help the user customize DeepSeek Harness itself.')) {
+    text = replaceOnce(text, 'You help the user customize DeepSeek Harness itself.', 'You help the user customize TokensCowork itself.', `${label} customize line`)
+  }
+  return text
+}
+
 export function turnStatusCopy(source) {
   return TURN_STATUS_COPY.reduce((text, [from, to]) => replaceOnce(text, from, to, 'turn status copy'), source)
 }
@@ -135,6 +152,24 @@ export default [
     apply: ({ locale }) => ({ locale: turnStatusCopy(locale) }),
     why: '运行状态「深度求索中 / Deep diving」是 DeepSeek 品牌说法（0.7.x 用户真机反馈过）；语言表按键注册，插件无法覆盖同一命名空间。',
     retireWhen: '不删除：产品措辞。',
+  },
+  {
+    id: 'brand.preset-persona',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      standard: 'packages/bundle/web-app/presets/standard.patch.yml',
+      ptc: 'packages/bundle/web-app/presets/ptc.patch.yml',
+      cordis: 'packages/bundle/web-app/presets/cordis.patch.yml',
+    },
+    apply: ({ standard, ptc, cordis }) => ({
+      standard: presetPersona(standard, 'standard preset'),
+      ptc: presetPersona(ptc, 'ptc preset'),
+      cordis: presetPersona(cordis, 'cordis preset'),
+    }),
+    why: 'DSH 0.2.3 的会话由 Agent 预设开头，预设自己的身份句「coding agent powered by the model」盖过了产品 bundle 给 system-prompt 的 TokensCowork 身份；模型从上下文里的「DSH 文件策略 / DSH 沙箱」猜成 DeepSeek Harness 自我介绍（2026-12-14 自测，需求 A5）。三个内置预设的身份句换成产品名，自定义预设里的「customize DeepSeek Harness」同改；minimal 预设不带产品名，不动。',
+    retireWhen: '不删除：产品身份。上游改动预设身份句时锚点失配，按新文案改写。',
   },
   {
     id: 'brand.schedule-recommendations',

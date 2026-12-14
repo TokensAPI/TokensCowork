@@ -101,7 +101,8 @@
                 "product.package-identity",
                 "product.publisher",
                 "config.bundle.system-prompt",
-                "config.bundle.harness-dev-context"
+                "config.bundle.harness-dev-context",
+                "brand.preset-persona"
               ],
               "vs07": {
                 "status": "aligned",
