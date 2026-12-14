@@ -301,6 +301,8 @@ export interface MarketRequestContext {
   readonly host: string | undefined
   readonly secFetchSite?: string | undefined
   readonly expectedPort: number
+  /** The Host authenticated the request as its owner (the web server's Peer). */
+  readonly owner?: boolean
 }
 
 function marketAuthority(context: MarketRequestContext): URL | undefined {
@@ -329,7 +331,11 @@ export function marketRequestAllowed(context: MarketRequestContext): boolean {
 
 export function marketMutationAllowed(context: MarketRequestContext): boolean {
   const authority = marketAuthority(context)
-  if (authority === undefined || context.origin === undefined) return false
+  if (authority === undefined) return false
+  // TokensCowork: the Desktop window reaches the Host through its dsh-app:// proxy, which admits only the application
+  // origin and strips Origin and Sec-Fetch-Site before forwarding (apps/desktop web-document forwardWebRequest). Such a
+  // request carries the owner credential and no browser metadata; a browser page always sends Origin on a POST.
+  if (context.origin === undefined) return context.owner === true && context.secFetchSite === undefined
   try {
     const origin = new URL(context.origin)
     return origin.protocol === 'http:' && origin.host === authority.host && origin.pathname === '/'
@@ -353,9 +359,10 @@ function requestAllowed(req: IncomingMessage, expectedPort: number | undefined):
   return expectedPort !== undefined && marketRequestAllowed(requestContext(req, expectedPort))
 }
 
-function mutationAllowed(req: IncomingMessage, expectedPort: number | undefined): boolean {
+function mutationAllowed(req: IncomingMessage, expectedPort: number | undefined, peer?: { principal?: { kind?: string } }): boolean {
   return expectedPort !== undefined && marketMutationAllowed({
     ...requestContext(req, expectedPort),
+    owner: peer?.principal?.kind === 'owner',
   })
 }
 
@@ -917,8 +924,8 @@ export function registerMarketRoutes(
         stopWatching()
       }
     }}),
-    ctx.webServer.register({ kind: 'exact', path: ROUTE_SOURCES, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_SOURCES, handler: async (req, res, peer) => {
+      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
         sendJson(res, 405, { error: 'source changes require a local same-origin POST' })
         return
       }
@@ -940,8 +947,8 @@ export function registerMarketRoutes(
     // Product overlay: the plugin docs center, opened in the browser already signed in. The Key
     // never leaves this process except to the market itself, which trades it for a code that
     // works once within 60 seconds; only the code goes into the address.
-    ctx.webServer.register({ kind: 'exact', path: ROUTE_DOCS_LINK, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_DOCS_LINK, handler: async (req, res, peer) => {
+      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
         sendJson(res, 405, { error: 'opening the docs requires a local same-origin POST' })
         return
       }
@@ -1019,8 +1026,8 @@ export function registerMarketRoutes(
   ]
   if (desktopActionsProvider !== undefined) {
     routes.push(
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPEN_TERMINAL, handler: async (req, res) => {
-        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPEN_TERMINAL, handler: async (req, res, peer) => {
+        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'opening DSH Terminal requires a local same-origin POST' })
           return
         }
@@ -1043,8 +1050,8 @@ export function registerMarketRoutes(
           stopWatching()
         }
       }}),
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_RESTART, handler: async (req, res) => {
-        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_RESTART, handler: async (req, res, peer) => {
+        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'restarting requires a local same-origin POST' })
           return
         }
@@ -1176,9 +1183,9 @@ export function registerMarketRoutes(
         }
       }}),
       // TokensCowork: 0.7.x plugins the 0.8 upgrade did not carry over (GET), and the person's answer (POST).
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_MIGRATION, handler: async (req, res) => {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_MIGRATION, handler: async (req, res, peer) => {
         const reading = req.method === 'GET'
-        if (reading ? !requestAllowed(req, expectedPort) : req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+        if (reading ? !requestAllowed(req, expectedPort) : req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'the market migration requires a local GET or same-origin POST' })
           return
         }
@@ -1246,8 +1253,8 @@ export function registerMarketRoutes(
           stopWatching()
         }
       }}),
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_PREVIEW, handler: async (req, res) => {
-        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_PREVIEW, handler: async (req, res, peer) => {
+        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'market package previews require a local same-origin POST' })
           return
         }
@@ -1284,8 +1291,8 @@ export function registerMarketRoutes(
           stopWatching()
         }
       }}),
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_EXECUTE, handler: async (req, res) => {
-        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_EXECUTE, handler: async (req, res, peer) => {
+        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'market package execution requires a local same-origin POST' })
           return
         }
@@ -1308,8 +1315,8 @@ export function registerMarketRoutes(
           stopWatching()
         }
       }}),
-      ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_ENABLED, handler: async (req, res) => {
-        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_ENABLED, handler: async (req, res, peer) => {
+        if (req.method !== 'POST' || !mutationAllowed(req, expectedPort, peer)) {
           sendJson(res, 405, { error: 'market plugin toggles require a local same-origin POST' })
           return
         }

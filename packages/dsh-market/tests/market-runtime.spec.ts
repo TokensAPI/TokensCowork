@@ -1852,6 +1852,16 @@ describe('source mutation boundary', () => {
     expect(marketMutationAllowed({ remoteAddress, origin, host, expectedPort: 43_120 })).toBe(false)
   })
 
+  it('allows an owner mutation the Desktop window forwards without Origin (dsh-app:// proxy), nothing else without Origin', () => {
+    const host = '127.0.0.1:43120'
+    expect(marketMutationAllowed({ remoteAddress: '127.0.0.1', origin: undefined, host, expectedPort: 43_120, owner: true })).toBe(true)
+    expect(marketMutationAllowed({ remoteAddress: '127.0.0.1', origin: undefined, host, expectedPort: 43_120 })).toBe(false)
+    expect(marketMutationAllowed({ remoteAddress: '127.0.0.1', origin: undefined, host, expectedPort: 43_120, owner: true, secFetchSite: 'cross-site' })).toBe(false)
+    expect(marketMutationAllowed({ remoteAddress: '127.0.0.1', origin: undefined, host, expectedPort: 43_120, owner: true, secFetchSite: 'same-origin' })).toBe(false)
+    expect(marketMutationAllowed({ remoteAddress: '127.0.0.1', origin: 'http://attacker.example', host, expectedPort: 43_120, owner: true })).toBe(false)
+    expect(marketMutationAllowed({ remoteAddress: '104.21.87.154', origin: undefined, host, expectedPort: 43_120, owner: true })).toBe(false)
+  })
+
   it('allows same-authority reads without Origin but rejects cross-site fetch metadata', () => {
     const base = {
       remoteAddress: '127.0.0.1',
