@@ -54,7 +54,7 @@ const ROLLOUT_DEMO = process.env.MARKET_DEV_PLUGIN_ROLLOUT_DEMO === '1' && !LIVE
 const CROWD_DEMO = process.env.MARKET_DEV_USER_CROWD_DEMO === '1' && !LIVE_SITE && !process.env.MARKET_DEV_DATA_DIR
 const FIXTURE_REGISTRY = 'https://registry.fixture.test/'
 const DEMO_MODELS = ['claude-opus-5', 'claude-sonnet-5-5', 'anthropic/claude-haiku-5', 'gpt-5', 'gpt-5-mini', 'codex-mini-latest',
-  'deepseek-v4', 'deepseek-v4-flash', 'qwen3-max', 'qwen3.5-plus', 'kimi-k2.5', 'glm-5', 'gemma-4-27b', 'text-embedding-v4']
+  'deepseek-v4', 'deepseek-v4-flash', 'qwen3-max', 'qwen3.5-plus', 'kimi-k2.5', 'glm-5', 'gemma-4-27b', 'text-embedding-v4', 'whisper-1']
 let rolloutDemoId = null
 const SNAPSHOT = !LIVE_SITE ? ''
   : process.env.MARKET_DEV_SNAPSHOT ? resolve(process.env.MARKET_DEV_SNAPSHOT)

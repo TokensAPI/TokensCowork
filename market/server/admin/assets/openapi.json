@@ -8013,7 +8013,8 @@
                     "name",
                     "visible",
                     "rule",
-                    "switchable"
+                    "switchable",
+                    "pluginHidden"
                   ],
                   "properties": {
                     "id": {
@@ -8025,7 +8026,7 @@
                     },
                     "visible": {
                       "type": "boolean",
-                      "description": "合并后的最终状态；没有规则命中时显示。"
+                      "description": "App 里的最终状态：插件始终隐藏的模型为隐藏；否则按合并后的规则，没有规则命中时显示。"
                     },
                     "rule": {
                       "oneOf": [
@@ -8060,6 +8061,23 @@
                     "switchable": {
                       "type": "boolean",
                       "description": "名字能写成精确规则（一键切换）。"
+                    },
+                    "pluginHidden": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "codex",
+                        "embedding",
+                        "speech",
+                        "media",
+                        "moderation",
+                        "ocr",
+                        "decision",
+                        null
+                      ],
+                      "description": "不能对话的模型由模型插件始终隐藏（与插件的 `excludedModelKind` 一致，不含 gpt 规则和 codex 前缀规则），这时为类别，`visible` 为 `false`、`rule` 为 `null`、`switchable` 为 `false`，市场规则改不了；否则为 `null`。"
                     }
                   }
                 }

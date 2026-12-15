@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, readdirSync } from 'node:fs'
 import worker from '../_worker.js'
-import { decidingRule, mergeRules, normalizePattern, PATTERN } from '../services/model-policy.js'
+import { decidingRule, mergeRules, normalizePattern, PATTERN, pluginHiddenKind } from '../services/model-policy.js'
 import { createTokensApiModels, parseModels } from '../integrations/tokensapi-models.js'
 import { fingerprint } from '../security/key-fingerprint.js'
 
@@ -32,7 +32,7 @@ function fixture(t) {
       resolveAccount: async c => c.userId === 501 ? { id: 501, displayName: 'Owner' } : null,
       resolveMyOrg: async c => c.userId === 501 ? { id: 7, name: 'Seven', role: 100 } : null,
     },
-    MARKET_MODELS: { listModels: async () => ['claude-sonnet-5-5', 'anthropic/Claude-Opus-5', 'gpt-5', 'codex-mini', 'deepseek-v4', 'qwen3-max', 'Model:Odd'] },
+    MARKET_MODELS: { listModels: async () => ['claude-sonnet-5-5', 'anthropic/Claude-Opus-5', 'gpt-5', 'codexmini', 'deepseek-v4', 'qwen3-max', 'Model:Odd', 'text-embedding-v4'] },
   }
   const call = (path, { key, data, method = data === undefined ? 'GET' : 'POST', cookie } = {}) => worker.fetch(new Request(ORIGIN + path, { method,
     headers: { Origin: ORIGIN, ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(cookie ? { Cookie: cookie } : {}) },
@@ -67,6 +67,19 @@ test('the most specific rule decides: the exact name, then the longest prefix; a
   assert.deepEqual(merged.map(r => `${r.pattern}:${r.scope}`), ['*:global', 'claude-*:org', 'claude-sonnet-*:global', 'claude-sonnet-5-5:global', 'gpt-*:org'])
   assert.equal(decidingRule(merged, 'claude-opus-5').visible, true)
   assert.equal(decidingRule(merged, 'claude-sonnet-5-5').visible, false)
+})
+
+test('the plugin\'s always-hidden models, as its excludedModelKind decides them (minus gpt and the codex prefix)', () => {
+  const cases = {
+    'text-embedding-v4': 'embedding', 'BAAI/bge-reranker-v2': 'embedding', 'jina-embed-v3': 'embedding',
+    'whisper-1': 'speech', 'gpt-4o-mini-tts': 'speech', 'qwen-audio-turbo': 'speech', 'sensevoice-asr': 'speech',
+    'dall-e-3': 'media', 'gpt-image-gen-1': 'media', 'flux.1-dev': 'media', 'sora-2': 'media', 'doubao-seedream-4-0': 'media', 'wanx2.1-t2i-turbo': 'media',
+    'omni-moderation-latest': 'moderation', 'deepseek-ocr': 'ocr', 'got-ocr2.0': 'ocr', 'PaddleOCR-VL': 'ocr', 'olmocr-7b': 'ocr',
+    'startlux-decision-1': 'decision', 'gpt-5-codex': 'codex', 'codex-mini-latest': 'codex',
+    // Chat models, and what the market's own rules govern: gpt-*, a codex prefix without a codex segment.
+    'deepseek-v4': '', 'claude-opus-5': '', 'gpt-5': '', 'codexmini': '', 'qwen3-max': '', 'dall': '', 'image-2': '', 'audiobook-writer': '',
+  }
+  for (const [id, kind] of Object.entries(cases)) assert.equal(pluginHiddenKind(id), kind, id)
 })
 
 test('GET /v1/model-policy: the seeded global rules, private for a minute per Key', async t => {
@@ -114,8 +127,13 @@ test('the console sees every TokensAPI model with its state and the rule that de
   assert.deepEqual(global.rules.map(rule => [rule.pattern, rule.visible, rule.note, rule.updatedBy]),
     [['claude-*', false, '默认隐藏', 'migration'], ['claude-sonnet-5-5', true, '开放试用', 'root:token'], ['codex*', false, '默认隐藏', 'migration'], ['gpt-*', false, '默认隐藏', 'migration']])
   const state = view => view.models.items.map(item => `${item.id}:${item.visible ? 'show' : 'hide'}:${item.rule ? item.rule.pattern + (item.rule.organizationId ? '@' + item.rule.organizationId : '') : '-'}${item.switchable ? '' : ':fixed'}`)
-  assert.deepEqual(state(global), ['anthropic/Claude-Opus-5:hide:claude-*', 'claude-sonnet-5-5:show:claude-sonnet-5-5', 'codex-mini:hide:codex*',
-    'deepseek-v4:show:-', 'gpt-5:hide:gpt-*', 'Model:Odd:show:-:fixed', 'qwen3-max:show:-'])
+  assert.deepEqual(state(global), ['anthropic/Claude-Opus-5:hide:claude-*', 'claude-sonnet-5-5:show:claude-sonnet-5-5', 'codexmini:hide:codex*',
+    'deepseek-v4:show:-', 'gpt-5:hide:gpt-*', 'Model:Odd:show:-:fixed', 'qwen3-max:show:-', 'text-embedding-v4:hide:-:fixed'])
+  assert.deepEqual(global.models.items.map(item => item.pluginHidden), [null, null, null, null, null, null, null, 'embedding'])
+  // The plugin hides it before any market rule, so a rule naming it changes nothing on screen.
+  await admin('/model-policy/rules', { pattern: 'text-embedding-v4', visible: true })
+  const embedding = (await (await admin('/model-policy')).json()).models.items.at(-1)
+  assert.deepEqual([embedding.visible, embedding.rule, embedding.switchable, embedding.pluginHidden], [false, null, false, 'embedding'])
   const seven = await (await admin('/model-policy?organization=7')).json()
   assert.deepEqual([seven.organizationId, seven.organizationName, seven.overrides.map(rule => rule.pattern)], [7, 'Seven', ['gpt-5']])
   assert.equal(state(seven)[4], 'gpt-5:show:gpt-5@7')
@@ -124,7 +142,7 @@ test('the console sees every TokensAPI model with its state and the rule that de
   // Without a model list (none configured, or TokensAPI failing) the page has the rules alone.
   env.MARKET_MODELS = undefined
   const bare = await (await admin('/model-policy')).json()
-  assert.deepEqual([bare.models.available, bare.models.items, bare.rules.length], [false, [], 4])
+  assert.deepEqual([bare.models.available, bare.models.items, bare.rules.length], [false, [], 5])
   assert.match(bare.models.message, /MARKET_ORGANIZATIONS_BASE_URL/u)
   env.MARKET_MODELS = { listModels: async () => { throw Object.assign(new Error('x'), { code: 'HTTP_502' }) } }
   assert.equal((await (await admin('/model-policy')).json()).models.message, 'TokensAPI 模型列表返回 502，只显示规则。')

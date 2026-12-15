@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import ModelPolicyPage from '@/modules/models/pages/ModelPolicyPage.vue'
-import { keyStatus, listedRules, switchPlan, editorText, type ModelPolicy, type ModelsKey, type ModelRule, type PolicyModel } from '@/modules/models/modelPolicy'
+import { filterModels, keyStatus, listedRules, switchPlan, editorText, type ModelPolicy, type ModelsKey, type ModelRule, type PolicyModel } from '@/modules/models/modelPolicy'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { notify, toast } from '@/core/feedback'
 import { answer, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
 
 const rule = (fields: Partial<ModelRule>): ModelRule => ({ id: 1, organizationId: null, pattern: 'claude-*', visible: false, note: '', updatedAt: 1, updatedBy: 'migration', ...fields })
-const model = (fields: Partial<PolicyModel>): PolicyModel => ({ id: 'deepseek-v4', name: 'deepseek-v4', visible: true, rule: null, switchable: true, ...fields })
+const model = (fields: Partial<PolicyModel>): PolicyModel => ({ id: 'deepseek-v4', name: 'deepseek-v4', visible: true, rule: null, switchable: true, pluginHidden: null, ...fields })
 const GLOBAL = [rule({ id: 1, pattern: 'claude-*' }), rule({ id: 2, pattern: 'codex*' }), rule({ id: 3, pattern: 'gpt-*' })]
 const KEY: ModelsKey = { source: 'console', hint: 'sk-…abcd', updatedAt: 1, updatedBy: 'root:token', encryptionReady: true }
 function policy(fields: Partial<ModelPolicy> = {}): ModelPolicy {
@@ -216,5 +216,24 @@ describe('the 模型管理 page', () => {
     await settle()
     expect(page.find('.models-key-save').attributes('disabled')).toBeDefined()
     expect(page.find('.models-key').text()).toContain('MARKET_KEY_ENCRYPTION_SECRET')
+  })
+
+  it('shows a model the plugin always hides as hidden, says why, offers no switch, counts it, and filters by state', async () => {
+    const items = [
+      model({ id: 'claude-opus-5', name: 'claude-opus-5', visible: false, rule: { id: 1, pattern: 'claude-*', organizationId: null } }),
+      model({ id: 'deepseek-v4' }),
+      model({ id: 'text-embedding-v4', name: 'text-embedding-v4', visible: false, switchable: false, pluginHidden: 'embedding' }),
+    ]
+    market(() => policy({ models: { available: true, message: null, items } }))
+    const page = mountPage()
+    await settle()
+    expect(rows(page, 1, 4)[2]).toEqual(['text-embedding-v4', '隐藏', '不能对话的模型（向量 / 语音 / 生图…），插件始终隐藏', '插件始终隐藏'])
+    expect(button(page, 'text-embedding-v4 显示').exists()).toBe(false)
+    expect(page.find('section[aria-label="TokensAPI 模型"] .card-footer').text()).toBe('共 3 个模型，2 个隐藏（其中 1 个不能对话，插件始终隐藏）。切换写入一条精确规则（全局）。')
+    expect(filterModels(items, '', 'plugin').map((m) => m.id)).toEqual(['text-embedding-v4'])
+    expect(filterModels(items, '', 'hidden').map((m) => m.id)).toEqual(['claude-opus-5', 'text-embedding-v4'])
+    expect(filterModels(items, '', 'shown').map((m) => m.id)).toEqual(['deepseek-v4'])
+    expect(filterModels(items, 'EMBED', '').map((m) => m.id)).toEqual(['text-embedding-v4'])
+    expect(filterModels(items, 'deep', 'hidden')).toEqual([])
   })
 })

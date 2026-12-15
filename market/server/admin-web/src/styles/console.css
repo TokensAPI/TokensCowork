@@ -783,6 +783,9 @@ tr[aria-busy="true"] {
 .policy-model-search {
   width: min(14rem, 100%);
 }
+.policy-model-filter {
+  width: min(9rem, 100%);
+}
 .models-key-input {
   width: min(24rem, 100%);
 }

@@ -524,7 +524,7 @@ releaseNotes: "<摘要>\n\n### ✨ 新功能\n- …"
 
 TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管理」统一决定（T0142；与模型插件共用的约定见 `agent-hub/docs/model-policy-contract.md`）。
 
-**规则**：一条规则是一个 pattern 加「显示 / 隐藏」。pattern 全小写，只允许 `[a-z0-9._-]`，末尾可带一个 `*` 表示前缀，中间不能有 `*`，长度 1-128；和模型 id 去掉 `provider/` 前缀并转小写后的名字比。一个模型命中多条时越具体越优先：精确名优先于前缀，前缀越长越优先；都不命中则显示。规则分两层：组织号为空的是全局规则；某个组织的规则替换同一 pattern 的全局规则，只对该组织的 Key 生效。初始数据（迁移 `017-model-policy.sql`）是全局隐藏 `claude-*`、`gpt-*`、`codex*`。不能对话的模型（向量、语音、生图等）由插件始终隐藏，规则改不了。
+**规则**：一条规则是一个 pattern 加「显示 / 隐藏」。pattern 全小写，只允许 `[a-z0-9._-]`，末尾可带一个 `*` 表示前缀，中间不能有 `*`，长度 1-128；和模型 id 去掉 `provider/` 前缀并转小写后的名字比。一个模型命中多条时越具体越优先：精确名优先于前缀，前缀越长越优先；都不命中则显示。规则分两层：组织号为空的是全局规则；某个组织的规则替换同一 pattern 的全局规则，只对该组织的 Key 生效。初始数据（迁移 `017-model-policy.sql`）是全局隐藏 `claude-*`、`gpt-*`、`codex*`。不能对话的模型（向量、语音、生图等）由插件始终隐藏，规则改不了；后台模型表按同一套判断把它们标为隐藏（`services/model-policy.js` 的 `pluginHiddenKind`，须与插件同步修改）。
 
 **客户端接口** `GET /v1/model-policy`（不在 `/api/v1` 下，匿名可调）：
 
@@ -542,7 +542,7 @@ TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/model-policy?organization=<组织号>` | `{ organizationId, organizationName, updatedAt, rules, overrides, models }`。`rules` 为全局规则，`overrides` 为该组织的规则（不带 `organization` 时为空），每条 `{ id, organizationId, pattern, visible, note, updatedAt, updatedBy }`（`updatedBy` 为 `root:<id>`，初始规则为 `migration`）。`models` 为 `{ available, message, items }`：`items` 是 TokensAPI `/v1/models` 的全部模型，每项 `{ id, name, visible, rule, switchable }`，`visible` 是合并后的最终状态，`rule` 是决定它的规则 `{ id, pattern, organizationId }`（没有命中为 `null`），`switchable` 表示名字能写成精确规则。模型列表用下面的 Key 向 `MARKET_ORGANIZATIONS_BASE_URL` 的 `/v1/models` 取，按 Key 在进程内缓存 1 分钟（换 Key 立即生效）；没有 Key 或取不到时 `available: false`、`message` 说明原因，只给规则。`key` 为 `{ source, hint, updatedAt, updatedBy, encryptionReady }`：`source` 为 `env`（服务器 `.env` 的 `MARKET_MODELS_API_KEY`，优先，后台只读）、`console`（后台保存的）或 `null`（未设置），`hint` 形如 `sk-…abcd`；Key 本身从不返回。组织未登记 `404` |
+| GET | `/model-policy?organization=<组织号>` | `{ organizationId, organizationName, updatedAt, rules, overrides, models }`。`rules` 为全局规则，`overrides` 为该组织的规则（不带 `organization` 时为空），每条 `{ id, organizationId, pattern, visible, note, updatedAt, updatedBy }`（`updatedBy` 为 `root:<id>`，初始规则为 `migration`）。`models` 为 `{ available, message, items }`：`items` 是 TokensAPI `/v1/models` 的全部模型，每项 `{ id, name, visible, rule, switchable, pluginHidden }`，`visible` 是 App 里的最终状态，`pluginHidden` 非空（`embedding` / `speech` / `media` / `moderation` / `ocr` / `decision` / `codex`）表示不能对话、模型插件始终隐藏的模型（与插件的 `excludedModelKind` 一致，不含 gpt 规则和 codex 前缀规则；插件先于市场规则应用，规则改不了），这时 `visible: false`、`rule: null`、`switchable: false`；其余模型 `visible` 是合并规则的结果，`rule` 是决定它的规则 `{ id, pattern, organizationId }`（没有命中为 `null`），`switchable` 表示名字能写成精确规则。模型列表用下面的 Key 向 `MARKET_ORGANIZATIONS_BASE_URL` 的 `/v1/models` 取，按 Key 在进程内缓存 1 分钟（换 Key 立即生效）；没有 Key 或取不到时 `available: false`、`message` 说明原因，只给规则。`key` 为 `{ source, hint, updatedAt, updatedBy, encryptionReady }`：`source` 为 `env`（服务器 `.env` 的 `MARKET_MODELS_API_KEY`，优先，后台只读）、`console`（后台保存的）或 `null`（未设置），`hint` 形如 `sk-…abcd`；Key 本身从不返回。组织未登记 `404` |
 | POST | `/model-policy/rules` | `{ pattern, visible, organizationId?, note? }` → `{ ok, rule }`。pattern 先去空格、转小写再校验，不合规 `400`；`organizationId` 省略或 `null` 为全局；同一范围内 pattern 重复 `409`；备注最多 200 字 |
 | PATCH | `/model-policy/rules/:ruleId` | `{ visible?, note? }` → `{ ok, rule }`，至少给一个；pattern 和范围不能改（删掉重建） |
 | DELETE | `/model-policy/rules/:ruleId` | `{ ok }` |

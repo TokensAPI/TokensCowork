@@ -40,6 +40,43 @@ export function decidingRule(rules, id) {
   }
   return best
 }
+/**
+ * Models the model plugin hides whatever the market says, because a conversation cannot use them.
+ * This MIRRORS the plugin's `EXCLUDED_MODEL_RULES` / `excludedModelKind` (tokens_DshModelManager_code,
+ * dsh/index.js) and must change together with it. Left out on purpose: the plugin's `gpt` rule and
+ * its `codex` first-segment prefix, which the market's own rules (gpt-*, codex*) govern; the `codex`
+ * segment rule stays, as the plugin applies it regardless. The plugin applies these before the
+ * market's rules, so no market rule can show such a model.
+ * - `segment`: a word anywhere in the name's segments; a word with '-' matches consecutive segments.
+ * - `segmentEnd`: a segment, trailing digits dropped, ends with the word.
+ * - `firstPrefix`: the first segment starts with the word.
+ */
+const ALWAYS_HIDDEN = Object.freeze([
+  { kind: 'codex', segment: ['codex'] },
+  { kind: 'embedding', segment: ['embed', 'embedding', 'rerank', 'reranker'] },
+  { kind: 'speech', segment: ['asr', 'tts', 'whisper', 'audio', 'speech'] },
+  { kind: 'media', segment: ['dall-e', 'image-gen', 'flux', 'sora', 'seedream', 'seedance', 'wanx', 'kling', 't2i', 't2v'] },
+  { kind: 'moderation', segment: ['moderation'] },
+  { kind: 'ocr', segmentEnd: ['ocr'] },
+  { kind: 'decision', firstPrefix: ['startlux'] },
+])
+/** Which always-hidden kind a model id falls under ('embedding', 'speech', …), or '' for a chat model. */
+export function pluginHiddenKind(id) {
+  const segments = modelName(id).split(/[-_.]/u).filter(Boolean)
+  if (!segments.length) return ''
+  const hasRun = word => {
+    const run = word.split('-')
+    for (let i = 0; i + run.length <= segments.length; i++) if (run.every((part, j) => segments[i + j] === part)) return true
+    return false
+  }
+  for (const rule of ALWAYS_HIDDEN) {
+    if (rule.firstPrefix?.some(word => segments[0].startsWith(word))) return rule.kind
+    if (rule.segment?.some(hasRun)) return rule.kind
+    if (rule.segmentEnd?.some(word => segments.some(segment => segment.replace(/\d+$/u, '').endsWith(word)))) return rule.kind
+  }
+  return ''
+}
+
 /** The global rules with an organization's rules in place of those with the same pattern. */
 export function mergeRules(global, overrides = []) {
   const merged = new Map(global.map(rule => [rule.pattern, rule]))
@@ -207,12 +244,16 @@ export async function modelPolicyView(env, url) {
     models: {
       available: models.ids !== null, message: models.message,
       items: (models.ids ?? []).map(id => {
+        // What the app shows: a model the plugin always hides is hidden, and no rule decides it.
+        const hidden = pluginHiddenKind(id)
+        if (hidden) return { id, name: modelName(id), visible: false, rule: null, switchable: false, pluginHidden: hidden }
         const rule = decidingRule(merged, id)
         return {
           id, name: modelName(id), visible: rule ? rule.visible : true,
           rule: rule ? { id: rule.id, pattern: rule.pattern, organizationId: rule.organizationId } : null,
           // A one-click switch writes an exact rule, which needs a name a pattern can hold.
           switchable: PATTERN.test(modelName(id)) && !modelName(id).endsWith('*'),
+          pluginHidden: null,
         }
       }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     },

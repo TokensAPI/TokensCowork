@@ -5,11 +5,11 @@ import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { formatTime, shell, useRefresh } from '@/core/shell'
 import { useRequest } from '@/core/useRequest'
-import { ElButton, ElInput, ElRadio, ElRadioGroup, ElTableColumn } from '@/core/ui'
+import { ElButton, ElInput, ElOption, ElRadio, ElRadioGroup, ElSelect, ElTableColumn } from '@/core/ui'
 import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
-import { editorText, isPrefix, keyStatus, listedRules, PATTERN, switchPlan, type ListedRule, type ModelPolicy, type PolicyModel } from '../modelPolicy'
+import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel } from '../modelPolicy'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
@@ -56,12 +56,12 @@ function chooseOrganization(item: PickerItem | null) {
 
 // ── Models ──────────────────────────────────────────────────────────────
 const keyword = ref('')
-const shownModels = computed(() => {
-  const term = keyword.value.trim().toLowerCase()
-  return term ? models.value.filter((model) => model.id.toLowerCase().includes(term)) : models.value
-})
+const stateFilter = ref<ModelFilter>('')
+const shownModels = computed(() => filterModels(models.value, keyword.value, stateFilter.value))
 const hiddenCount = computed(() => models.value.filter((model) => !model.visible).length)
+const pluginHiddenCount = computed(() => models.value.filter((model) => model.pluginHidden).length)
 const ruleText = (model: PolicyModel) => {
+  if (model.pluginHidden) return PLUGIN_HIDDEN_TEXT
   if (!model.rule) return '没有规则命中，默认显示'
   return `${model.rule.pattern}${model.rule.organizationId === null ? '（全局）' : '（本组织）'}`
 }
@@ -268,14 +268,20 @@ const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run:
           :loading="policy.loading.value"
           :ready="!!data"
           :error="policy.error.value?.message"
-          :reset-key="keyword"
+          :reset-key="`${keyword}|${stateFilter}`"
           :row-class="(model: PolicyModel) => (busy === model.id ? 'is-busy' : '')"
-          :empty-title="keyword ? '没有匹配的模型' : 'TokensAPI 没有返回模型'"
+          :empty-title="keyword || stateFilter ? '没有匹配的模型' : 'TokensAPI 没有返回模型'"
           @retry="load"
         >
           <template #toolbar>
             <div class="card-header d-flex flex-wrap align-items-center gap-2">
               <h3 class="card-title me-auto">TokensAPI 模型 · {{ scopeName }}</h3>
+              <ElSelect v-model="stateFilter" class="policy-model-filter" aria-label="按状态筛选模型" placeholder="全部状态">
+                <ElOption value="" label="全部状态" />
+                <ElOption value="shown" label="显示" />
+                <ElOption value="hidden" label="隐藏" />
+                <ElOption value="plugin" label="插件始终隐藏" />
+              </ElSelect>
               <ElInput v-model="keyword" class="policy-model-search" type="search" clearable maxlength="100" placeholder="搜索模型" aria-label="搜索模型" />
             </div>
           </template>
@@ -300,11 +306,12 @@ const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run:
                 :primary="{ label: row.visible ? '隐藏' : '显示', run: () => void switchModel(row as PolicyModel) }"
                 :busy="busy === row.id"
               />
+              <span v-else-if="row.pluginHidden" class="text-secondary text-nowrap" :title="PLUGIN_HIDDEN_TEXT">插件始终隐藏</span>
               <span v-else class="text-secondary text-nowrap" title="名字含规则不支持的字符，只能用前缀规则">不能单独切换</span>
             </template>
           </ElTableColumn>
           <template #footer>
-            <div v-if="data" class="card-footer text-secondary">共 {{ models.length }} 个模型，{{ hiddenCount }} 个隐藏。切换写入一条精确规则（{{ scopeName }}）。</div>
+            <div v-if="data" class="card-footer text-secondary">共 {{ models.length }} 个模型，{{ hiddenCount }} 个隐藏{{ pluginHiddenCount ? `（其中 ${pluginHiddenCount} 个不能对话，插件始终隐藏）` : '' }}。切换写入一条精确规则（{{ scopeName }}）。</div>
           </template>
         </ListCard>
       </section>

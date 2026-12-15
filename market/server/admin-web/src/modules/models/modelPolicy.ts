@@ -19,6 +19,20 @@ export interface PolicyModel {
   visible: boolean
   rule: { id: number; pattern: string; organizationId: number | null } | null
   switchable: boolean
+  /**
+   * Set (embedding, speech, media, …) for a model a conversation cannot use: the model plugin always
+   * hides it, before any market rule (the server mirrors the plugin's excludedModelKind).
+   */
+  pluginHidden: string | null
+}
+/** What a model always hidden by the plugin says in place of the rule that decided it. */
+export const PLUGIN_HIDDEN_TEXT = '不能对话的模型（向量 / 语音 / 生图…），插件始终隐藏'
+/** The model table's state filter. */
+export type ModelFilter = '' | 'shown' | 'hidden' | 'plugin'
+export function filterModels(items: PolicyModel[], keyword: string, state: ModelFilter) {
+  const term = keyword.trim().toLowerCase()
+  return items.filter((model) => (!term || model.id.toLowerCase().includes(term))
+    && (state === '' || (state === 'shown' && model.visible) || (state === 'hidden' && !model.visible) || (state === 'plugin' && !!model.pluginHidden)))
 }
 /** The Key the model list is read with: where it comes from and its hint; never the Key itself. */
 export interface ModelsKey {
