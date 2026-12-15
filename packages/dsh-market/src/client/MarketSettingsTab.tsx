@@ -234,8 +234,10 @@ export interface MarketSurfaceProps {
   readonly t: MarketSettingsTabProps['t']
   readonly showHeader?: boolean
   readonly initialView?: MarketView
-  /** TokensCowork: open an installed plugin on the official Plugins page (reached from Settings 「插件管理」). */
+  /** TokensCowork: open an installed plugin on the official Plugins page. */
   readonly onOpenPackage?: (packageName: string) => void
+  /** TokensCowork: open the official Plugins page (built-in plugin settings, experimental plugins). */
+  readonly onOpenPluginSettings?: () => void
 }
 
 function retainEnabledCatalog(
@@ -321,7 +323,7 @@ function mergeInstallablePages(
 }
 
 export function MarketSurface({
-  initialView = 'discover', readLocale, t, showHeader = true, onOpenPackage,
+  initialView = 'discover', readLocale, t, showHeader = true, onOpenPackage, onOpenPluginSettings,
 }: MarketSurfaceProps) {
   const [view, setView] = useState<MarketView>(initialView)
   const [state, setState] = useState<MarketStateResponse>()
@@ -1260,6 +1262,7 @@ export function MarketSurface({
             onUpdate={packageName => { void beginOperationPreview({ action: 'update', packageName }) }}
             onRetry={() => { setToggleError(undefined); void loadInstallations(true) }}
             onToggle={(packageName, enabled) => { void toggleInstallation(packageName, enabled) }}
+            onOpenPluginSettings={onOpenPluginSettings}
             onUninstall={packageName => {
               void beginOperationPreview({ action: 'uninstall', packageName })
             }}
@@ -1692,6 +1695,7 @@ function InstalledView(props: {
   onToggle: (packageName: string, enabled: boolean) => void
   onUpdate?: ((packageName: string) => void) | undefined
   onUninstall: (packageName: string) => void
+  onOpenPluginSettings?: (() => void) | undefined
   t: MarketSettingsTabProps['t']
 }) {
   if (props.unavailable) return (
@@ -1716,13 +1720,18 @@ function InstalledView(props: {
     <div className="dshMarketContent">
       <div className="dshMarketSectionHead">
         <div><h2>{props.t('installed')}</h2><p>{props.t('installedBody')}</p></div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={props.loading || props.operationPending}
-          icon={<IconRefreshOutlineRegular />}
-          onClick={props.onRetry}
-        >{props.loading ? props.t('checkingUpdates') : props.t('checkUpdates')}</Button>
+        <div className="dshMarketSectionActions">
+          {props.onOpenPluginSettings !== undefined && (
+            <Button variant="outline" size="sm" onClick={props.onOpenPluginSettings}>{props.t('builtinPluginSettings')}</Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={props.loading || props.operationPending}
+            icon={<IconRefreshOutlineRegular />}
+            onClick={props.onRetry}
+          >{props.loading ? props.t('checkingUpdates') : props.t('checkUpdates')}</Button>
+        </div>
       </div>
       {props.error !== undefined && <div className="dshMarketBanner" role="alert"><StateDot state="error" />{props.error}</div>}
       {props.toggleError !== undefined && <div className="dshMarketBanner" role="alert"><StateDot state="error" />{props.toggleError}</div>}

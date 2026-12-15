@@ -27,18 +27,20 @@ export type MarketPageProps = PropsRuntime<'main'>
     /** The page's open count; a new value starts the surface again on Discover. */
     useActivation: () => number
     openPackage: (packageName: string) => void
+    /** Opens the official Plugins page: built-in plugin settings and experimental plugins. */
+    openPluginSettings: () => void
   }
 
 /**
  * TokensCowork: the page the sidebar 「插件」 row opens, as in 0.7.x — the market's own title, Discover / Installed /
  * Sources, the 0.7.x reinstall prompt, installs and updates from the private Registry.
  */
-export function MarketPage({ readLocale, t, useActivation, openPackage }: MarketPageProps) {
+export function MarketPage({ readLocale, t, useActivation, openPackage, openPluginSettings }: MarketPageProps) {
   const activation = useActivation()
   return (
     <div className="dshMarketPage">
       <div className="dshMarketPagePanel">
-        <MarketSurface key={activation} readLocale={readLocale} t={t} onOpenPackage={openPackage} />
+        <MarketSurface key={activation} readLocale={readLocale} t={t} onOpenPackage={openPackage} onOpenPluginSettings={openPluginSettings} />
       </div>
     </div>
   )

@@ -22,14 +22,15 @@ export const NS = 'community-market'
 export const MARKET_PANEL_ID = 'tokenscowork-market' as MainPanelId
 
 /**
- * TokensCowork: as in 0.7.x, the sidebar 「插件」 row is the product market, a page of its own (Discover / Installed /
- * Sources) that opens on Discover every time. The official Plugins page (built-in plugin settings, experimental
- * plugins, switches) is reached from Settings 「插件管理」 only; the product's market overlay removes its sidebar row.
+ * TokensCowork: as in 0.7.x, the sidebar 「插件」 row and Settings 「插件管理」 both open the product market, a page of
+ * its own (Discover / Installed / Sources) that opens on Discover every time. The official Plugins page (built-in
+ * plugin settings, experimental plugins) is reached from the market's Installed view; the product's market overlays
+ * remove its sidebar row and point the Settings entry here.
  */
 export function apply(ctx: ClientContext): void {
   const readLocale = () => ctx.locale.getLocale().active
   const activation = createActivationStore()
-  let navigation: { openBundle(packageName: string): void } | undefined
+  let navigation: { openList(): void, openBundle(packageName: string): void } | undefined
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'community-market: dictionaries')
   ctx.effect(() => installMarketStyles(), 'community-market: styles')
   ctx.slots.inject('main', () => ctx.slots.register({
@@ -40,6 +41,7 @@ export function apply(ctx: ClientContext): void {
       readLocale,
       useActivation: activation.use,
       openPackage: (packageName: string) => { navigation?.openBundle(packageName) },
+      openPluginSettings: () => { navigation?.openList() },
     }),
   }, MarketPage))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

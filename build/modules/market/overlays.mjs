@@ -62,7 +62,19 @@ export function noAddPlugin(source) {
     'add plugin menu')
 }
 
-/** 官方插件页不在侧栏占一行：侧栏「插件」是产品市场；官方页只从设置「插件管理」进入。 */
+/** 官方插件页不在侧栏占一行：侧栏「插件」是产品市场；官方页从市场「已安装」的「内置插件设置」进入。 */
+/**
+ * 设置「插件管理」与侧栏「插件」打开同一个页面（产品市场）：官方插件页冷启动时要整表列举，首次打开要等十几秒到几十秒，
+ * 内容又与市场「已安装」重复。官方页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入。
+ */
+export function settingsEntryOpensMarket(source) {
+  return replaceOnce(source,
+    "        inject: (): PluginsSettingsLinkInjected => ({ openPlugins: openList }),\n",
+    "        // TokensCowork: Settings 「插件管理」 opens the product market, the same page as the sidebar 「插件」 row.\n"
+    + "        inject: (): PluginsSettingsLinkInjected => ({ openPlugins: () => { ctx.layout.selectPanel('tokenscowork-market' as MainPanelId) } }),\n",
+    'settings entry')
+}
+
 export function noSidebarEntry(source) {
   return replaceOnce(source,
     '    yield ctx.slots.inject(\'sidebar.panellist\', () => ctx.slots.register({\n'
@@ -72,7 +84,7 @@ export function noSidebarEntry(source) {
     + '      label: () => t(\'panel\'),\n'
     + '      locale: NS,\n'
     + '    }, PluginsPanelIcon))\n',
-    '    // TokensCowork: the sidebar 「插件」 row is the product market; this page is reached from Settings 「插件管理」.\n'
+    '    // TokensCowork: the sidebar 「插件」 row is the product market; this page is reached from its Installed view.\n'
     + '    void PluginsPanelIcon\n',
     'sidebar row')
 }
@@ -215,8 +227,8 @@ export default [
     upstream: ['harness'],
     kind: 'customization',
     files: { index: 'packages/client/ui-plugin-manager/src/client/index.ts' },
-    apply: ({ index }) => ({ index: noSidebarEntry(index) }),
-    why: '与 0.7 一致，侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；官方插件页（内置插件配置、实验性插件）只从设置「插件管理」进入（T0135 P2）。',
+    apply: ({ index }) => ({ index: settingsEntryOpensMarket(noSidebarEntry(index)) }),
+    why: '与 0.7 一致，侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；设置「插件管理」也打开产品市场（2026-12-15 用户：两个入口应是同一个页面；官方页冷启动首开要等十几秒到几十秒）。官方插件页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入（T0135 P2）。',
     retireWhen: '上游侧栏支持由产品替换「插件」一行的目标后改用官方接口。',
   },
   {

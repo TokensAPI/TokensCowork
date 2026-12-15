@@ -27,9 +27,16 @@ const css = `
 }
 
 .dshMarketHeaderTitle,
-.dshMarketSectionHead > div {
+.dshMarketSectionHead > div:not(.dshMarketSectionActions) {
   min-width: 0;
   flex: 1;
+}
+
+.dshMarketSectionActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .dshMarketHeaderTitle h2,
