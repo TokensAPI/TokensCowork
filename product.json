@@ -13,7 +13,7 @@
       "publisher": "CN=CC961BCF-9D05-4249-B8AC-DA55950DD99A",
       "publisherDisplayName": "杭州欧瑞德林经济咨询有限公司"
     },
-    "version": "0.8.2"
+    "version": "0.8.3"
   },
   "harness": {
     "path": "deepseek-harness",
@@ -100,9 +100,9 @@
       "description": "统一管理 TokensAPI API Key、主模型与文本视觉桥接，并同步当前会话模型。",
       "path": "plugins/tokens_DshModelManager_code",
       "repository": "https://github.com/TokensAPI/tokens_DshModelManager_code.git",
-      "commit": "3199cbaa15383dbf0534ea1e6d208c306338b006",
+      "commit": "4f4138541c92067c9581401416d6536cdaa8ebe1",
       "package": "@tokens/dsh-model-manager",
-      "version": "0.2.35",
+      "version": "0.2.36",
       "enabledByDefault": true,
       "patch": "cordis.patch.yml",
       "officialBase": "builtin"
