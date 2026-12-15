@@ -18,6 +18,7 @@
 插件版本的更新说明 `GET /v1/plugins/:pluginId/notes` 是新增的客户端接口，见下文「插件更新说明」。
 会话日志上传 `POST /v1/session-logs` 也是客户端接口，见下文「会话日志」；应用更新检查 `GET /v1/app/update`（0.7.x）与官方底座的更新源 `GET /dsh-desk/feeds/<target>/<渠道>.yml`（0.8.0 起）见下文「应用版本发布」「应用更新源」。
 插件打开「灰度发布」后，`/v1/plugins` 的 `latestVersion` 与 `/registry/*` 包元数据的 `dist-tags.latest` 按调用者回答，见下文「插件版本发布」；开关关着时一切照旧。
+模型插件读取的模型显示规则 `GET /v1/model-policy` 也是客户端接口，见下文「模型显示规则」。
 
 ## TokensAPI 接入速查
 
@@ -115,6 +116,9 @@
 | GET | `/app-releases/info` | ✗ |
 | GET / PATCH / DELETE | `/app-releases/:version` | ✗ |
 | GET | `/app-releases/:version/info` | ✗ |
+| GET | `/model-policy?organization=` | ✗ |
+| POST | `/model-policy/rules` | ✗ |
+| PATCH / DELETE | `/model-policy/rules/:ruleId` | ✗ |
 | GET | `/audit` | ✗ |
 | GET | `/npm-package?name=&registry=&version=` | ✗ |
 
@@ -514,6 +518,35 @@ releaseNotes: "<摘要>\n\n### ✨ 新功能\n- …"
 每次打开、关闭和修改写一条操作记录：`plugin-release.enabled`（记基线）、`plugin-release.disabled`、`plugin-release.updated`（目标 `插件号:版本`，`details` 同 `app-release.updated`）。
 
 数据在迁移 016：`plugin_rollout_settings`（开关与基线）、`plugin_release_rollouts` / `plugin_release_rollout_orgs` / `plugin_release_rollout_users`（与应用的三张表同结构，多一列插件号）、`plugin_release_offers`。删除插件时一并删除。
+
+### 模型显示规则
+
+TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管理」统一决定（T0142；与模型插件共用的约定见 `agent-hub/docs/model-policy-contract.md`）。
+
+**规则**：一条规则是一个 pattern 加「显示 / 隐藏」。pattern 全小写，只允许 `[a-z0-9._-]`，末尾可带一个 `*` 表示前缀，中间不能有 `*`，长度 1-128；和模型 id 去掉 `provider/` 前缀并转小写后的名字比。一个模型命中多条时越具体越优先：精确名优先于前缀，前缀越长越优先；都不命中则显示。规则分两层：组织号为空的是全局规则；某个组织的规则替换同一 pattern 的全局规则，只对该组织的 Key 生效。初始数据（迁移 `017-model-policy.sql`）是全局隐藏 `claude-*`、`gpt-*`、`codex*`。不能对话的模型（向量、语音、生图等）由插件始终隐藏，规则改不了。
+
+**客户端接口** `GET /v1/model-policy`（不在 `/api/v1` 下，匿名可调）：
+
+```json
+{ "schemaVersion": 1, "updatedAt": "2026-12-15T08:00:00.000Z",
+  "rules": [ { "pattern": "claude-*", "visible": false }, { "pattern": "claude-sonnet-5-5", "visible": true } ] }
+```
+
+- 带 `Authorization: Bearer <TokensAPI Key>` 时按 Key 所属组织合并（认组织与 `/v1/plugins` 同一套：`resolveIdentity`，每个 Key 进程内缓存 1 分钟），返回合并后的最终列表，客户端不处理组织；按 pattern 排序。
+- 不带 Key、个人 Key、市场未登记或已停用的组织、TokensAPI 暂时认不出时，只返回全局规则，不报错。还没有任何组织规则时不查 TokensAPI。
+- `updatedAt`：全局规则与该组织规则最近一次变更（含删除）的时间。
+- 响应头 `Cache-Control: private, max-age=60`、`Vary: Authorization`，带与 `/v1/plugins` 相同的 CORS 头；数据库不可用 `503`，其他方法 `405`。
+
+**后台接口**（平台管理员专用，每次写入都记操作记录 `model-rule.created` / `model-rule.updated` / `model-rule.deleted`，目标为 `global:<pattern>` 或 `org:<组织号>:<pattern>`，细节只有 `visible`，备注不进操作记录）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/model-policy?organization=<组织号>` | `{ organizationId, organizationName, updatedAt, rules, overrides, models }`。`rules` 为全局规则，`overrides` 为该组织的规则（不带 `organization` 时为空），每条 `{ id, organizationId, pattern, visible, note, updatedAt, updatedBy }`（`updatedBy` 为 `root:<id>`，初始规则为 `migration`）。`models` 为 `{ available, message, items }`：`items` 是 TokensAPI `/v1/models` 的全部模型，每项 `{ id, name, visible, rule, switchable }`，`visible` 是合并后的最终状态，`rule` 是决定它的规则 `{ id, pattern, organizationId }`（没有命中为 `null`），`switchable` 表示名字能写成精确规则。模型列表用服务端 `.env` 的 `MARKET_MODELS_API_KEY` 向 `MARKET_ORGANIZATIONS_BASE_URL` 取，进程内缓存 1 分钟；未配置或取不到时 `available: false`、`message` 说明原因，只给规则。组织未登记 `404` |
+| POST | `/model-policy/rules` | `{ pattern, visible, organizationId?, note? }` → `{ ok, rule }`。pattern 先去空格、转小写再校验，不合规 `400`；`organizationId` 省略或 `null` 为全局；同一范围内 pattern 重复 `409`；备注最多 200 字 |
+| PATCH | `/model-policy/rules/:ruleId` | `{ visible?, note? }` → `{ ok, rule }`，至少给一个；pattern 和范围不能改（删掉重建） |
+| DELETE | `/model-policy/rules/:ruleId` | `{ ok }` |
+
+后台页面上的「一键切换」就是在当前查看的范围（全局或所选组织）写一条该模型的精确规则：已有同名精确规则则 PATCH，没有则 POST。
 
 ### 灰度汇总与按人看（只读）
 

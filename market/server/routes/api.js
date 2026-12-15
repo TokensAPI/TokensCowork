@@ -19,6 +19,7 @@ import { MAX_DOC_IMAGE_BYTES, listDocImages, uploadDocImage, deleteDocImage } fr
 import { NOTES_BODY_LIMIT, listPluginNotes, getPluginNote, savePluginNote } from '../services/plugin-notes.js'
 import { listPluginReleases, getPluginRelease, setPluginRollout, changePluginRelease, summarizePluginReleases } from '../services/plugin-releases.js'
 import { organizationRollouts, userRollouts } from '../services/subject-rollouts.js'
+import { modelPolicyView, createModelRule, changeModelRule, deleteModelRule } from '../services/model-policy.js'
 import { listAppReleases,getAppRelease, createAppRelease, changeAppRelease, deleteAppRelease, availableAppReleases, appReleaseInfos, appReleaseInfo } from '../services/app-releases.js'
 
 // The market's one management API, /api/v1. The console and TokensAPI's backend call the same
@@ -388,6 +389,23 @@ async function dispatch(request, env, url, principal) {
     if (third === 'info' && !fourth) {
       methods(method, ['GET'])
       return appReleaseInfo(env, second)
+    }
+  }
+
+  // Which TokensAPI models TokensCowork shows; the desktop reads the merged answer at /v1/model-policy.
+  if (head === 'model-policy') {
+    onlyPlatform(principal)
+    if (!second) {
+      methods(method, ['GET'])
+      return modelPolicyView(env, url)
+    }
+    if (second === 'rules' && !third) {
+      methods(method, ['POST'])
+      return createModelRule(env, await payload(request), actor)
+    }
+    if (second === 'rules' && third && !fourth) {
+      methods(method, ['PATCH', 'DELETE'])
+      return method === 'PATCH' ? changeModelRule(env, third, await payload(request), actor) : deleteModelRule(env, third, actor)
     }
   }
 

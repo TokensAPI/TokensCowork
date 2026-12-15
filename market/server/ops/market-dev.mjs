@@ -53,6 +53,8 @@ const ROLLOUT_DEMO = process.env.MARKET_DEV_PLUGIN_ROLLOUT_DEMO === '1' && !LIVE
 // two in three in organization 101), so the pickers' user and member searches page and cut short.
 const CROWD_DEMO = process.env.MARKET_DEV_USER_CROWD_DEMO === '1' && !LIVE_SITE && !process.env.MARKET_DEV_DATA_DIR
 const FIXTURE_REGISTRY = 'https://registry.fixture.test/'
+const DEMO_MODELS = ['claude-opus-5', 'claude-sonnet-5-5', 'anthropic/claude-haiku-5', 'gpt-5', 'gpt-5-mini', 'codex-mini-latest',
+  'deepseek-v4', 'deepseek-v4-flash', 'qwen3-max', 'qwen3.5-plus', 'kimi-k2.5', 'glm-5', 'gemma-4-27b', 'text-embedding-v4']
 let rolloutDemoId = null
 const SNAPSHOT = !LIVE_SITE ? ''
   : process.env.MARKET_DEV_SNAPSHOT ? resolve(process.env.MARKET_DEV_SNAPSHOT)
@@ -175,6 +177,8 @@ async function fixtureEnvironment() {
       },
       listOrganizations: async () => organizations.map(org => ({ ...org })),
     },
+    // 模型管理's TokensAPI model list: fictional ids in the /v1/models shape, never fetched.
+    MARKET_MODELS: { listModels: async () => [...DEMO_MODELS] },
     MARKET_DB: store,
     ASSETS: createAssets(root),
   }
@@ -500,6 +504,11 @@ async function smoke() {
     assert.equal((await raw.text()).trim().split('\n').length, replay.session.eventCount)
     assert.equal((await call(`/api/v1/session-logs/${DEMO_PARENT}/4/raw`, undefined, tenantCookie)).status, 403)
     assert.equal((await call('/v1/plugins')).status, 200)
+    // The model plugin's display rules: the seeded global ones, private to each Key for a minute.
+    const modelPolicy = await call('/v1/model-policy')
+    assert.equal(modelPolicy.headers.get('cache-control'), 'private, max-age=60')
+    assert.deepEqual((await modelPolicy.json()).rules.map(rule => rule.pattern), ['claude-*', 'codex*', 'gpt-*'])
+    assert.equal((await read('/api/v1/model-policy', undefined, cookie)).models.items.length, DEMO_MODELS.length)
     assert.equal((await call('/server/services/auth.js')).status, 404)
     await assert.rejects(globalThis.fetch('https://tokensapi.ai/api/organizations/all'), /External network/u)
     console.log('Local market QA smoke passed: login (credential and TokensAPI account), session, organization/Key/user access, access save, user grants, organization members, organization switch, audit, catalog, and network isolation.')

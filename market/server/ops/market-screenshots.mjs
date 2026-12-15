@@ -171,6 +171,15 @@ function pages(origin, docs, rollout, lists) {
     { name: 'plugin-detail-releases', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1` },
     { name: 'plugin-detail-notes', url: `${admin}#plugins/${rollout.pluginId}/notes`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
     { name: 'plugin-detail-docs', url: `${admin}#plugins/${docs.pluginId}/docs`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
+    // 模型管理: the global rules and every fictional model, then organization 101's own rules (chosen in
+    // the scope picker), and the new-rule dialog.
+    { name: 'model-policy', url: `${admin}#model-policy`, ready: `${rowsReady('模型管理')} && document.querySelectorAll('main section tbody').length > 1` },
+    { name: 'model-policy-organization', url: `${admin}#model-policy`, ready: `${rowsReady('模型管理')} && document.querySelectorAll('main section tbody').length > 1`, action: `(async () => {
+      document.querySelector('.policy-scope .el-select__wrapper').click()
+      const options = () => [...document.querySelectorAll('.el-select-dropdown__item')].filter(item => item.offsetParent && item.textContent.includes('北辰研发'))
+      for (let i = 0; i < 40 && !options().length; i++) await new Promise(done => setTimeout(done, 100))
+      options()[0].click(); await new Promise(done => setTimeout(done, 800)) })()` },
+    { name: 'model-policy-dialog', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: clickFirst('.page-header .page-primary') },
     { name: 'activity', url: `${admin}#activity`, ready: rowsReady('操作记录') },
     { name: 'api-docs', url: `${origin}/admin/api-docs.html`, ready: `document.querySelectorAll('.swagger-ui .opblock').length > 0` },
     // As TokensCowork opens it: a one-time code made with the reader's own Key (the fixture's sk-test-direct).
@@ -256,6 +265,16 @@ async function seedPluginReleases(origin) {
   for (const key of ['sk-test-org', 'sk-test-org-2', 'sk-test-personal', 'sk-test-other'])
     await fetch(origin + '/v1/plugins', { headers: { Authorization: `Bearer ${key}`, 'X-Dsh-Catalog-Registries': 'tokenscowork' } })
   return { pluginId, otherId, rolling, draft }
+}
+
+// 模型管理: one global exact rule beside the three seeded prefixes, and organization 101's own rules.
+async function seedModelPolicy(origin) {
+  const api = data => fetch(origin + '/api/v1/model-policy/rules', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  for (const data of [
+    { pattern: 'claude-sonnet-5-5', visible: true, note: '开放试用（示例）' },
+    { pattern: 'claude-*', visible: true, organizationId: 101, note: '北辰研发可用 Claude（示例）' },
+    { pattern: 'deepseek-v4-flash', visible: false, organizationId: 101 },
+  ]) if (!(await api(data)).ok) throw new Error('seeding a model rule failed')
 }
 
 async function seedDocs(origin) {
@@ -471,6 +490,7 @@ try {
   await seedNotes(server.origin)
   const rollout = await seedPluginReleases(server.origin)
   await seedGapSession(server.origin)
+  await seedModelPolicy(server.origin)
   browser = await startBrowser()
   const tab = await openTab(browser)
   // Sign in once: the console session is a cookie this browser keeps for every page after.

@@ -1,0 +1,196 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync, readdirSync } from 'node:fs'
+import worker from '../_worker.js'
+import { decidingRule, mergeRules, normalizePattern, PATTERN } from '../services/model-policy.js'
+import { createTokensApiModels, parseModels } from '../integrations/tokensapi-models.js'
+
+// Which TokensAPI models TokensCowork shows (T0142): the public answer the model plugin reads, and
+// the console's rules. Fixtures only; TokensAPI is a stand-in and its model list is injected.
+const ORIGIN = 'https://market.example'
+function fixture(t) {
+  const db = new DatabaseSync(':memory:')
+  db.exec('PRAGMA foreign_keys=ON')
+  const migrations = new URL('../database/migrations/', import.meta.url)
+  for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(file, migrations), 'utf8'))
+  t.after(() => db.close())
+  db.prepare("INSERT INTO market_organizations(id,name,enabled) VALUES(7,'Seven',1),(8,'Eight',1),(9,'Nine',0)").run()
+  let lookups = 0
+  const wrap = (sql, values = []) => ({ bind: (...v) => wrap(sql, v), first: async () => db.prepare(sql).get(...values), all: async () => ({ results: db.prepare(sql).all(...values) }), run: async () => db.prepare(sql).run(...values) })
+  const env = {
+    MARKET_ADMIN_TOKEN: 'admin-secret', MARKET_HMAC_SECRET: 'separate-secret',
+    MARKET_DB: { prepare: wrap, batch: async statements => { db.exec('BEGIN'); try { const r = []; for (const s of statements) r.push(await s.run()); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } } },
+    MARKET_ORGANIZATIONS: {
+      resolveIdentity: async key => {
+        lookups++
+        if (key === 'sk-down') throw new Error('provider down')
+        const id = { 'sk-seven': 7, 'sk-eight': 8, 'sk-nine': 9, 'sk-stranger': 99 }[key]
+        return { organization: id ? { id, name: 'Org ' + id } : null, user: null }
+      },
+      resolveAccount: async c => c.userId === 501 ? { id: 501, displayName: 'Owner' } : null,
+      resolveMyOrg: async c => c.userId === 501 ? { id: 7, name: 'Seven', role: 100 } : null,
+    },
+    MARKET_MODELS: { listModels: async () => ['claude-sonnet-5-5', 'anthropic/Claude-Opus-5', 'gpt-5', 'codex-mini', 'deepseek-v4', 'qwen3-max', 'Model:Odd'] },
+  }
+  const call = (path, { key, data, method = data === undefined ? 'GET' : 'POST', cookie } = {}) => worker.fetch(new Request(ORIGIN + path, { method,
+    headers: { Origin: ORIGIN, ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }) }), env, {})
+  const admin = (path, data, method) => call('/api/v1' + path, { key: 'admin-secret', data, method })
+  const policy = async key => (await (await call('/v1/model-policy', { key })).json())
+  const rules = async key => (await policy(key)).rules.map(rule => `${rule.pattern}=${rule.visible ? 'show' : 'hide'}`)
+  return { db, env, call, admin, policy, rules, lookups: () => lookups }
+}
+
+test('patterns: lower-case names and one trailing *, 1-128 characters', () => {
+  for (const ok of ['gpt-*', 'codex*', 'claude-sonnet-5-5', 'qwen3.5-max', 'a', '*', 'deep_seek-v4', 'x'.repeat(128), 'x'.repeat(127) + '*'])
+    assert.ok(PATTERN.test(ok), ok)
+  for (const bad of ['', 'GPT-*', 'gpt-*-mini', '**', 'gpt*-x', 'openai/gpt-5', 'gpt 5', 'gpt:5', 'x'.repeat(129), 'x'.repeat(128) + '*', 'gpt-*\n'])
+    assert.ok(!PATTERN.test(bad), JSON.stringify(bad))
+  // The console's input is trimmed and lower-cased before it is held to that form.
+  assert.equal(normalizePattern('  GPT-*  '), 'gpt-*')
+  assert.throws(() => normalizePattern('gpt-*-mini'), /末尾可带一个 \*/u)
+  assert.throws(() => normalizePattern(42), /长度 1-128/u)
+})
+
+test('the most specific rule decides: the exact name, then the longest prefix; an organization replaces the same pattern', () => {
+  const rule = (pattern, visible, scope = 'global') => ({ pattern, visible, scope })
+  const global = [rule('claude-*', false), rule('claude-sonnet-*', true), rule('claude-sonnet-5-5', false), rule('*', true)]
+  assert.equal(decidingRule(global, 'claude-opus-5').pattern, 'claude-*')
+  assert.equal(decidingRule(global, 'claude-sonnet-4').pattern, 'claude-sonnet-*')
+  assert.equal(decidingRule(global, 'anthropic/Claude-Sonnet-5-5').pattern, 'claude-sonnet-5-5')
+  assert.equal(decidingRule(global, 'deepseek-v4').pattern, '*')
+  assert.equal(decidingRule([rule('gpt-*', false)], 'deepseek-v4'), null)
+  // The organization's rule takes the global rule's place; the global rules it does not name still apply.
+  const merged = mergeRules(global, [rule('claude-*', true, 'org'), rule('gpt-*', false, 'org')])
+  assert.deepEqual(merged.map(r => `${r.pattern}:${r.scope}`), ['*:global', 'claude-*:org', 'claude-sonnet-*:global', 'claude-sonnet-5-5:global', 'gpt-*:org'])
+  assert.equal(decidingRule(merged, 'claude-opus-5').visible, true)
+  assert.equal(decidingRule(merged, 'claude-sonnet-5-5').visible, false)
+})
+
+test('GET /v1/model-policy: the seeded global rules, private for a minute per Key', async t => {
+  const { call, policy, rules, lookups } = fixture(t)
+  const response = await call('/v1/model-policy')
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'private, max-age=60')
+  assert.equal(response.headers.get('vary'), 'Authorization')
+  const body = await policy()
+  assert.deepEqual(Object.keys(body), ['schemaVersion', 'updatedAt', 'rules'])
+  assert.equal(body.schemaVersion, 1)
+  assert.match(body.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u)
+  assert.deepEqual(await rules(), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
+  // With no organization rules at all, nobody's Key is looked up.
+  assert.deepEqual(await rules('sk-seven'), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
+  assert.equal(lookups(), 0)
+  assert.equal((await call('/v1/model-policy', { method: 'OPTIONS' })).status, 204)
+  assert.equal((await call('/v1/model-policy', { data: {} })).status, 405)
+})
+
+test('an organization\'s Key gets its overrides; no Key, an unknown, disabled or unreachable organization gets the global rules', async t => {
+  const { admin, rules, policy } = fixture(t)
+  for (const [organizationId, pattern, visible] of [[7, 'claude-*', true], [7, 'deepseek-r1', false], [8, 'gpt-*', true], [9, 'codex*', true]])
+    assert.equal((await admin('/model-policy/rules', { organizationId, pattern, visible })).status, 200)
+  assert.deepEqual(await rules('sk-seven'), ['claude-*=show', 'codex*=hide', 'deepseek-r1=hide', 'gpt-*=hide'])
+  assert.deepEqual(await rules('sk-eight'), ['claude-*=hide', 'codex*=hide', 'gpt-*=show'])
+  const global = ['claude-*=hide', 'codex*=hide', 'gpt-*=hide']
+  for (const key of [undefined, 'sk-personal', 'sk-stranger', 'sk-nine', 'sk-down']) assert.deepEqual(await rules(key), global, String(key))
+  // A deletion moves updatedAt too.
+  const before = (await policy('sk-seven')).updatedAt
+  await new Promise(done => setTimeout(done, 5))
+  const id = (await (await admin('/model-policy?organization=7')).json()).overrides.find(rule => rule.pattern === 'deepseek-r1').id
+  assert.equal((await admin('/model-policy/rules/' + id, undefined, 'DELETE')).status, 200)
+  assert.ok((await policy('sk-seven')).updatedAt > before)
+  assert.deepEqual(await rules('sk-seven'), ['claude-*=show', 'codex*=hide', 'gpt-*=hide'])
+})
+
+test('the console sees every TokensAPI model with its state and the rule that decided it', async t => {
+  const { env, admin } = fixture(t)
+  await admin('/model-policy/rules', { pattern: 'claude-sonnet-5-5', visible: true, note: '开放试用' })
+  await admin('/model-policy/rules', { organizationId: 7, pattern: 'gpt-5', visible: true })
+  const global = await (await admin('/model-policy')).json()
+  assert.deepEqual([global.organizationId, global.models.available, global.models.message, global.overrides], [null, true, null, []])
+  assert.deepEqual(global.rules.map(rule => [rule.pattern, rule.visible, rule.note, rule.updatedBy]),
+    [['claude-*', false, '默认隐藏', 'migration'], ['claude-sonnet-5-5', true, '开放试用', 'root:token'], ['codex*', false, '默认隐藏', 'migration'], ['gpt-*', false, '默认隐藏', 'migration']])
+  const state = view => view.models.items.map(item => `${item.id}:${item.visible ? 'show' : 'hide'}:${item.rule ? item.rule.pattern + (item.rule.organizationId ? '@' + item.rule.organizationId : '') : '-'}${item.switchable ? '' : ':fixed'}`)
+  assert.deepEqual(state(global), ['anthropic/Claude-Opus-5:hide:claude-*', 'claude-sonnet-5-5:show:claude-sonnet-5-5', 'codex-mini:hide:codex*',
+    'deepseek-v4:show:-', 'gpt-5:hide:gpt-*', 'Model:Odd:show:-:fixed', 'qwen3-max:show:-'])
+  const seven = await (await admin('/model-policy?organization=7')).json()
+  assert.deepEqual([seven.organizationId, seven.organizationName, seven.overrides.map(rule => rule.pattern)], [7, 'Seven', ['gpt-5']])
+  assert.equal(state(seven)[4], 'gpt-5:show:gpt-5@7')
+  for (const [path, status] of [['/model-policy?organization=404', 404], ['/model-policy?organization=x', 400]])
+    assert.equal((await admin(path)).status, status, path)
+  // Without a model list (none configured, or TokensAPI failing) the page has the rules alone.
+  env.MARKET_MODELS = undefined
+  const bare = await (await admin('/model-policy')).json()
+  assert.deepEqual([bare.models.available, bare.models.items, bare.rules.length], [false, [], 4])
+  assert.match(bare.models.message, /MARKET_MODELS_API_KEY/u)
+  env.MARKET_MODELS = { listModels: async () => { throw Object.assign(new Error('x'), { code: 'HTTP_502' }) } }
+  assert.equal((await (await admin('/model-policy')).json()).models.message, 'TokensAPI 模型列表返回 502，只显示规则。')
+})
+
+test('rules are written, refused and recorded like every other console change', async t => {
+  const { db, admin, rules } = fixture(t)
+  const created = await (await admin('/model-policy/rules', { pattern: ' Claude-Sonnet-5-5 ', visible: true, note: ' 试用 ' })).json()
+  assert.deepEqual([created.ok, created.rule.pattern, created.rule.visible, created.rule.note, created.rule.organizationId], [true, 'claude-sonnet-5-5', true, '试用', null])
+  for (const [data, status] of [
+    [{ pattern: 'claude-sonnet-5-5', visible: false }, 409],
+    [{ pattern: 'gpt-*-mini', visible: false }, 400],
+    [{ pattern: 'gpt-5' }, 400],
+    [{ pattern: 'gpt-5', visible: 'no' }, 400],
+    [{ pattern: 'gpt-5', visible: false, organizationId: 404 }, 404],
+    [{ pattern: 'gpt-5', visible: false, organizationId: -1 }, 400],
+    [{ pattern: 'gpt-5', visible: false, note: 'x'.repeat(201) }, 400],
+  ]) assert.equal((await admin('/model-policy/rules', data)).status, status, JSON.stringify(data))
+  // The same pattern may stand once globally and once per organization.
+  assert.equal((await admin('/model-policy/rules', { pattern: 'claude-sonnet-5-5', visible: false, organizationId: 7 })).status, 200)
+  const id = created.rule.id
+  const changed = await (await admin('/model-policy/rules/' + id, { visible: false }, 'PATCH')).json()
+  assert.deepEqual([changed.rule.visible, changed.rule.note, changed.rule.pattern], [false, '试用', 'claude-sonnet-5-5'])
+  for (const [path, data, status] of [[id, {}, 400], [id, { visible: 1 }, 400], [99999, { visible: true }, 404], ['abc', { visible: true }, 400]])
+    assert.equal((await admin('/model-policy/rules/' + path, data, 'PATCH')).status, status, `${path} ${JSON.stringify(data)}`)
+  assert.equal((await admin('/model-policy/rules/' + id, undefined, 'DELETE')).status, 200)
+  assert.equal((await admin('/model-policy/rules/' + id, undefined, 'DELETE')).status, 404)
+  assert.deepEqual(await rules(), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
+  assert.equal((await admin('/model-policy/rules', undefined, 'GET')).status, 405)
+  const audit = db.prepare("SELECT action,target,details,actor_kind FROM market_audit_events WHERE action LIKE 'model-rule.%' ORDER BY id").all()
+    .map(row => [row.action, row.target, JSON.parse(row.details), row.actor_kind])
+  assert.deepEqual(audit, [
+    ['model-rule.created', 'global:claude-sonnet-5-5', { visible: true }, 'root'],
+    ['model-rule.created', 'org:7:claude-sonnet-5-5', { visible: false }, 'root'],
+    ['model-rule.updated', 'global:claude-sonnet-5-5', { visible: false }, 'root'],
+    ['model-rule.deleted', 'global:claude-sonnet-5-5', { visible: false }, 'root'],
+  ])
+  // The note's text is kept on the rule, never in the activity log.
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('试用'))
+})
+
+test('only the platform administrator manages rules; an organization administrator and strangers are refused', async t => {
+  const { db, call } = fixture(t)
+  const login = await call('/api/v1/session', { data: { tokensapi: true, accessToken: 'owner', userId: 501 }, method: 'PUT' })
+  assert.equal(login.status, 200)
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  const before = db.prepare('SELECT COUNT(*) AS n FROM model_policy_rules').get().n
+  for (const [path, method, data] of [['/model-policy', 'GET'], ['/model-policy?organization=7', 'GET'],
+    ['/model-policy/rules', 'POST', { organizationId: 7, pattern: 'gpt-*', visible: true }], ['/model-policy/rules/1', 'PATCH', { visible: true }], ['/model-policy/rules/1', 'DELETE']]) {
+    assert.equal((await call('/api/v1' + path, { cookie, method, data })).status, 403, `${method} ${path}`)
+    assert.equal((await call('/api/v1' + path, { method, data })).status, 401, `${method} ${path}`)
+    assert.equal((await call('/api/v1' + path, { key: 'sk-seven', method, data })).status, 401, `${method} ${path}`)
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_rules').get().n, before)
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'model-rule.%'").get().n, 0)
+})
+
+test('the TokensAPI model list: the configured Key, only to a TokensAPI site, ids in the OpenAI shape', async () => {
+  assert.equal(createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://tokensapi.ai' }), null)
+  assert.equal(createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://evil.example', MARKET_MODELS_API_KEY: 'sk-x' }), null)
+  const seen = []
+  const source = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://dev.tokensapi.ai', MARKET_MODELS_API_KEY: ' sk-models ' },
+    async (url, init) => { seen.push([url, init.headers.Authorization, init.redirect]); return Response.json({ object: 'list', data: [{ id: 'gpt-5' }, { id: 'deepseek-v4' }, { id: 'gpt-5' }] }) })
+  assert.deepEqual(await source.listModels(), ['gpt-5', 'deepseek-v4'])
+  assert.deepEqual(seen, [['https://dev.tokensapi.ai/v1/models', 'Bearer sk-models', 'manual']])
+  const failing = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://tokensapi.ai', MARKET_MODELS_API_KEY: 'sk-models' },
+    async () => new Response('no', { status: 401 }))
+  await assert.rejects(failing.listModels(), error => error.code === 'HTTP_401')
+  for (const bad of [null, {}, { data: {} }, { data: [{ id: '' }] }, { data: [{ name: 'x' }] }])
+    assert.throws(() => parseModels(bad), error => error.code === 'INVALID_RESPONSE', JSON.stringify(bad))
+})

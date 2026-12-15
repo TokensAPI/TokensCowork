@@ -25,6 +25,7 @@ vi.mock('@/modules/accounts/pages/UsersPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/OrganizationDetailPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/UserDetailPage.vue', () => blank)
 vi.mock('@/modules/accounts/pages/KeysPage.vue', () => blank)
+vi.mock('@/modules/models/pages/ModelPolicyPage.vue', () => blank)
 vi.mock('@/modules/system/pages/ActivityPage.vue', () => blank)
 
 const PLATFORM = { authenticated: true, role: 'platform', organizationId: null, organizationName: null, userId: null, environment: { name: 'production' } }
@@ -76,7 +77,7 @@ describe('who sees which page', () => {
   it('the platform administrator sees every page and lands on the first one drawn here', async () => {
     const router = start('')
     await signIn(PLATFORM)
-    expect(allowedViews.value).toEqual(['plugins', 'plugin-releases', 'plugin-grants', 'plugin-notes', 'docs', 'app-releases', 'session-logs', 'organizations', 'users', 'keys', 'activity'])
+    expect(allowedViews.value).toEqual(['plugins', 'plugin-releases', 'plugin-grants', 'plugin-notes', 'docs', 'app-releases', 'session-logs', 'organizations', 'users', 'keys', 'model-policy', 'activity'])
     await router.isReady()
     expect(router.currentRoute.value.name).toBe('plugins')
     expect(location.hash).toBe('#plugins')
@@ -103,7 +104,7 @@ describe('who sees which page', () => {
     await router.isReady()
     const sidebar = mount(AppSidebar, { global: { plugins: [router] } })
     await settle()
-    expect(sidebar.findAll('.nav-group-title').map((title) => title.text())).toEqual(['插件', '应用', '组织与用户', '系统'])
+    expect(sidebar.findAll('.nav-group-title').map((title) => title.text())).toEqual(['插件', '应用', '组织与用户', '模型', '系统'])
     const links = sidebar.findAll('#sidebar-menu .nav-link').map((link) => [link.text(), link.attributes('href'), link.classes('active')])
     expect(links).toEqual([
       ['插件列表—', '#plugins', false],
@@ -116,6 +117,7 @@ describe('who sees which page', () => {
       ['组织—', '#organizations', false],
       ['用户—', '#users', false],
       ['Key—', '#keys', true],
+      ['模型管理', '#model-policy', false],
       ['操作记录', '#activity', false],
       ['API 文档', '/admin/api-docs.html', false],
     ])

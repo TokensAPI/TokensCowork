@@ -4,10 +4,11 @@ import { state } from '@/core/session'
 import { pluginsModule } from './plugins/module'
 import { appModule } from './app/module'
 import { accountsModule } from './accounts/module'
+import { modelsModule } from './models/module'
 import { systemModule } from './system/module'
 
 /** The console's modules, in the sidebar's order. */
-export const MODULES: ConsoleModule[] = [pluginsModule, appModule, accountsModule, systemModule]
+export const MODULES: ConsoleModule[] = [pluginsModule, appModule, accountsModule, modelsModule, systemModule]
 
 const role = computed<Role | null>(() => state.session?.role ?? null)
 

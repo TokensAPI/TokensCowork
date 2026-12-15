@@ -34,8 +34,8 @@ npm run build               # 产出 ../admin/console/
 
 - 开发时先另开一个终端起本地 QA 服务：`node ops/market-dev.mjs --offline`（默认 8788 端口；别的地址用 `MARKET_DEV_ORIGIN` 指定）。
 - 也可以先 `npm run build`，直接在 QA 服务上打开 `/admin/`：这样走的是真实的安全头和缓存头。
-- 工程结构：`src/core/`（接口、会话与权限、主题、确认框、提示、刷新、Element Plus 按需导出 `ui.ts`、导航类型 `nav.ts`）、`src/shared/`（名录、插件索引、灰度通用词汇）、`src/components/`（通用组件：页头、列表卡片、表单弹窗、行操作、分页、授权弹窗、灰度卡片）、`src/modules/{plugins,app,accounts,system}/`（各模块的页面、组件，以及 `module.ts`：侧栏分组、条目及可见角色、路由）。加页面 = 在所属模块写页面并在 `module.ts` 登记一行；新的 Element Plus 组件先加到 `core/ui.ts`。
-- 侧栏按「插件（插件列表 / 版本发布 / 授权 / 更新说明 / 使用文档）· 应用（版本发布 / 会话日志）· 组织与用户（组织 / 用户 / Key）· 系统（操作记录 / API 文档）」分组；同一份数据还能从插件详情（`#plugins/<id>[/grants|releases|notes|docs]`）和组织 / 用户详情（`#organizations/<id>`、`#users/<id>`，平台管理员）看，修改都走同一个弹窗。组织管理员仍只见「我的组织」。
+- 工程结构：`src/core/`（接口、会话与权限、主题、确认框、提示、刷新、Element Plus 按需导出 `ui.ts`、导航类型 `nav.ts`）、`src/shared/`（名录、插件索引、灰度通用词汇）、`src/components/`（通用组件：页头、列表卡片、表单弹窗、行操作、分页、授权弹窗、灰度卡片）、`src/modules/{plugins,app,accounts,models,system}/`（各模块的页面、组件，以及 `module.ts`：侧栏分组、条目及可见角色、路由）。加页面 = 在所属模块写页面并在 `module.ts` 登记一行；新的 Element Plus 组件先加到 `core/ui.ts`。
+- 侧栏按「插件（插件列表 / 版本发布 / 授权 / 更新说明 / 使用文档）· 应用（版本发布 / 会话日志）· 组织与用户（组织 / 用户 / Key）· 模型（模型管理）· 系统（操作记录 / API 文档）」分组；同一份数据还能从插件详情（`#plugins/<id>[/grants|releases|notes|docs]`）和组织 / 用户详情（`#organizations/<id>`、`#users/<id>`，平台管理员）看，修改都走同一个弹窗。组织管理员仍只见「我的组织」。
 - 页面地址沿用一直以来的写法（`#plugins`、`#keys`、`#session-logs/<会话>/<版本>`、`#plugins/<id>/releases/<版本>` 等），旧书签照常打开对应页面；开发期的预览地址 `/admin/next/` 308 跳到 `/admin/`。
 - Tabler、`brand.css`、logo 直接引用 `/admin/assets/` 下的文件；会话日志的回答用文档中心同一个 Markdown 渲染器（`admin/assets/market-markdown.js`）；自有样式在 `admin-web/src/styles/console.css`，不依赖 DOM 的纯函数在 `admin-web/src/lib/`（服务端测试也直接读它们）。
 - 安全头不放宽（`script-src 'self'; style-src 'self'`）：产物没有内联脚本或样式，主题预设脚本是独立文件 `admin/console/theme.js`。

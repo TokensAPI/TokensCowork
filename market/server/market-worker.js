@@ -14,6 +14,7 @@ import { appUpdateRoute } from './services/app-releases.js'
 import { appFeedRoute, feedPath } from './services/app-feed.js'
 import { readerPluginNotes } from './services/plugin-notes.js'
 import { applyPluginRollouts } from './services/plugin-releases.js'
+import { publicModelPolicy } from './services/model-policy.js'
 
 // The documentation center reads with the reader's own Key (or the administrator's console session)
 // and must never be cached or shared.
@@ -80,6 +81,26 @@ async function pluginNotesRoute(request, env, url, segment) {
   }
 }
 
+// GET /v1/model-policy: which TokensAPI models TokensCowork shows, for the caller's Key (its
+// organization's rules in place of the global ones). The model plugin asks it when it refreshes the
+// model list; each Key's answer may be kept a minute by the client, never by a shared cache.
+const modelPolicyHeaders = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'GET, OPTIONS',
+  'access-control-allow-headers': 'Authorization',
+  vary: 'Authorization',
+}
+async function modelPolicyRoute(request, env) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: modelPolicyHeaders })
+  if (request.method !== 'GET') return reply({ error: 'method not allowed' }, 405, modelPolicyHeaders)
+  if (!env.MARKET_DB) return reply({ error: '市场数据库未配置' }, 503, modelPolicyHeaders)
+  try {
+    return reply(await publicModelPolicy(request, env), 200, { ...modelPolicyHeaders, 'cache-control': 'private, max-age=60' })
+  } catch {
+    return reply({ error: '模型显示规则暂时不可用' }, 503, modelPolicyHeaders)
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -94,6 +115,7 @@ export default {
     // The update feed of the app on the official base (0.8.0+), by the same rules (services/app-feed.js).
     if (feedPath(url.pathname)) return appFeedRoute(request, env, url)
     if (url.pathname === '/v1/docs' || url.pathname.startsWith('/v1/docs/')) return docsRoute(request, env, url)
+    if (url.pathname === '/v1/model-policy') return modelPolicyRoute(request, env)
     if (url.pathname.startsWith('/v1/icons/')) {
       if (!['GET', 'HEAD'].includes(request.method)) return reply({ error: 'method not allowed' }, 405)
       if (!env.MARKET_DB) return reply({ error: '市场数据库未配置' }, 503)

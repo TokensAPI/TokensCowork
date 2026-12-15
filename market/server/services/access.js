@@ -59,6 +59,21 @@ async function callerIdentity(request, env, state) {
   ])
   Object.assign(state, { organization, users, user: identity.user?.id ?? null })
 }
+// The caller's organization by the same Key lookup the catalog uses (cached a minute per Key), for
+// answers that differ per organization but not per plugin (GET /v1/model-policy). Only an
+// organization registered and enabled here counts. No Key, a Key with no organization, an unknown
+// or disabled organization, and a lookup TokensAPI cannot answer are all null: the caller is then
+// answered as anyone would be, never refused.
+export async function callerOrganization(request, env) {
+  const key = bearer(request)
+  if (!key) return null
+  try {
+    const { organization } = await resolveIdentity(key, env)
+    if (!organization) return null
+    const row = await env.MARKET_DB.prepare('SELECT id FROM market_organizations WHERE id=? AND enabled=1').bind(organization.id).first()
+    return row ? row.id : null
+  } catch { return null }
+}
 // Only a restricted plugin the caller holds no Key grant for, offered to some organization or user.
 const needsIdentity = (plugin, state) =>
   plugin.visibility !== 'public' && !state.keys.has(plugin.id) && state.offered.has(plugin.id)

@@ -4,6 +4,7 @@
 
 - `MARKET_ORGANIZATIONS_BASE_URL`：生产使用 `https://tokensapi.ai`，测试使用 `https://dev.tokensapi.ai`，不跨环境自动回退。
 - `MARKET_ORGANIZATIONS_TOKEN`：组织列表专用固定 Token，写在服务器 `.env`；不写入代码、前端或提交记录，不复用后台登录密码。
+- `MARKET_MODELS_API_KEY`（可省略）：后台「模型管理」列出 TokensAPI 全部模型用的 `sk-` Key，写在服务器 `.env`；市场只用它调 `GET <MARKET_ORGANIZATIONS_BASE_URL>/v1/models`。没配时该页只显示规则。
 
 配置完成后部署市场。后台显示组织身份已接入，管理员在「组织」页点「同步组织」，再在插件的「访问范围」对话框里选择可见组织并保存。组织授权与单独 Key 授权按 OR 规则生效。
 

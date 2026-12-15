@@ -4,7 +4,8 @@ const PLUGIN = /^[a-z0-9][a-z0-9-]{0,79}$/u
 const ORGANIZATION = /^[1-9][0-9]*$/u
 const FINGERPRINT = /^[a-f0-9]{64}$/u
 const SESSION_LOG = /^[A-Za-z0-9._-]{1,128}:[0-9]{1,6}$/u
-const APP_VERSION = /^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u
+const MODEL_RULE = /^(?:global|org:[1-9][0-9]*):(?:[a-z0-9._-]{1,128}|[a-z0-9._-]{0,127}\*)$/u
+const APP_VERSION =/^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u
 // Every action the market records, the target it names, and the only details it may keep.
 // Explicit allowlists prevent a later call site from accidentally auditing a credential.
 const ACTIONS = {
@@ -74,6 +75,11 @@ const ACTIONS = {
   'plugin-release.enabled': [PLUGIN, d => ({ baseline: typeof d.baseline === 'string' && /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}[0-9A-Za-z.+-]{0,40}$/u.test(d.baseline) ? d.baseline : null })],
   'plugin-release.disabled': [PLUGIN, () => ({})],
   'plugin-release.updated': [/^[a-z0-9][a-z0-9-]{0,79}:(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u, d => ACTIONS['app-release.updated'][1](d)],
+  // A model display rule (T0142), addressed by its scope and pattern: global:claude-* or org:7:gpt-5.
+  // The note's text stays out; only whether the rule shows or hides.
+  'model-rule.created': [MODEL_RULE, d => ({ visible: d.visible === true })],
+  'model-rule.updated': [MODEL_RULE, d => ({ visible: d.visible === true })],
+  'model-rule.deleted': [MODEL_RULE, d => ({ visible: d.visible === true })],
 }
 // The platform administrator is the default for call sites with no principal to hand.
 export const ROOT_ACTOR = Object.freeze({ kind: 'root', id: 'token', organizationId: null })

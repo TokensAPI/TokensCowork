@@ -57,6 +57,9 @@ export const ACTIONS: Record<string, string> = {
   'plugin-release.enabled': '打开插件灰度发布',
   'plugin-release.disabled': '关闭插件灰度发布',
   'plugin-release.updated': '修改插件灰度版本',
+  'model-rule.created': '新增模型规则',
+  'model-rule.updated': '修改模型规则',
+  'model-rule.deleted': '删除模型规则',
 }
 
 export function actorText(actor: AuditEvent['actor']) {
@@ -81,6 +84,11 @@ export function targetText(event: AuditEvent, names: Names) {
   if (event.action.startsWith('plugin.doc.')) return `${names.plugin(event.target.split(':')[0] ?? '')} · 文档 #${event.target.split(':')[1]}`
   if (event.action.startsWith('app-release.')) return `版本 ${event.target}`
   if (event.action === 'plugin-release.updated') return `${names.plugin(event.target.split(':')[0] ?? '')} · v${event.target.split(':')[1]}`
+  // global:claude-* or org:7:gpt-5
+  if (event.action.startsWith('model-rule.')) {
+    const [scope = '', ...rest] = event.target.split(':')
+    return scope === 'org' ? `${names.organization(Number(rest[0]))} · ${rest.slice(1).join(':')}` : `全局 · ${rest.join(':')}`
+  }
   if (event.action.startsWith('key.')) return names.key(event.target)
   if (event.action.startsWith('user.')) return names.user(event.target)
   if (event.action === 'organization.updated') return names.organization(Number(event.target))
@@ -116,6 +124,7 @@ export function factsText(event: AuditEvent) {
     facts.push(`先发 ${d.earlyCount ?? 0} 个组织`, `暂缓 ${d.holdCount ?? 0} 个组织`)
     if (d.earlyUserCount != null || d.holdUserCount != null) facts.push(`先发 ${d.earlyUserCount ?? 0} 个用户`, `暂缓 ${d.holdUserCount ?? 0} 个用户`)
   }
+  if (event.action.startsWith('model-rule.')) facts.push(d.visible ? '显示' : '隐藏')
   if (d.grantCount != null) facts.push(`移除 ${d.grantCount} 项授权`)
   if (typeof d.enabled === 'boolean') facts.push(d.enabled ? '开启' : '关闭')
   if (d.memberCount != null) facts.push(d.memberCount ? `指定 ${d.memberCount} 位成员可见` : '全员可见')

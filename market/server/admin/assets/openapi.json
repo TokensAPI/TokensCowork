@@ -60,6 +60,10 @@
     {
       "name": "插件版本发布",
       "description": "插件新版本的灰度发布：每个插件一个开关（默认关，关着时与以前完全一样），打开后新发布的版本先是草稿，按先发 / 暂缓（组织、用户）和比例放量，规则与桌面应用的版本发布相同。市场按调用者的 Key（→ 账号 → 组织）回答它能拿到的最新版本：插件目录 `GET /v1/plugins` 的 `latestVersion` 与私有 Registry 包元数据（`/registry/<插件>/<包>`、`/registry/by-package/<包>`）的 `dist-tags.latest` 一致，`versions` / `time` 保持完整，下载不按版本拦截（见 SERVICE-API.md）。平台管理员专用。"
+    },
+    {
+      "name": "模型管理",
+      "description": "TokensCowork 里显示哪些 TokensAPI 模型。规则是精确模型名或以 `*` 结尾的前缀，按「精确名 > 长前缀 > 短前缀」决定；组织规则替换同 pattern 的全局规则。平台管理员专用。模型插件读取的 `GET /v1/model-policy`（按调用者 Key 合并好的结果，`Cache-Control: private, max-age=60`）不在本文档内，见 SERVICE-API.md。"
     }
   ],
   "paths": {
@@ -4814,6 +4818,254 @@
           }
         }
       }
+    },
+    "/model-policy": {
+      "get": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "规则与模型",
+        "description": "全局规则、某个组织的覆盖规则，以及 TokensAPI 当前全部模型各自的最终状态和决定它的规则。模型列表在服务端缓存 1 分钟；取不到时 `models.available` 为 `false`，只给规则。",
+        "parameters": [
+          {
+            "name": "organization",
+            "in": "query",
+            "required": false,
+            "description": "组织号；省略时只看全局规则。",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "规则与模型",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/model-policy/rules": {
+      "post": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "新增规则",
+        "description": "`organizationId` 省略或为 `null` 是全局规则。同一范围内 pattern 不能重复（`409`）；要改显示 / 隐藏用 PATCH。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pattern",
+                  "visible"
+                ],
+                "properties": {
+                  "pattern": {
+                    "$ref": "#/components/schemas/ModelRulePattern"
+                  },
+                  "visible": {
+                    "type": "boolean"
+                  },
+                  "organizationId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "最多 200 字。"
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "pattern": "claude-sonnet-5-5",
+                    "visible": true,
+                    "organizationId": null,
+                    "note": "开放试用"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "rule"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "rule": {
+                      "$ref": "#/components/schemas/ModelRule"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/model-policy/rules/{ruleId}": {
+      "parameters": [
+        {
+          "name": "ruleId",
+          "in": "path",
+          "required": true,
+          "description": "规则 ID。",
+          "schema": {
+            "type": "integer"
+          },
+          "example": 1
+        }
+      ],
+      "patch": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "改显示 / 隐藏或备注",
+        "description": "pattern 和范围不能改，要改就删掉重建。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "visible": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "visible": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "rule"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "rule": {
+                      "$ref": "#/components/schemas/ModelRule"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "删除规则",
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "已删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7511,6 +7763,183 @@
           },
           "pageSize": {
             "type": "integer"
+          }
+        }
+      },
+      "ModelRulePattern": {
+        "type": "string",
+        "pattern": "^(?:[a-z0-9._-]{1,128}|[a-z0-9._-]{0,127}\\*)$",
+        "description": "小写字母、数字和 `. _ -`，末尾可带一个 `*` 表示前缀；长度 1-128。和模型 id 去掉 `provider/` 前缀并转小写后的名字比。提交时先去空格、转小写。",
+        "examples": [
+          "claude-*",
+          "claude-sonnet-5-5"
+        ]
+      },
+      "ModelRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "organizationId",
+          "pattern",
+          "visible",
+          "note",
+          "updatedAt",
+          "updatedBy"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "organizationId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "`null` 为全局规则。"
+          },
+          "pattern": {
+            "$ref": "#/components/schemas/ModelRulePattern"
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "description": "毫秒时间戳。"
+          },
+          "updatedBy": {
+            "type": "string",
+            "description": "`root:<id>`、`tenant:<用户号>`，初始规则为 `migration`。",
+            "examples": [
+              "root:token"
+            ]
+          }
+        }
+      },
+      "ModelPolicy": {
+        "type": "object",
+        "required": [
+          "organizationId",
+          "organizationName",
+          "updatedAt",
+          "rules",
+          "overrides",
+          "models"
+        ],
+        "properties": {
+          "organizationId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "organizationName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "integer",
+            "description": "全局规则与该组织规则最近一次变更（含删除）的毫秒时间戳。"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelRule"
+            },
+            "description": "全局规则。"
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelRule"
+            },
+            "description": "该组织自己的规则；未指定组织时为空。"
+          },
+          "models": {
+            "type": "object",
+            "required": [
+              "available",
+              "message",
+              "items"
+            ],
+            "properties": {
+              "available": {
+                "type": "boolean",
+                "description": "是否取到了 TokensAPI 的模型列表（服务端 `MARKET_MODELS_API_KEY`）。"
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "取不到时的原因。"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "visible",
+                    "rule",
+                    "switchable"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "去掉 `provider/` 前缀并转小写，规则和它比。"
+                    },
+                    "visible": {
+                      "type": "boolean",
+                      "description": "合并后的最终状态；没有规则命中时显示。"
+                    },
+                    "rule": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "pattern",
+                            "organizationId"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "integer"
+                            },
+                            "pattern": {
+                              "type": "string"
+                            },
+                            "organizationId": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "description": "决定它的那条规则。"
+                    },
+                    "switchable": {
+                      "type": "boolean",
+                      "description": "名字能写成精确规则（一键切换）。"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

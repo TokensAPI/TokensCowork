@@ -1,0 +1,76 @@
+/**
+ * The 模型管理 page's data (GET /api/v1/model-policy) and the decisions it makes from it, DOM-free so
+ * they are tested directly. The server merges and decides; the page only chooses what to write.
+ */
+export interface ModelRule {
+  id: number
+  /** null: a global rule. */
+  organizationId: number | null
+  pattern: string
+  visible: boolean
+  note: string
+  updatedAt: number
+  updatedBy: string
+}
+export interface PolicyModel {
+  id: string
+  /** The id without its provider/ prefix, lower-cased: what rules are compared with. */
+  name: string
+  visible: boolean
+  rule: { id: number; pattern: string; organizationId: number | null } | null
+  switchable: boolean
+}
+export interface ModelPolicy {
+  organizationId: number | null
+  organizationName: string | null
+  updatedAt: number
+  rules: ModelRule[]
+  overrides: ModelRule[]
+  models: { available: boolean; message: string | null; items: PolicyModel[] }
+}
+/** A rule as the page lists it: where it comes from, and whether the organization replaced it. */
+export interface ListedRule extends ModelRule {
+  scope: 'global' | 'organization'
+  /** A global rule the chosen organization has a rule of its own for. */
+  replaced: boolean
+}
+
+/** The patterns the market accepts: lower case, digits and . _ -, one trailing * for a prefix, 1-128 long. */
+export const PATTERN = /^(?:[a-z0-9._-]{1,128}|[a-z0-9._-]{0,127}\*)$/u
+export const isPrefix = (pattern: string) => pattern.endsWith('*')
+
+/**
+ * The rules on screen: the global ones alone, or the organization's own first and then the global
+ * ones beneath them (those it replaced marked), each group by pattern.
+ */
+export function listedRules(policy: ModelPolicy): ListedRule[] {
+  const own = new Set(policy.overrides.map((rule) => rule.pattern))
+  return [
+    ...policy.overrides.map((rule) => ({ ...rule, scope: 'organization' as const, replaced: false })),
+    ...policy.rules.map((rule) => ({ ...rule, scope: 'global' as const, replaced: policy.organizationId !== null && own.has(rule.pattern) })),
+  ]
+}
+
+/**
+ * What one click on a model writes: an exact rule for it in the scope on screen. A rule with that
+ * exact name already in this scope is changed; otherwise one is added.
+ */
+export function switchPlan(policy: ModelPolicy, model: PolicyModel):
+  | { method: 'PATCH'; path: string; body: { visible: boolean } }
+  | { method: 'POST'; path: string; body: { pattern: string; visible: boolean; organizationId: number | null } } {
+  const visible = !model.visible
+  const scope = policy.organizationId === null ? policy.rules : policy.overrides
+  const exact = scope.find((rule) => rule.pattern === model.name)
+  return exact
+    ? { method: 'PATCH', path: `/api/v1/model-policy/rules/${exact.id}`, body: { visible } }
+    : { method: 'POST', path: '/api/v1/model-policy/rules', body: { pattern: model.name, visible, organizationId: policy.organizationId } }
+}
+
+/** Who saved a rule, from its `updatedBy` (root:token, root:tokensapi:5001, tenant:5001, migration). */
+export function editorText(updatedBy: string) {
+  if (updatedBy === 'migration') return '初始规则'
+  if (updatedBy.startsWith('tenant:')) return `组织管理员 · 用户 ${updatedBy.slice('tenant:'.length)}`
+  const id = updatedBy.replace(/^root:/u, '')
+  if (id.startsWith('tokensapi:')) return `平台管理员 · 用户 ${id.slice('tokensapi:'.length)}`
+  return id === 'token' ? '平台管理员 · 口令' : '平台管理员'
+}
