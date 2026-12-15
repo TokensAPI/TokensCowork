@@ -117,11 +117,13 @@ export interface MarketDesktopProfile {
  * interface structurally; tests supply an in-memory implementation.
  */
 export interface MarketPluginManager {
+  listBundles(): Promise<readonly BundleInfo[]>
   /**
-   * @param names - only these packages (TokensCowork's product overlay `market.plugin-manager-named-listing`): a cold
-   *   full listing computes every official bundle's rows and holds the Host for tens of seconds.
+   * Only these packages, host-side (TokensCowork's product overlay `market.plugin-manager-named-listing`): a cold full
+   * listing computes every official bundle's rows and holds the Host for tens of seconds. Optional so a plugin manager
+   * without the overlay still works through the full listing.
    */
-  listBundles(names?: readonly string[]): Promise<readonly BundleInfo[]>
+  listNamedBundles?(names: readonly string[]): Promise<readonly BundleInfo[]>
   listPlugins(): Promise<readonly PluginInfo[]>
   installBundle(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult>
@@ -1115,9 +1117,16 @@ export class MarketInstallService {
     return [...names].filter(name => !name.startsWith(OFFICIAL_SCOPE) && !DESKTOP_BUILT_IN_BUNDLES.has(name)).sort()
   }
 
+  private async readBundles(names?: readonly string[]): Promise<readonly BundleInfo[]> {
+    if (names === undefined) return await this.manager.listBundles()
+    if (this.manager.listNamedBundles !== undefined) return await this.manager.listNamedBundles(names)
+    const wanted = new Set(names)
+    return (await this.manager.listBundles()).filter(bundle => wanted.has(bundle.name))
+  }
+
   private async listBundles(names?: readonly string[]): Promise<readonly BundleInfo[]> {
     try {
-      return await this.manager.listBundles(names)
+      return await this.readBundles(names)
     } catch (cause) {
       throw this.packageManagerError(
         'The plugin manager could not read the active profile.',
@@ -1229,7 +1238,7 @@ export class MarketInstallService {
   private async awaitActivation(name: string, enabled: boolean, failed: ChangeResult, signal: AbortSignal): Promise<boolean> {
     const deadline = this.now() + this.activationGraceMs
     while (!signal.aborted) {
-      const bundle = (await this.manager.listBundles([name])).find(item => item.name === name)
+      const bundle = (await this.readBundles([name])).find(item => item.name === name)
       if (bundle === undefined || bundle.enabled !== enabled || bundle.error !== undefined) return false
       if (!enabled) {
         if (bundle.rows.every(row => row.entryId === undefined)) return true

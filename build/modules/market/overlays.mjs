@@ -143,23 +143,24 @@ export function productPluginsUpdateInMarket(source, product) {
 }
 
 /**
- * 插件管理器服务的 listBundles 收可选名单（T0138）：传了就只读这些包（内部已有的 listing(only)，插件引用那条
- * 通道早就这样用），不传与上游完全相同。市场冷启动时整表要对 dsh-base / dsh-web-app 的几百行逐个算行与元数据，
- * 第一次约 40 秒且同步占住宿主；市场只需要它管的那几个包。
+ * 插件管理器服务加一个只在宿主内部用的 listNamedBundles(names)（T0138）：只读这些包（内部已有的 listing(only)，插件
+ * 引用那条通道早就这样用）。市场冷启动时整表要对 dsh-base / dsh-web-app 的几百行逐个算行与元数据，第一次约 40 秒且
+ * 同步占住宿主；市场只需要它管的那几个包。@Remote 的 listBundles() 不动：网关按声明的参数个数严格校验，给它加可选参数
+ * 会让设置里官方「插件」页的无参调用报 `expected 1 argument(s), got 0`，页面一直停在骨架屏。
  */
 export function namedListing(source) {
-  return replaceOnce(source,
+  return insertAfter(source,
     '  @Remote\n'
     + '  listBundles(): Promise<BundleInfo[]> {\n'
     + '    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.\n'
     + '    return Promise.resolve().then(() => this.listing())\n'
     + '  }\n',
-    '  @Remote\n'
-    + '  listBundles(names?: string[]): Promise<BundleInfo[]> {\n'
-    + '    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.\n'
-    + '    // TokensCowork: `names` limits the listing to those packages (each record equals its full-listing record), so the\n'
-    + '    // product market does not compute the rows of every official bundle on a cold Host; without it nothing changes.\n'
-    + '    return Promise.resolve().then(() => this.listing(names === undefined ? undefined : new Set(names)))\n'
+    '\n'
+    + '  // TokensCowork: host-side only (not @Remote, so the gateway contract of listBundles() is untouched). Lists just the\n'
+    + '  // named packages, each record equal to its full-listing record, so the product market does not compute the rows of\n'
+    + '  // every official bundle on a cold Host.\n'
+    + '  listNamedBundles(names: readonly string[]): Promise<BundleInfo[]> {\n'
+    + '    return Promise.resolve().then(() => this.listing(new Set(names)))\n'
     + '  }\n',
     'listBundles')
 }
@@ -268,7 +269,7 @@ export default [
     kind: 'workaround',
     files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
     apply: ({ manager }) => ({ manager: namedListing(manager) }),
-    why: '应用启动后第一次打开插件市场要等约 40 秒（T0138，主控实测 migration 接口冷启动 43.5 s）：官方插件管理器的 listBundles() 不收参数，每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据并占住宿主，市场的其他请求一起排队。加可选名单，市场只列它管的包；不传名单的上游调用方不变。',
+    why: '应用启动后第一次打开插件市场要等约 40 秒（T0138，主控实测 migration 接口冷启动 43.5 s）：官方插件管理器的 listBundles() 不收参数，每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据并占住宿主，市场的其他请求一起排队。加一个只在宿主内部用的 listNamedBundles(names)，市场只列它管的包；@Remote 的 listBundles() 签名不动（网关按参数个数严格校验，改它会让设置里官方「插件」页报错转圈）。',
     retireWhen: '上游 listBundles 接受名单，或整表列举不再按行同步计算时删除。',
   },
   {

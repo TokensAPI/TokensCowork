@@ -75,8 +75,10 @@ function manager(bundles: readonly BundleInfo[] = [], plugins: readonly PluginIn
   const state = { bundles: [...bundles], plugins: [...plugins] }
   const fake = {
     state,
-    // Like the product overlay market.plugin-manager-named-listing: names limit the listing.
-    listBundles: vi.fn(async (names?: readonly string[]) => state.bundles.filter(item => names === undefined || names.includes(item.name))),
+    // The remote listBundles() takes no argument (the gateway checks the count); the product overlay
+    // market.plugin-manager-named-listing adds the host-side listNamedBundles(names).
+    listBundles: vi.fn(async () => [...state.bundles]),
+    listNamedBundles: vi.fn(async (names: readonly string[]) => state.bundles.filter(item => names.includes(item.name))),
     listPlugins: vi.fn(async () => [...state.plugins]),
     installBundle: vi.fn(async (spec: string) => {
       const name = spec.split('@').slice(0, spec.startsWith('@') ? 2 : 1).join('@')
@@ -674,6 +676,7 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
       const signal = new AbortController().signal
       // A home not migrated from 0.7.x offers nothing, without listing the profile (costly on DSH 0.2.3).
       await expect(service.readMigration(signal)).resolves.toEqual({ packages: [], handled: false })
+      expect(profileManager.listNamedBundles).not.toHaveBeenCalled()
       expect(profileManager.listBundles).not.toHaveBeenCalled()
 
       writeFileSync(join(home, 'tokenscowork-migration.json'), JSON.stringify({ legacyProfile: { found: true, dependencies: {
@@ -689,9 +692,10 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
         { packageName: 'dsh-tokensapi-ui', previousSpec: 'file:../vendor/ui.tgz' },
       ] })
 
-      expect(profileManager.listBundles).toHaveBeenCalledTimes(1)
+      expect(profileManager.listNamedBundles).toHaveBeenCalledTimes(1)
+      expect(profileManager.listBundles).not.toHaveBeenCalled()
       // Only the recorded packages are listed, never the official bundles (T0138: a cold full listing takes ~40 s).
-      const listed = profileManager.listBundles.mock.calls[0]?.[0]
+      const listed = profileManager.listNamedBundles.mock.calls[0]?.[0]
       expect(listed).toEqual(expect.arrayContaining(['@tokensapi/dsh-login', '@tokensapi/dsh-connect', '@tokensapi/runzhou-report', 'dsh-tokensapi-ui']))
       expect(listed).not.toContain('@deepseek-ai/dsh-base')
 
@@ -699,7 +703,7 @@ describe('0.7.x plugins to reinstall after the upgrade', () => {
       expect(JSON.parse(readFileSync(join(home, 'migration', '0.7', 'market-reinstall.json'), 'utf8'))).toMatchObject({ outcome: 'dismissed' })
       // Answered: nothing is offered and the profile is not listed again.
       await expect(service.readMigration(signal)).resolves.toEqual({ packages: [], handled: true })
-      expect(profileManager.listBundles).toHaveBeenCalledTimes(1)
+      expect(profileManager.listNamedBundles).toHaveBeenCalledTimes(1)
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -725,9 +729,9 @@ describe('cold Host: the market never lists every bundle (T0138)', () => {
         { packageName: '@tokensapi/dsh-connect' },
         { packageName: '@tokensapi/report' },
       ])
-      expect(profileManager.listBundles.mock.calls.at(-1)?.[0]).toEqual(['@tokensapi/dsh-connect', '@tokensapi/report', 'tokens-dsh-web-search'])
-      // Every listing the market makes names its packages.
-      expect(profileManager.listBundles.mock.calls.every(([names]) => Array.isArray(names))).toBe(true)
+      expect(profileManager.listNamedBundles.mock.calls.at(-1)?.[0]).toEqual(['@tokensapi/dsh-connect', '@tokensapi/report', 'tokens-dsh-web-search'])
+      // Every listing the market makes names its packages: the full listing is never used.
+      expect(profileManager.listBundles).not.toHaveBeenCalled()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -737,7 +741,16 @@ describe('cold Host: the market never lists every bundle (T0138)', () => {
     const profileManager = manager([bundle('@tokensapi/dsh-connect')])
     const service = new MarketInstallService(() => ({ name: 'desktop', dir: join(profileDir, 'missing') }), profileManager, { verify: vi.fn() })
     await expect(service.listInstallations(new AbortController().signal)).resolves.toMatchObject([{ packageName: '@tokensapi/dsh-connect' }])
-    expect(profileManager.listBundles.mock.calls.at(-1)?.[0]).toBeUndefined()
+    expect(profileManager.listBundles).toHaveBeenCalled()
+    expect(profileManager.listNamedBundles).not.toHaveBeenCalled()
+  })
+
+  it('filters the full listing when the plugin manager lacks the named listing', async () => {
+    const profileManager = manager([bundle('@tokensapi/dsh-connect'), bundle('@deepseek-ai/dsh-base', { official: true })])
+    const { listNamedBundles: _named, ...plain } = profileManager
+    const service = new MarketInstallService(profile, plain, { verify: vi.fn() })
+    await expect(service.listInstallations(new AbortController().signal)).resolves.toMatchObject([{ packageName: '@tokensapi/dsh-connect' }])
+    expect(profileManager.listBundles).toHaveBeenCalled()
   })
 })
 
