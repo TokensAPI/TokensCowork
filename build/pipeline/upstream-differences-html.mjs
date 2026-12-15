@@ -130,8 +130,8 @@ function renderEntry(entry, catalogue) {
 const entryTitle = entry => firstSentence(entry.category === 'code' ? entry.change : entry.title)
 
 /** 「实现」一栏：每条登记的链接、类别与一句话。 */
-function refList(refs, byId) {
-  if (!refs.length) return '<p class="note">没有登记（上游原生满足，或还没有实现）。</p>'
+function refList(refs, byId, elsewhere) {
+  if (!refs.length) return elsewhere ? `<p class="note">代码在 ${escapeHtml(elsewhere)}，本仓库没有登记。</p>` : '<p class="note">没有登记（上游原生满足，或还没有实现）。</p>'
   return `<ul class="refs">${refs.map(ref => {
     const entry = byId.get(ref)
     return `<li><a href="#${escapeHtml(ref)}"><code>${escapeHtml(ref)}</code></a><span class="tag cat cat-${entry.category}">${escapeHtml(categoryShort[entry.category])}</span><span class="rtitle">${inline(entryTitle(entry))}</span></li>`
@@ -180,7 +180,7 @@ function renderPoint(point, byId) {
     `<div class="tags">${tags.join('')}</div>`,
     `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
     `<div class="row vs07"><dt>与 0.7 对照</dt><dd>${vsText(point.vs07)}</dd></div>`,
-    `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId)}</dd></div></dl>`,
+    `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId, point.vs07?.elsewhere)}</dd></div></dl>`,
     '</article>',
   ].join('\n')
 }
