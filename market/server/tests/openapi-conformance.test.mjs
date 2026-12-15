@@ -124,7 +124,7 @@ async function fixture(t) {
       resolveAccount: async c => c.userId === 501 ? { id: 501, displayName: 'Owner' } : null,
       resolveMyOrg: async c => c.userId === 501 ? { id: 7, name: 'Seven', role: 100 } : null,
     },
-    MARKET_MODELS: { listModels: async () => ['claude-sonnet-5-5', 'deepseek-v4'] },
+    MARKET_MODELS: { listModels: async key => { if (key === 'sk-rejected') throw Object.assign(new Error('x'), { code: 'HTTP_401' }); return ['claude-sonnet-5-5', 'deepseek-v4'] } },
   }
   const call = async (method, path, { data, token = 'fixture-admin', cookie } = {}) => {
     const response = await worker.fetch(new Request('https://market.test' + path, {
@@ -154,7 +154,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 56)
+  assert.equal(paths.length, 57)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -168,7 +168,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 74)
+  assert.equal(checked, 75)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -359,6 +359,13 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/model-policy?organization=7', '/model-policy', 200],
     ['GET', '/model-policy?organization=404', '/model-policy', 404],
     ['GET', '/model-policy', '/model-policy', 403, undefined, tenant],
+    ['PUT', '/model-policy/key', '/model-policy/key', 400, { key: 'sk-rejected' }],
+    ['PUT', '/model-policy/key', '/model-policy/key', 400, { key: 'nope' }],
+    ['DELETE', '/model-policy/key', '/model-policy/key', 404],
+    ['PUT', '/model-policy/key', '/model-policy/key', 200, { key: 'sk-models-fixture' }],
+    ['GET', '/model-policy', '/model-policy', 200],
+    ['PUT', '/model-policy/key', '/model-policy/key', 403, { key: 'sk-models-fixture' }, tenant],
+    ['DELETE', '/model-policy/key', '/model-policy/key', 200],
     ['POST', '/model-policy/rules', '/model-policy/rules', 200, { pattern: 'claude-sonnet-5-5', visible: true, organizationId: 7, note: '试用' }],
     ['POST', '/model-policy/rules', '/model-policy/rules', 409, { pattern: 'claude-*', visible: true }],
     ['POST', '/model-policy/rules', '/model-policy/rules', 400, { pattern: 'gpt-*-x', visible: true }],

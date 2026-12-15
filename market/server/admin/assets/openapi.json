@@ -5066,6 +5066,130 @@
           }
         }
       }
+    },
+    "/model-policy/key": {
+      "put": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "设置读取模型列表的 Key",
+        "description": "先用这个 Key 调 TokensAPI `GET /v1/models`，成功才保存（`MARKET_KEY_ENCRYPTION_SECRET` 加密，只留指纹和提示）。TokensAPI 拒绝 `400`，暂时连不上 `502`；服务器已配置 `MARKET_MODELS_API_KEY` 时 `409`；未配置加密密钥 `503`。Key 不进响应，也不进操作记录。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^sk-\\S{1,509}$"
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "key": "sk-..."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "key"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/ModelsKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "description": "TokensAPI 暂时无法校验这个 Key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "清除控制台保存的 Key",
+        "description": "服务器 `.env` 的 Key 不受影响。控制台没有保存时 `404`。",
+        "responses": {
+          "200": {
+            "description": "已清除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "key"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "key": {
+                      "$ref": "#/components/schemas/ModelsKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7827,7 +7951,8 @@
           "updatedAt",
           "rules",
           "overrides",
-          "models"
+          "models",
+          "key"
         ],
         "properties": {
           "organizationId": {
@@ -7940,6 +8065,61 @@
                 }
               }
             }
+          },
+          "key": {
+            "$ref": "#/components/schemas/ModelsKey"
+          }
+        }
+      },
+      "ModelsKey": {
+        "type": "object",
+        "required": [
+          "source",
+          "hint",
+          "updatedAt",
+          "updatedBy",
+          "encryptionReady"
+        ],
+        "description": "读取模型列表用的 TokensAPI Key 的状态；Key 本身从不返回。",
+        "properties": {
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "env",
+              "console",
+              null
+            ],
+            "description": "`env`：服务器 `.env` 的 `MARKET_MODELS_API_KEY`（优先，控制台只读）；`console`：控制台保存的；`null`：未设置。"
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`sk-…` 加末四位。",
+            "examples": [
+              "sk-…abcd"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "控制台保存的时间（毫秒）；`env` 时为 `null`。"
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encryptionReady": {
+            "type": "boolean",
+            "description": "是否配置了 `MARKET_KEY_ENCRYPTION_SECRET`；没有时不能在控制台保存。"
           }
         }
       }

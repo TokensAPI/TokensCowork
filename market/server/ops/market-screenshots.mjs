@@ -171,6 +171,13 @@ function pages(origin, docs, rollout, lists) {
     { name: 'plugin-detail-releases', url: `${admin}#plugins/${rollout.pluginId}/releases`, ready: `${switchReady} && document.querySelectorAll('main tbody tr').length > 1` },
     { name: 'plugin-detail-notes', url: `${admin}#plugins/${rollout.pluginId}/notes`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
     { name: 'plugin-detail-docs', url: `${admin}#plugins/${docs.pluginId}/docs`, ready: `!!document.querySelector('.plugin-detail-tabs') && document.querySelectorAll('main tbody tr').length > 0` },
+    // The Key the model list is read with: saved in the console (a fictional sk-demo Key), a Key the
+    // fictional TokensAPI refuses, and none at all (cleared through 清除). The first one
+    // saves the Key again (it comes first), so each variant's pages start from it.
+    { name: 'models-key', url: `${admin}#model-policy`, ready: `${rowsReady('模型管理')} && !!document.querySelector('.models-key')`, action: `(async () => {
+      if (document.querySelector('.models-key-clear')) return
+      const input = document.querySelector('#models-key'); input.value = 'sk-demo-screenshot-7f3a'; input.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(done => setTimeout(done, 200)); document.querySelector('.models-key-save').click(); await new Promise(done => setTimeout(done, 1200)) })()` },
     // 模型管理: the global rules and every fictional model, then organization 101's own rules (chosen in
     // the scope picker), and the new-rule dialog.
     { name: 'model-policy', url: `${admin}#model-policy`, ready: `${rowsReady('模型管理')} && document.querySelectorAll('main section tbody').length > 1` },
@@ -180,6 +187,12 @@ function pages(origin, docs, rollout, lists) {
       for (let i = 0; i < 40 && !options().length; i++) await new Promise(done => setTimeout(done, 100))
       options()[0].click(); await new Promise(done => setTimeout(done, 800)) })()` },
     { name: 'model-policy-dialog', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: clickFirst('.page-header .page-primary') },
+    { name: 'models-key-refused', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: `(async () => {
+      const input = document.querySelector('#models-key'); input.value = 'sk-wrong-key-0000'; input.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise(done => setTimeout(done, 200)); document.querySelector('.models-key-save').click(); await new Promise(done => setTimeout(done, 800)) })()` },
+    { name: 'models-key-unset', url: `${admin}#model-policy`, ready: `${rowsReady('模型管理')} && !!document.querySelector('.models-key-clear')`, action: `(async () => {
+      document.querySelector('.models-key-clear').click(); await new Promise(done => setTimeout(done, 400))
+      document.querySelector('.confirm-ok').click(); await new Promise(done => setTimeout(done, 1200)) })()` },
     { name: 'activity', url: `${admin}#activity`, ready: rowsReady('操作记录') },
     { name: 'api-docs', url: `${origin}/admin/api-docs.html`, ready: `document.querySelectorAll('.swagger-ui .opblock').length > 0` },
     // As TokensCowork opens it: a one-time code made with the reader's own Key (the fixture's sk-test-direct).
@@ -267,9 +280,12 @@ async function seedPluginReleases(origin) {
   return { pluginId, otherId, rolling, draft }
 }
 
-// 模型管理: one global exact rule beside the three seeded prefixes, and organization 101's own rules.
+// 模型管理: a fictional model-list Key, one global exact rule beside the three seeded prefixes, and organization 101's own rules.
 async function seedModelPolicy(origin) {
   const api = data => fetch(origin + '/api/v1/model-policy/rules', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  const key = await fetch(origin + '/api/v1/model-policy/key', { method: 'PUT', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'sk-demo-screenshot-7f3a' }) })
+  if (!key.ok) throw new Error('saving the fictional model-list Key failed')
   for (const data of [
     { pattern: 'claude-sonnet-5-5', visible: true, note: '开放试用（示例）' },
     { pattern: 'claude-*', visible: true, organizationId: 101, note: '北辰研发可用 Claude（示例）' },

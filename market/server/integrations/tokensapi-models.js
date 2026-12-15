@@ -1,7 +1,7 @@
-// The TokensAPI model list, for the console's 模型管理 only: GET <site>/v1/models with the Key the
-// server is configured with (MARKET_MODELS_API_KEY, a `sk-` Key kept in the server's .env). The site
-// is the one the organization integration talks to, so the market never sends a credential anywhere
-// else. Nothing here is on the path of a desktop request.
+// The TokensAPI model list, for the console's 模型管理 only: GET <site>/v1/models with the Key it is
+// handed (MARKET_MODELS_API_KEY from .env, or the Key saved in the console; services/model-policy.js
+// chooses). The site is the one the organization integration talks to, so the market never sends a
+// credential anywhere else. Nothing here is on the path of a desktop request.
 const ORIGINS = new Set(['https://tokensapi.ai', 'https://dev.tokensapi.ai'])
 const MAX_BYTES = 2 * 1024 * 1024
 const MAX_MODELS = 5000
@@ -10,12 +10,14 @@ export class ModelListError extends Error {
   constructor(code) { super('TokensAPI model list unavailable'); this.code = code }
 }
 
+export const MODELS_KEY = /^sk-\S{1,509}$/u
+
 export function createTokensApiModels(env, fetchImpl = globalThis.fetch.bind(globalThis)) {
   const base = env.MARKET_ORGANIZATIONS_BASE_URL
-  const key = typeof env.MARKET_MODELS_API_KEY === 'string' ? env.MARKET_MODELS_API_KEY.trim() : ''
-  if (!ORIGINS.has(base) || !/^sk-\S{1,509}$/u.test(key)) return null
+  if (!ORIGINS.has(base)) return null
   return {
-    async listModels() {
+    async listModels(key) {
+      if (typeof key !== 'string' || !MODELS_KEY.test(key)) throw new ModelListError('KEY_FORMAT')
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000)
       try {
         const response = await fetchImpl(base + '/v1/models', { method: 'GET', redirect: 'manual', signal: controller.signal,

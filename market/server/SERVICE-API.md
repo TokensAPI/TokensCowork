@@ -118,6 +118,7 @@
 | GET | `/app-releases/:version/info` | ✗ |
 | GET | `/model-policy?organization=` | ✗ |
 | POST | `/model-policy/rules` | ✗ |
+| PUT / DELETE | `/model-policy/key` | ✗ |
 | PATCH / DELETE | `/model-policy/rules/:ruleId` | ✗ |
 | GET | `/audit` | ✗ |
 | GET | `/npm-package?name=&registry=&version=` | ✗ |
@@ -541,10 +542,12 @@ TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/model-policy?organization=<组织号>` | `{ organizationId, organizationName, updatedAt, rules, overrides, models }`。`rules` 为全局规则，`overrides` 为该组织的规则（不带 `organization` 时为空），每条 `{ id, organizationId, pattern, visible, note, updatedAt, updatedBy }`（`updatedBy` 为 `root:<id>`，初始规则为 `migration`）。`models` 为 `{ available, message, items }`：`items` 是 TokensAPI `/v1/models` 的全部模型，每项 `{ id, name, visible, rule, switchable }`，`visible` 是合并后的最终状态，`rule` 是决定它的规则 `{ id, pattern, organizationId }`（没有命中为 `null`），`switchable` 表示名字能写成精确规则。模型列表用服务端 `.env` 的 `MARKET_MODELS_API_KEY` 向 `MARKET_ORGANIZATIONS_BASE_URL` 取，进程内缓存 1 分钟；未配置或取不到时 `available: false`、`message` 说明原因，只给规则。组织未登记 `404` |
+| GET | `/model-policy?organization=<组织号>` | `{ organizationId, organizationName, updatedAt, rules, overrides, models }`。`rules` 为全局规则，`overrides` 为该组织的规则（不带 `organization` 时为空），每条 `{ id, organizationId, pattern, visible, note, updatedAt, updatedBy }`（`updatedBy` 为 `root:<id>`，初始规则为 `migration`）。`models` 为 `{ available, message, items }`：`items` 是 TokensAPI `/v1/models` 的全部模型，每项 `{ id, name, visible, rule, switchable }`，`visible` 是合并后的最终状态，`rule` 是决定它的规则 `{ id, pattern, organizationId }`（没有命中为 `null`），`switchable` 表示名字能写成精确规则。模型列表用下面的 Key 向 `MARKET_ORGANIZATIONS_BASE_URL` 的 `/v1/models` 取，按 Key 在进程内缓存 1 分钟（换 Key 立即生效）；没有 Key 或取不到时 `available: false`、`message` 说明原因，只给规则。`key` 为 `{ source, hint, updatedAt, updatedBy, encryptionReady }`：`source` 为 `env`（服务器 `.env` 的 `MARKET_MODELS_API_KEY`，优先，后台只读）、`console`（后台保存的）或 `null`（未设置），`hint` 形如 `sk-…abcd`；Key 本身从不返回。组织未登记 `404` |
 | POST | `/model-policy/rules` | `{ pattern, visible, organizationId?, note? }` → `{ ok, rule }`。pattern 先去空格、转小写再校验，不合规 `400`；`organizationId` 省略或 `null` 为全局；同一范围内 pattern 重复 `409`；备注最多 200 字 |
 | PATCH | `/model-policy/rules/:ruleId` | `{ visible?, note? }` → `{ ok, rule }`，至少给一个；pattern 和范围不能改（删掉重建） |
 | DELETE | `/model-policy/rules/:ruleId` | `{ ok }` |
+| PUT | `/model-policy/key` | `{ key }` → `{ ok, key }`（`key` 同上，为状态而非 Key）。设置读取模型列表用的 TokensAPI Key：格式须为 `sk-` 开头、无空格（`400`）；先用它调 TokensAPI `/v1/models`，被拒（401/403）`400`、连不上或超时 `502`，都不保存；成功后用 `MARKET_KEY_ENCRYPTION_SECRET` 加密存入（迁移 `018-model-policy-key.sql`，单行，另存指纹、`sk-…` 末四位提示、更新时间与更新人）。服务器已配置 `MARKET_MODELS_API_KEY` 时 `409`；未配置加密密钥 `503`。操作记录 `model-key.updated`，目标 `models`，不含 Key 与提示 |
+| DELETE | `/model-policy/key` | `{ ok, key }`：清除后台保存的 Key（服务器 `.env` 的不受影响），操作记录 `model-key.cleared`；没有保存时 `404` |
 
 后台页面上的「一键切换」就是在当前查看的范围（全局或所选组织）写一条该模型的精确规则：已有同名精确规则则 PATCH，没有则 POST。
 

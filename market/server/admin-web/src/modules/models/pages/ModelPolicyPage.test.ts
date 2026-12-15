@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import ModelPolicyPage from '@/modules/models/pages/ModelPolicyPage.vue'
-import { listedRules, switchPlan, editorText, type ModelPolicy, type ModelRule, type PolicyModel } from '@/modules/models/modelPolicy'
+import { keyStatus, listedRules, switchPlan, editorText, type ModelPolicy, type ModelsKey, type ModelRule, type PolicyModel } from '@/modules/models/modelPolicy'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { notify, toast } from '@/core/feedback'
@@ -11,9 +11,10 @@ import { answer, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core
 const rule = (fields: Partial<ModelRule>): ModelRule => ({ id: 1, organizationId: null, pattern: 'claude-*', visible: false, note: '', updatedAt: 1, updatedBy: 'migration', ...fields })
 const model = (fields: Partial<PolicyModel>): PolicyModel => ({ id: 'deepseek-v4', name: 'deepseek-v4', visible: true, rule: null, switchable: true, ...fields })
 const GLOBAL = [rule({ id: 1, pattern: 'claude-*' }), rule({ id: 2, pattern: 'codex*' }), rule({ id: 3, pattern: 'gpt-*' })]
+const KEY: ModelsKey = { source: 'console', hint: 'sk-…abcd', updatedAt: 1, updatedBy: 'root:token', encryptionReady: true }
 function policy(fields: Partial<ModelPolicy> = {}): ModelPolicy {
   return {
-    organizationId: null, organizationName: null, updatedAt: 1, rules: GLOBAL, overrides: [],
+    organizationId: null, organizationName: null, updatedAt: 1, rules: GLOBAL, overrides: [], key: KEY,
     models: { available: true, message: null, items: [
       model({ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5', visible: false, rule: { id: 1, pattern: 'claude-*', organizationId: null } }),
       model({ id: 'deepseek-v4' }),
@@ -82,11 +83,14 @@ describe('the 模型管理 page', () => {
   })
 
   it('without the TokensAPI model list, shows the rules and why', async () => {
-    market(() => policy({ models: { available: false, message: '未配置 TokensAPI 模型列表（MARKET_MODELS_API_KEY），只显示规则。', items: [] } }))
+    const message = '未设置读取模型列表的 TokensAPI Key，只显示规则；请在本页「读取模型列表的 TokensAPI Key」里设置。'
+    market(() => policy({ key: { ...KEY, source: null, hint: null, updatedAt: null, updatedBy: null }, models: { available: false, message, items: [] } }))
     const page = mountPage()
     await settle()
     expect(tables(page)).toHaveLength(1)
-    expect(page.find('.models-unavailable').text()).toBe('未配置 TokensAPI 模型列表（MARKET_MODELS_API_KEY），只显示规则。')
+    expect(page.find('.models-unavailable').text()).toBe(message)
+    expect(page.find('.models-key-status').text()).toBe('未设置')
+    expect(page.find('.models-key-clear').exists()).toBe(false)
   })
 
   it('one click on a model writes an exact rule and reads the page again', async () => {
@@ -153,6 +157,64 @@ describe('the 模型管理 page', () => {
     expect(rows(page, 0, 3)).toEqual([['claude-*前缀', '显示', '本组织'], ['claude-*前缀', '隐藏', '全局（已被本组织替换）'], ['codex*前缀', '隐藏', '全局'], ['gpt-*前缀', '隐藏', '全局']])
     expect(button(page, 'claude-* 改为隐藏').exists()).toBe(true)
     expect(button(page, 'gpt-* 改为显示').exists()).toBe(false)
-    expect(page.find('.card-title').text()).toBe('规则 · Seven #7')
+    expect(page.find('section[aria-label="规则"] .card-title').text()).toBe('规则 · Seven #7')
+  })
+
+  it('shows where the model-list Key comes from: unset, the console\'s (with its hint and when), or the server\'s, read-only', () => {
+    expect([keyStatus({ ...KEY, source: null, hint: null }), keyStatus(KEY), keyStatus({ ...KEY, source: 'env', hint: 'sk-…wxyz' })])
+      .toEqual(['未设置', '控制台设置 sk-…abcd', '来自服务器配置 sk-…wxyz'])
+  })
+
+  it('saves a Key (sent once, the field emptied), shows a refusal under the field, and clears only once confirmed', async () => {
+    const { calls } = market(() => policy(), (path, init) => {
+      if (path === '/api/v1/model-policy/key' && init.method === 'PUT') {
+        const sent = JSON.parse(String(init.body)).key
+        return sent === 'sk-rejected' ? { status: 400, body: { error: 'TokensAPI 拒绝了这个 Key（401），未保存；请检查 Key 是否正确、是否已停用' } } : { body: { ok: true, key: KEY } }
+      }
+    })
+    const page = mountPage()
+    await settle()
+    expect(page.find('.models-key-status').text()).toBe('控制台设置 sk-…abcd')
+    const input = page.find('#models-key')
+    expect(input.attributes('type')).toBe('password')
+    // The form is checked here before anything is sent.
+    await input.setValue('abc')
+    await page.find('.models-key form').trigger('submit')
+    await settle()
+    expect(page.find('.models-key output[role="alert"]').text()).toBe('API Key 应以 sk- 开头，不含空格')
+    await input.setValue('sk-rejected')
+    await page.find('.models-key form').trigger('submit')
+    await settle()
+    expect(page.find('.models-key output[role="alert"]').text()).toBe('TokensAPI 拒绝了这个 Key（401），未保存；请检查 Key 是否正确、是否已停用')
+    await input.setValue('  sk-new-key  ')
+    await page.find('.models-key form').trigger('submit')
+    await settle()
+    expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([{ key: 'sk-rejected' }, { key: 'sk-new-key' }])
+    expect((page.find('#models-key').element as HTMLInputElement).value).toBe('')
+    expect(toast).toMatchObject({ kind: 'success', message: 'Key 已保存，模型列表已按新 Key 读取。' })
+    await page.find('.models-key-clear').trigger('click')
+    await settle()
+    await answer(page, false)
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+    await page.find('.models-key-clear').trigger('click')
+    await settle()
+    await answer(page, true)
+    expect(calls.filter((call) => call.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/v1/model-policy/key', body: undefined }])
+  })
+
+  it('a Key from the server\'s .env is shown read-only, and without an encryption secret nothing can be saved', async () => {
+    let current = policy({ key: { source: 'env', hint: 'sk-…wxyz', updatedAt: null, updatedBy: null, encryptionReady: true } })
+    market(() => current)
+    let page = mountPage()
+    await settle()
+    expect(page.find('.models-key-status').text()).toBe('来自服务器配置 sk-…wxyz')
+    expect(page.find('.models-key form').exists()).toBe(false)
+    expect(page.find('.models-key').text()).toContain('以服务器配置为准，这里只读')
+    wrapper!.unmount()
+    current = policy({ key: { source: null, hint: null, updatedAt: null, updatedBy: null, encryptionReady: false } })
+    page = mountPage()
+    await settle()
+    expect(page.find('.models-key-save').attributes('disabled')).toBeDefined()
+    expect(page.find('.models-key').text()).toContain('MARKET_KEY_ENCRYPTION_SECRET')
   })
 })

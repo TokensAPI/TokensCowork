@@ -2,7 +2,9 @@ import { auditStatements } from './audit.js'
 import { callerOrganization } from './access.js'
 import { invalid } from './plugins.js'
 import { validOrganizationId } from './organizations.js'
-import { createTokensApiModels } from '../integrations/tokensapi-models.js'
+import { createTokensApiModels, MODELS_KEY } from '../integrations/tokensapi-models.js'
+import { fingerprint } from '../security/key-fingerprint.js'
+import { sealKey, openKey } from '../security/key-vault.js'
 
 /**
  * Which TokensAPI models TokensCowork shows (T0142; the contract the model plugin shares is
@@ -83,27 +85,94 @@ export async function publicModelPolicy(request, env) {
 }
 
 /* ── The TokensAPI model list, for the console ───────────────────────── */
+// The Key it is read with: MARKET_MODELS_API_KEY from .env when set, else the one saved in the console
+// (migration 018), sealed with MARKET_KEY_ENCRYPTION_SECRET. Its value never leaves this file; the
+// console sees where it comes from and a hint (sk-…abcd).
+const KEY_SEAL = 'model-policy'
+const NO_KEY_MESSAGE = '未设置读取模型列表的 TokensAPI Key，只显示规则；请在本页「读取模型列表的 TokensAPI Key」里设置。'
+export const keyHint = key => `sk-…${key.slice(-4)}`
+async function modelsKey(env) {
+  const configured = typeof env.MARKET_MODELS_API_KEY === 'string' ? env.MARKET_MODELS_API_KEY.trim() : ''
+  if (configured) return { source: 'env', key: configured, hint: keyHint(configured), updatedAt: null, updatedBy: null }
+  const row = await env.MARKET_DB.prepare('SELECT * FROM model_policy_key WHERE id=1').first()
+  if (!row) return { source: null, key: null, hint: null, updatedAt: null, updatedBy: null }
+  let key = null
+  try { key = await openKey(row.encrypted_value, KEY_SEAL, row.fingerprint, env) } catch {}
+  return { source: 'console', key, hint: row.hint, updatedAt: row.updated_at, updatedBy: row.updated_by }
+}
+const keyView = (env, current) => ({
+  source: current.source, hint: current.hint, updatedAt: current.updatedAt, updatedBy: current.updatedBy,
+  encryptionReady: Boolean(env.MARKET_KEY_ENCRYPTION_SECRET),
+})
+const modelSource = env => env.MARKET_MODELS ?? createTokensApiModels(env)
+
 const modelCache = new WeakMap()
 const MODEL_ERRORS = {
   TIMEOUT: 'TokensAPI 模型列表请求超时', TRANSPORT: 'TokensAPI 模型列表请求失败', INVALID_JSON: 'TokensAPI 模型列表格式无效',
-  INVALID_RESPONSE: 'TokensAPI 模型列表格式无效', TOO_LARGE: 'TokensAPI 模型列表过大',
+  INVALID_RESPONSE: 'TokensAPI 模型列表格式无效', TOO_LARGE: 'TokensAPI 模型列表过大', KEY_FORMAT: 'Key 格式无效',
 }
-// { ids } or { ids: null, message } -- the page then shows the rules alone. A list is kept a
-// minute per process; a failure is not kept.
-async function tokensApiModels(env) {
-  const source = env.MARKET_MODELS ?? createTokensApiModels(env)
-  if (typeof source?.listModels !== 'function') return { ids: null, message: '未配置 TokensAPI 模型列表（MARKET_MODELS_API_KEY），只显示规则。' }
+const failureText = error => {
+  const code = String(error?.code ?? '')
+  if (code === 'HTTP_401' || code === 'HTTP_403') return `TokensAPI 拒绝了这个 Key（${code.slice(5)}）`
+  return /^HTTP_\d{3}$/u.test(code) ? `TokensAPI 模型列表返回 ${code.slice(5)}` : MODEL_ERRORS[code] ?? 'TokensAPI 模型列表暂不可用'
+}
+// { ids } or { ids: null, message } -- the page then shows the rules alone. A list is kept a minute
+// per process and per Key (by fingerprint), so a new Key is read at once; a failure is not kept.
+async function tokensApiModels(env, current) {
+  const source = modelSource(env)
+  if (typeof source?.listModels !== 'function') return { ids: null, message: '未配置 TokensAPI 地址（MARKET_ORGANIZATIONS_BASE_URL），只显示规则。' }
+  if (!current.source) return { ids: null, message: NO_KEY_MESSAGE }
+  if (!current.key) return { ids: null, message: '控制台保存的 Key 无法解密（加密密钥已更换或未配置），只显示规则；请重新设置。' }
+  const id = await fingerprint(current.key, env.MARKET_HMAC_SECRET)
   const cached = modelCache.get(env)
-  if (cached && cached.source === source && cached.expires > Date.now()) return { ids: cached.ids, message: null }
+  if (cached && cached.source === source && cached.id === id && cached.expires > Date.now()) return { ids: cached.ids, message: null }
   try {
-    const ids = await source.listModels()
-    modelCache.set(env, { source, ids, expires: Date.now() + MODELS_TTL })
+    const ids = await source.listModels(current.key)
+    modelCache.set(env, { source, id, ids, expires: Date.now() + MODELS_TTL })
     return { ids, message: null }
   } catch (error) {
-    const code = String(error?.code ?? '')
-    const reason = /^HTTP_\d{3}$/u.test(code) ? `TokensAPI 模型列表返回 ${code.slice(5)}` : MODEL_ERRORS[code] ?? 'TokensAPI 模型列表暂不可用'
-    return { ids: null, message: `${reason}，只显示规则。` }
+    return { ids: null, message: `${failureText(error)}，只显示规则。` }
   }
+}
+
+/**
+ * PUT /api/v1/model-policy/key {key}: saves the Key the console reads the model list with, once
+ * TokensAPI has answered /v1/models with it. Refused while .env sets MARKET_MODELS_API_KEY.
+ */
+export async function setModelsKey(env, data, actor) {
+  const key = typeof data?.key === 'string' ? data.key.trim() : ''
+  if (!MODELS_KEY.test(key)) throw invalid('API Key 格式无效，应以 sk- 开头，不含空格')
+  if ((await modelsKey(env)).source === 'env') throw invalid('服务器已配置 MARKET_MODELS_API_KEY，以服务器配置为准，这里不能修改', 409)
+  if (!env.MARKET_KEY_ENCRYPTION_SECRET) throw invalid('未配置 Key 加密密钥（MARKET_KEY_ENCRYPTION_SECRET），无法保存', 503)
+  const source = modelSource(env)
+  if (typeof source?.listModels !== 'function') throw invalid('未配置 TokensAPI 地址（MARKET_ORGANIZATIONS_BASE_URL），无法校验 Key', 503)
+  let ids
+  try { ids = await source.listModels(key) } catch (error) {
+    const code = String(error?.code ?? '')
+    if (code === 'HTTP_401' || code === 'HTTP_403') throw invalid(`TokensAPI 拒绝了这个 Key（${code.slice(5)}），未保存；请检查 Key 是否正确、是否已停用`)
+    throw invalid(`暂时无法用这个 Key 读取 TokensAPI 模型列表（${failureText(error)}），未保存，请稍后再试`, 502)
+  }
+  const fp = await fingerprint(key, env.MARKET_HMAC_SECRET)
+  const at = Date.now()
+  await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare(`INSERT INTO model_policy_key(id,encrypted_value,fingerprint,hint,updated_at,updated_by) VALUES(1,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET encrypted_value=excluded.encrypted_value,fingerprint=excluded.fingerprint,hint=excluded.hint,
+      updated_at=excluded.updated_at,updated_by=excluded.updated_by`)
+      .bind(await sealKey(key, KEY_SEAL, fp, env), fp, keyHint(key), at, updatedBy(actor)),
+    ...auditStatements(env, 'model-key.updated', 'models', {}, actor),
+  ])
+  modelCache.set(env, { source, id: fp, ids, expires: Date.now() + MODELS_TTL })
+  return { ok: true, key: keyView(env, await modelsKey(env)) }
+}
+
+/** DELETE /api/v1/model-policy/key: forgets the console's Key (.env's, if any, is untouched). */
+export async function clearModelsKey(env, actor) {
+  if (!await env.MARKET_DB.prepare('SELECT 1 AS hit FROM model_policy_key WHERE id=1').first()) throw invalid('控制台没有保存 Key', 404)
+  await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare('DELETE FROM model_policy_key WHERE id=1'),
+    ...auditStatements(env, 'model-key.cleared', 'models', {}, actor),
+  ])
+  return { ok: true, key: keyView(env, await modelsKey(env)) }
 }
 
 /* ── The console ─────────────────────────────────────────────────────── */
@@ -127,13 +196,14 @@ function organizationParam(url) {
 export async function modelPolicyView(env, url) {
   const organizationId = organizationParam(url)
   const organization = organizationId ? await organizationRow(env, organizationId) : null
+  const current = await modelsKey(env)
   const [rules, overrides, at, models] = await Promise.all([
-    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [], changedAt(env, organizationId), tokensApiModels(env),
+    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [], changedAt(env, organizationId), tokensApiModels(env, current),
   ])
   const merged = mergeRules(rules, overrides)
   return {
     organizationId, organizationName: organization?.name ?? null,
-    updatedAt: at, rules, overrides,
+    updatedAt: at, rules, overrides, key: keyView(env, current),
     models: {
       available: models.ids !== null, message: models.message,
       items: (models.ids ?? []).map(id => {

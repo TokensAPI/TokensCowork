@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
@@ -9,7 +9,7 @@ import { ElButton, ElInput, ElRadio, ElRadioGroup, ElTableColumn } from '@/core/
 import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
-import { editorText, isPrefix, listedRules, PATTERN, switchPlan, type ListedRule, type ModelPolicy, type PolicyModel } from '../modelPolicy'
+import { editorText, isPrefix, keyStatus, listedRules, PATTERN, switchPlan, type ListedRule, type ModelPolicy, type PolicyModel } from '../modelPolicy'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
@@ -78,6 +78,41 @@ async function switchModel(model: PolicyModel) {
   }
 }
 
+// ── The Key the model list is read with ─────────────────────────────────
+// Saved only after TokensAPI accepted it, sealed on the server; the page sees its hint, never the Key.
+const key = computed(() => data.value?.key ?? null)
+const keyForm = reactive({ value: '', pending: false, error: '' })
+watch(() => keyForm.value, () => (keyForm.error = ''))
+const keyMeta = computed(() => {
+  const current = key.value
+  if (!current || current.source !== 'console' || current.updatedAt === null) return ''
+  return `更新于 ${formatTime(current.updatedAt)} · ${editorText(current.updatedBy ?? '')}`
+})
+const keyLocked = computed(() => !key.value || key.value.source === 'env' || !key.value.encryptionReady)
+async function saveKey() {
+  const value = keyForm.value.trim()
+  keyForm.error = /^sk-\S{1,509}$/u.test(value) ? '' : 'API Key 应以 sk- 开头，不含空格'
+  if (keyForm.error || keyForm.pending) return
+  keyForm.pending = true
+  const ok = await runAction(() => request('/api/v1/model-policy/key', { key: value }, 'PUT'),
+    { onError: (message, cause) => { if (!(cause instanceof ApiError && cause.status === 401)) keyForm.error = message } })
+  keyForm.pending = false
+  if (!ok) return
+  keyForm.value = ''
+  await reload('Key 已保存，模型列表已按新 Key 读取。')
+}
+async function clearKey() {
+  const confirmed = await confirmAction({
+    title: '清除读取模型列表的 Key？', ok: '清除 Key',
+    text: '清除后本页只显示规则，不再列出 TokensAPI 的模型；已有的规则和桌面端拿到的规则都不受影响。',
+  })
+  if (!confirmed) return
+  keyForm.pending = true
+  const ok = await runAction(() => request('/api/v1/model-policy/key', undefined, 'DELETE'))
+  keyForm.pending = false
+  if (ok) await reload('Key 已清除。')
+}
+
 // ── Rules ───────────────────────────────────────────────────────────────
 const scopeLabel = (rule: ListedRule) => (rule.scope === 'organization' ? '本组织' : '全局')
 const editable = (rule: ListedRule) => (rule.scope === 'organization') === (scoped.value !== null)
@@ -141,6 +176,27 @@ const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run:
         规则改完，用户刷新模型列表后生效（约 1 分钟内）；只对支持此功能的模型插件版本生效。
         精确模型名优先于前缀，前缀越长越优先；组织规则替换同名的全局规则。不能对话的模型（向量、语音、生图等）插件始终隐藏，不受这里控制。
       </div>
+      <section v-if="key" class="card models-key" aria-labelledby="models-key-title">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <h3 id="models-key-title" class="card-title mb-0">读取模型列表的 TokensAPI Key</h3>
+            <span :class="['badge', key.source ? 'bg-green-lt' : 'bg-secondary-lt', 'models-key-status']">{{ keyStatus(key) }}</span>
+            <span v-if="keyMeta" class="text-secondary small">{{ keyMeta }}</span>
+          </div>
+          <p v-if="key.source === 'env'" class="text-secondary small mb-0 mt-2">由服务器 .env 的 MARKET_MODELS_API_KEY 提供，以服务器配置为准，这里只读。</p>
+          <template v-else>
+            <form class="d-flex flex-wrap align-items-center gap-2 mt-3" novalidate @submit.prevent="saveKey">
+              <ElInput id="models-key" v-model="keyForm.value" class="models-key-input" type="password" show-password autocomplete="off" spellcheck="false" maxlength="512"
+                :placeholder="key.source === 'console' ? '输入新的 Key 替换' : 'sk-…'" aria-label="读取模型列表的 TokensAPI Key" :disabled="keyLocked || keyForm.pending" />
+              <ElButton type="primary" native-type="submit" class="models-key-save" :loading="keyForm.pending" :disabled="keyLocked">保存</ElButton>
+              <ElButton v-if="key.source === 'console'" class="models-key-clear" :disabled="keyForm.pending" @click="clearKey">清除</ElButton>
+            </form>
+            <output v-if="keyForm.error" class="d-block text-danger small mt-2" role="alert">{{ keyForm.error }}</output>
+            <div v-if="!key.encryptionReady" class="text-danger small mt-2">服务器未配置 Key 加密密钥（MARKET_KEY_ENCRYPTION_SECRET），不能在这里保存。</div>
+            <div class="text-secondary small mt-2">只用来读取 TokensAPI 的模型列表。保存前先向 TokensAPI 校验，加密保存，之后只显示末四位。</div>
+          </template>
+        </div>
+      </section>
       <div class="d-flex flex-wrap align-items-center gap-2 policy-scope">
         <span class="text-secondary">查看与编辑：</span>
         <RemoteSelect v-model="organizationId" class="policy-scope-select" label="选择组织，查看和编辑该组织的覆盖规则" placeholder="全局规则"

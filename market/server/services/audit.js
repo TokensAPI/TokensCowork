@@ -80,6 +80,9 @@ const ACTIONS = {
   'model-rule.created': [MODEL_RULE, d => ({ visible: d.visible === true })],
   'model-rule.updated': [MODEL_RULE, d => ({ visible: d.visible === true })],
   'model-rule.deleted': [MODEL_RULE, d => ({ visible: d.visible === true })],
+  // The Key 模型管理 reads the model list with, saved or cleared in the console; never its value or hint.
+  'model-key.updated': [/^models$/u, () => ({})],
+  'model-key.cleared': [/^models$/u, () => ({})],
 }
 // The platform administrator is the default for call sites with no principal to hand.
 export const ROOT_ACTOR = Object.freeze({ kind: 'root', id: 'token', organizationId: null })

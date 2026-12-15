@@ -783,6 +783,9 @@ tr[aria-busy="true"] {
 .policy-model-search {
   width: min(14rem, 100%);
 }
+.models-key-input {
+  width: min(24rem, 100%);
+}
 /* 更新说明's plugin picker leaves room for the link beside it on a wide screen. */
 .remote-select.notes-plugin {
   width: min(28rem, 100%);

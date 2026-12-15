@@ -177,8 +177,12 @@ async function fixtureEnvironment() {
       },
       listOrganizations: async () => organizations.map(org => ({ ...org })),
     },
-    // 模型管理's TokensAPI model list: fictional ids in the /v1/models shape, never fetched.
-    MARKET_MODELS: { listModels: async () => [...DEMO_MODELS] },
+    // 模型管理's TokensAPI model list: fictional ids in the /v1/models shape, never fetched. Only a
+    // fictional Key starting sk-demo is accepted; any other is refused as TokensAPI would (401).
+    MARKET_MODELS: { listModels: async key => {
+      if (!String(key).startsWith('sk-demo')) throw Object.assign(new Error('fixture TokensAPI refused the Key'), { code: 'HTTP_401' })
+      return [...DEMO_MODELS]
+    } },
     MARKET_DB: store,
     ASSETS: createAssets(root),
   }
@@ -508,6 +512,9 @@ async function smoke() {
     const modelPolicy = await call('/v1/model-policy')
     assert.equal(modelPolicy.headers.get('cache-control'), 'private, max-age=60')
     assert.deepEqual((await modelPolicy.json()).rules.map(rule => rule.pattern), ['claude-*', 'codex*', 'gpt-*'])
+    assert.equal((await read('/api/v1/model-policy', undefined, cookie)).models.available, false)
+    assert.equal((await call('/api/v1/model-policy/key', { key: 'sk-not-demo' }, cookie)).status, 400)
+    assert.equal((await read('/api/v1/model-policy/key', { key: 'sk-demo-models' }, cookie)).key.hint, 'sk-…dels')
     assert.equal((await read('/api/v1/model-policy', undefined, cookie)).models.items.length, DEMO_MODELS.length)
     assert.equal((await call('/server/services/auth.js')).status, 404)
     await assert.rejects(globalThis.fetch('https://tokensapi.ai/api/organizations/all'), /External network/u)

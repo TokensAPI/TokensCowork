@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import worker from '../_worker.js'
 import { decidingRule, mergeRules, normalizePattern, PATTERN } from '../services/model-policy.js'
 import { createTokensApiModels, parseModels } from '../integrations/tokensapi-models.js'
+import { fingerprint } from '../security/key-fingerprint.js'
 
 // Which TokensAPI models TokensCowork shows (T0142): the public answer the model plugin reads, and
 // the console's rules. Fixtures only; TokensAPI is a stand-in and its model list is injected.
@@ -19,7 +20,7 @@ function fixture(t) {
   let lookups = 0
   const wrap = (sql, values = []) => ({ bind: (...v) => wrap(sql, v), first: async () => db.prepare(sql).get(...values), all: async () => ({ results: db.prepare(sql).all(...values) }), run: async () => db.prepare(sql).run(...values) })
   const env = {
-    MARKET_ADMIN_TOKEN: 'admin-secret', MARKET_HMAC_SECRET: 'separate-secret',
+    MARKET_ADMIN_TOKEN: 'admin-secret', MARKET_HMAC_SECRET: 'separate-secret', MARKET_KEY_ENCRYPTION_SECRET: 'vault-secret',
     MARKET_DB: { prepare: wrap, batch: async statements => { db.exec('BEGIN'); try { const r = []; for (const s of statements) r.push(await s.run()); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } } },
     MARKET_ORGANIZATIONS: {
       resolveIdentity: async key => {
@@ -105,6 +106,7 @@ test('an organization\'s Key gets its overrides; no Key, an unknown, disabled or
 
 test('the console sees every TokensAPI model with its state and the rule that decided it', async t => {
   const { env, admin } = fixture(t)
+  env.MARKET_MODELS_API_KEY = 'sk-env-models'
   await admin('/model-policy/rules', { pattern: 'claude-sonnet-5-5', visible: true, note: '开放试用' })
   await admin('/model-policy/rules', { organizationId: 7, pattern: 'gpt-5', visible: true })
   const global = await (await admin('/model-policy')).json()
@@ -123,7 +125,7 @@ test('the console sees every TokensAPI model with its state and the rule that de
   env.MARKET_MODELS = undefined
   const bare = await (await admin('/model-policy')).json()
   assert.deepEqual([bare.models.available, bare.models.items, bare.rules.length], [false, [], 4])
-  assert.match(bare.models.message, /MARKET_MODELS_API_KEY/u)
+  assert.match(bare.models.message, /MARKET_ORGANIZATIONS_BASE_URL/u)
   env.MARKET_MODELS = { listModels: async () => { throw Object.assign(new Error('x'), { code: 'HTTP_502' }) } }
   assert.equal((await (await admin('/model-policy')).json()).models.message, 'TokensAPI 模型列表返回 502，只显示规则。')
 })
@@ -171,26 +173,91 @@ test('only the platform administrator manages rules; an organization administrat
   const cookie = login.headers.get('set-cookie').split(';')[0]
   const before = db.prepare('SELECT COUNT(*) AS n FROM model_policy_rules').get().n
   for (const [path, method, data] of [['/model-policy', 'GET'], ['/model-policy?organization=7', 'GET'],
-    ['/model-policy/rules', 'POST', { organizationId: 7, pattern: 'gpt-*', visible: true }], ['/model-policy/rules/1', 'PATCH', { visible: true }], ['/model-policy/rules/1', 'DELETE']]) {
+    ['/model-policy/rules', 'POST', { organizationId: 7, pattern: 'gpt-*', visible: true }], ['/model-policy/rules/1', 'PATCH', { visible: true }], ['/model-policy/rules/1', 'DELETE'],
+    ['/model-policy/key', 'PUT', { key: 'sk-good' }], ['/model-policy/key', 'DELETE']]) {
     assert.equal((await call('/api/v1' + path, { cookie, method, data })).status, 403, `${method} ${path}`)
     assert.equal((await call('/api/v1' + path, { method, data })).status, 401, `${method} ${path}`)
     assert.equal((await call('/api/v1' + path, { key: 'sk-seven', method, data })).status, 401, `${method} ${path}`)
   }
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_rules').get().n, before)
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'model-rule.%'").get().n, 0)
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'model-%'").get().n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_key').get().n, 0)
 })
 
-test('the TokensAPI model list: the configured Key, only to a TokensAPI site, ids in the OpenAI shape', async () => {
-  assert.equal(createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://tokensapi.ai' }), null)
-  assert.equal(createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://evil.example', MARKET_MODELS_API_KEY: 'sk-x' }), null)
+test('the model-list Key: saved sealed from the console once TokensAPI accepts it, never shown again; .env comes first', async t => {
+  const { db, env, admin } = fixture(t)
+  const asked = []
+  env.MARKET_MODELS = { listModels: async key => {
+    asked.push(key)
+    if (key === 'sk-bad') throw Object.assign(new Error('x'), { code: 'HTTP_401' })
+    if (key === 'sk-down') throw Object.assign(new Error('x'), { code: 'TIMEOUT' })
+    return key === 'sk-other' ? ['other-model'] : ['claude-opus-5', 'deepseek-v4']
+  } }
+  const view = async () => (await (await admin('/model-policy')).json())
+  const put = key => admin('/model-policy/key', { key }, 'PUT')
+  let page = await view()
+  assert.deepEqual(page.key, { source: null, hint: null, updatedAt: null, updatedBy: null, encryptionReady: true })
+  assert.deepEqual([page.models.available, page.models.message], [false, '未设置读取模型列表的 TokensAPI Key，只显示规则；请在本页「读取模型列表的 TokensAPI Key」里设置。'])
+  assert.deepEqual(asked, [])
+  // Refused before anything is stored: the wrong form, a Key TokensAPI rejects, TokensAPI unreachable.
+  for (const [key, status, message] of [['abc', 400, /应以 sk- 开头/u], ['sk-has space', 400, /应以 sk- 开头/u], ['sk-bad', 400, /TokensAPI 拒绝了这个 Key（401），未保存/u],
+    ['sk-down', 502, /暂时无法用这个 Key 读取 TokensAPI 模型列表（TokensAPI 模型列表请求超时），未保存/u]]) {
+    const response = await put(key)
+    assert.equal(response.status, status, key)
+    assert.match((await response.json()).error, message, key)
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_key').get().n, 0)
+  // Saved: sealed, its fingerprint and hint kept; the answer names the hint, never the Key.
+  const saved = await put('  sk-good-models-abcd  ')
+  assert.equal(saved.status, 200)
+  const savedText = await saved.text()
+  assert.ok(!savedText.includes('sk-good-models'))
+  assert.deepEqual(JSON.parse(savedText).key.source, 'console')
+  const row = db.prepare('SELECT * FROM model_policy_key').get()
+  assert.deepEqual([row.hint, row.fingerprint, row.updated_by], ['sk-…abcd', await fingerprint('sk-good-models-abcd', 'separate-secret'), 'root:token'])
+  assert.ok(!row.encrypted_value.includes('sk-good'))
+  const raw = await (await admin('/model-policy')).text()
+  assert.ok(!raw.includes('sk-good-models'))
+  page = JSON.parse(raw)
+  assert.deepEqual([page.key.source, page.key.hint, page.key.updatedBy, page.models.available], ['console', 'sk-…abcd', 'root:token', true])
+  assert.deepEqual(page.models.items.map(item => item.id), ['claude-opus-5', 'deepseek-v4'])
+  // A new Key is read at once, not after the minute the list is kept.
+  assert.equal((await put('sk-other')).status, 200)
+  assert.deepEqual((await view()).models.items.map(item => item.id), ['other-model'])
+  assert.equal(asked.at(-1), 'sk-other')
+  // .env's MARKET_MODELS_API_KEY comes first, read-only here.
+  env.MARKET_MODELS_API_KEY = 'sk-from-env-wxyz'
+  page = await view()
+  assert.deepEqual([page.key.source, page.key.hint, page.models.items.map(item => item.id)], ['env', 'sk-…wxyz', ['claude-opus-5', 'deepseek-v4']])
+  assert.equal(asked.at(-1), 'sk-from-env-wxyz')
+  assert.equal((await put('sk-good')).status, 409)
+  delete env.MARKET_MODELS_API_KEY
+  // A Key that no longer opens (the encryption secret changed) is said so; saving needs the secret.
+  env.MARKET_KEY_ENCRYPTION_SECRET = 'rotated'
+  assert.match((await view()).models.message, /无法解密/u)
+  delete env.MARKET_KEY_ENCRYPTION_SECRET
+  assert.equal((await put('sk-good')).status, 503)
+  assert.equal((await view()).key.encryptionReady, false)
+  env.MARKET_KEY_ENCRYPTION_SECRET = 'vault-secret'
+  // Cleared, once.
+  const cleared = await (await admin('/model-policy/key', undefined, 'DELETE')).json()
+  assert.deepEqual([cleared.ok, cleared.key.source], [true, null])
+  assert.equal((await admin('/model-policy/key', undefined, 'DELETE')).status, 404)
+  const audit = db.prepare("SELECT action,target,details FROM market_audit_events WHERE action LIKE 'model-key.%' ORDER BY id").all().map(r => [r.action, r.target, r.details])
+  assert.deepEqual(audit, [['model-key.updated', 'models', '{}'], ['model-key.updated', 'models', '{}'], ['model-key.cleared', 'models', '{}']])
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).match(/sk-(good|other|bad)|abcd/u))
+})
+
+test('the TokensAPI model list: the Key it is handed, only to a TokensAPI site, ids in the OpenAI shape', async () => {
+  assert.equal(createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://evil.example' }), null)
   const seen = []
-  const source = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://dev.tokensapi.ai', MARKET_MODELS_API_KEY: ' sk-models ' },
+  const source = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://dev.tokensapi.ai' },
     async (url, init) => { seen.push([url, init.headers.Authorization, init.redirect]); return Response.json({ object: 'list', data: [{ id: 'gpt-5' }, { id: 'deepseek-v4' }, { id: 'gpt-5' }] }) })
-  assert.deepEqual(await source.listModels(), ['gpt-5', 'deepseek-v4'])
+  assert.deepEqual(await source.listModels('sk-models'), ['gpt-5', 'deepseek-v4'])
   assert.deepEqual(seen, [['https://dev.tokensapi.ai/v1/models', 'Bearer sk-models', 'manual']])
-  const failing = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://tokensapi.ai', MARKET_MODELS_API_KEY: 'sk-models' },
-    async () => new Response('no', { status: 401 }))
-  await assert.rejects(failing.listModels(), error => error.code === 'HTTP_401')
+  await assert.rejects(source.listModels('not-a-key'), error => error.code === 'KEY_FORMAT')
+  const failing = createTokensApiModels({ MARKET_ORGANIZATIONS_BASE_URL: 'https://tokensapi.ai' }, async () => new Response('no', { status: 401 }))
+  await assert.rejects(failing.listModels('sk-models'), error => error.code === 'HTTP_401')
   for (const bad of [null, {}, { data: {} }, { data: [{ id: '' }] }, { data: [{ name: 'x' }] }])
     assert.throws(() => parseModels(bad), error => error.code === 'INVALID_RESPONSE', JSON.stringify(bad))
 })

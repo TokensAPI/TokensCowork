@@ -20,12 +20,21 @@ export interface PolicyModel {
   rule: { id: number; pattern: string; organizationId: number | null } | null
   switchable: boolean
 }
+/** The Key the model list is read with: where it comes from and its hint; never the Key itself. */
+export interface ModelsKey {
+  source: 'env' | 'console' | null
+  hint: string | null
+  updatedAt: number | null
+  updatedBy: string | null
+  encryptionReady: boolean
+}
 export interface ModelPolicy {
   organizationId: number | null
   organizationName: string | null
   updatedAt: number
   rules: ModelRule[]
   overrides: ModelRule[]
+  key: ModelsKey
   models: { available: boolean; message: string | null; items: PolicyModel[] }
 }
 /** A rule as the page lists it: where it comes from, and whether the organization replaced it. */
@@ -73,4 +82,11 @@ export function editorText(updatedBy: string) {
   const id = updatedBy.replace(/^root:/u, '')
   if (id.startsWith('tokensapi:')) return `平台管理员 · 用户 ${id.slice('tokensapi:'.length)}`
   return id === 'token' ? '平台管理员 · 口令' : '平台管理员'
+}
+
+/** The Key's state in a few words: 未设置, 来自服务器配置 sk-…wxyz, 控制台设置 sk-…abcd. */
+export function keyStatus(key: ModelsKey) {
+  if (key.source === 'env') return `来自服务器配置 ${key.hint ?? ''}`.trim()
+  if (key.source === 'console') return `控制台设置 ${key.hint ?? ''}`.trim()
+  return '未设置'
 }
