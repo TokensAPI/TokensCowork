@@ -970,8 +970,8 @@ pre code{white-space:pre-wrap}
 <article class="entry point" id="PL8" data-toc-target data-req="" data-flags="st-new">
 <h4><span class="pid">PL8</span><span class="etitle">连接中心：IM 机器人（微信、飞书、钉钉等）与应用授权</span><a class="anchor" href="#PL8" aria-label="链接到 PL8">#</a></h4>
 <div class="tags"><span class="tag st st-new">＋ 新增差异</span><span class="tag kind-product">产品决定</span></div>
-<dl class="facts"><div class="row"><dt>上游</dt><dd><p>上游开源项目 dsh-im，我们在它基础上做了产品定制。</p></dd></div><div class="row"><dt>我们</dt><dd><p>插件 @tokensapi/dsh-connect：统一管理 IM 机器人、飞书 / 钉钉个人账号授权。2.10.2 在新底座上所有渠道启动即失败；2.10.3 照搬上游修复（T0144）；正在整体同步上游为 2.11.0（T0145）。</p></dd></div><div class="row"><dt>原因</dt><dd><p>用户把助手接到微信、飞书等 IM 里用。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>持续跟随上游，产品定制保留。</p></dd></div>
-<div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-new">＋ 新增差异</span> 市场插件，不随安装包提供，用户从插件市场安装；实现与发布在插件自己的仓库。</p><p><b>实现在</b>：tokens_DshConnect_code</p><p class="note">依据：2026-12-15 实测（2.10.3）：微信能读出账号与状态，左栏一个图标，GitHub 为图标按钮；「应用授权」飞书应用身份与个人授权服务端验证通过。微信机器人登录已过期（stale-token），需用户重新扫码。整体同步上游后再按本条复测。</p></dd></div>
+<dl class="facts"><div class="row"><dt>上游</dt><dd><p>上游开源项目 dsh-im，我们在它基础上做了产品定制。</p></dd></div><div class="row"><dt>我们</dt><dd><p>插件 @tokensapi/dsh-connect：统一管理 IM 机器人、飞书 / 钉钉个人账号授权。2.10.2 在新底座上所有渠道启动即失败；2.10.3 照搬上游修复（T0144）；按用户决定整体同步上游为 2.11.0（T0145，本地验证中，未发布）：会话切换命令、会话记录、QQ 语音等上游功能都带上，产品定制全部保留，兼容范围 0.2 系列（0.7 与 0.8 共用）。</p></dd></div><div class="row"><dt>原因</dt><dd><p>用户把助手接到微信、飞书等 IM 里用。</p></dd></div><div class="row"><dt>上游改了怎么办</dt><dd><p>持续跟随上游，产品定制保留。</p></dd></div>
+<div class="row vs07"><dt>与 0.7 对照</dt><dd><p><span class="tag st st-new">＋ 新增差异</span> 市场插件，不随安装包提供，用户从插件市场安装；实现与发布在插件自己的仓库。</p><p><b>实现在</b>：tokens_DshConnect_code</p><p class="note">依据：2026-12-15 实测（2.11.0）：13 个渠道逐个打开无报错；「应用授权」飞书应用身份与个人授权服务端验证通过；左栏一个图标，GitHub 为图标按钮；「会话记录」从设置打开会先关设置、列出已绑定会话（修了上游同样存在的被设置窗口挡住的问题）。微信机器人登录已过期（stale-token），需用户重新扫码。</p></dd></div>
 <div class="row impl"><dt>实现</dt><dd><p class="note">代码在 tokens_DshConnect_code，本仓库没有登记。</p></dd></div></dl>
 </article>
 <article class="entry point" id="PL9" data-toc-target data-req="" data-flags="st-new">
