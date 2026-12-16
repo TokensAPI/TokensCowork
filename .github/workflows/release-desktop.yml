@@ -303,6 +303,9 @@ jobs:
           test "${new_id}" = "${old_id}"
           [[ "${new_version}" == "${{ needs.metadata.outputs.build_version }}" || "${new_build}" == "${{ needs.metadata.outputs.build_version }}" ]]
           test -f /Applications/TokensCowork.app/Contents/Resources/app-update.yml
+          # 测试机启动不能连市场：一启动就检查更新，会被后台「各版本安装数」计成一台真实安装。迁移本身不联网。
+          echo '127.0.0.1 market.tokensapi.ai' | sudo tee -a /etc/hosts > /dev/null
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
           # 首次启动：迁移在 main() 里、窗口之前完成；等迁移记录出现后结束本次启动的进程（按 PID）。
           /Applications/TokensCowork.app/Contents/MacOS/TokensCowork > "${work}/first-start.log" 2>&1 &
           app_pid=$!
@@ -397,6 +400,9 @@ jobs:
           if (-not (Test-Path $feedConfig)) { throw 'the installed 0.8 has no update feed (app-update.yml)' }
           Write-Host "update feed: $((Get-Content $feedConfig -Raw) -replace '\s+', ' ')"
           # 3. 首次启动：迁移在主进程 main() 里、窗口之前完成；等迁移记录出现后按 PID 结束本次启动的进程树。
+          # 测试机启动不能连市场：一启动就检查更新，会被后台「各版本安装数」计成一台真实安装。迁移本身不联网。
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 market.tokensapi.ai"
+          ipconfig /flushdns | Out-Null
           $app = Start-Process -FilePath $exe -PassThru
           $record = Join-Path $productHome 'tokenscowork-migration.json'
           $deadline = (Get-Date).AddMinutes(4)
