@@ -18,7 +18,7 @@ const ORGS = [
 const release = (fields: Partial<AppRelease>): AppRelease => ({
   version: '0.8.0', base: 'legacy', status: 'draft', percent: 0, note: '', early: [], hold: [], earlyUsers: [], holdUsers: [], offered: 0, upgraded: 0, createdAt: 1, updatedAt: 1, ...fields,
 })
-const INSTALLS = { days: 7, total: 40, versions: [{ version: '0.8.0', count: 10 }, { version: '0.7.19', count: 30 }] }
+const INSTALLS = { days: 7, total: 50, versions: [{ version: '0.8.0', count: 10 }, { version: '0.7.19', count: 30 }], testBuilds: 10 }
 const BRIEFS = [
   { version: '0.8.0', base: 'legacy' as const, prerelease: true, publishedAt: '2026-11-25T00:00:00Z', summary: '更新提醒不再每次弹窗。' },
   { version: '0.7.19', base: 'legacy' as const, prerelease: false, publishedAt: '2026-11-21T00:00:00Z', summary: '修复长对话被截断。' },
@@ -107,7 +107,7 @@ describe('the 版本发布 list', () => {
       ['0.9.0备注：下一版', '草稿还没有人能收到', '0 / 0'],
       ['0.8.0预发布2026-11-25更新提醒不再每次弹窗。', '发布中先发：1 个组织 · 其余 10% · 暂缓：1 个组织、1 个用户', '5 / 1'],
     ])
-    expect(page.findAll('.install-row').map((row) => row.text())).toEqual(['0.8.010 台 · 25%', '0.7.1930 台 · 75%'])
+    expect(page.findAll('.install-row').map((row) => row.text())).toEqual(['0.8.010 台 · 20%', '0.7.1930 台 · 60%', '测试构建10 台 · 20%'])
   })
 
   it('still lists the versions when GitHub cannot be read', async () => {

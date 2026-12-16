@@ -160,7 +160,9 @@ export async function listAppReleases(env, now = Date.now()) {
   const named = await displayNames(env, [...new Set(users.map(row => row.user_id))])
   const list = (version, kind) => orgs.filter(row => row.version === version && row.kind === kind).map(row => row.organization_id)
   const people = (version, kind) => users.filter(row => row.version === version && row.kind === kind).map(row => userView(row.user_id, named))
-  const versions = installed.filter(row => parse(row.version)).map(row => ({ version: row.version, count: row.n })).sort(newestFirst)
+  // Released versions (x.y.z) one row each; rehearsal and other test builds (x.y.z-…) as one count.
+  const versions = installed.filter(row => RELEASE.test(row.version)).map(row => ({ version: row.version, count: row.n })).sort(newestFirst)
+  const testBuilds = installed.filter(row => !RELEASE.test(row.version)).reduce((sum, row) => sum + row.n, 0)
   return {
     items: rows.map(row => ({
       version: row.version, base: baseOf(row.version), status: row.status, percent: row.percent, note: row.note,
@@ -169,7 +171,7 @@ export async function listAppReleases(env, now = Date.now()) {
       offered: (installs.get(row.version) ?? 0) + (waiting.get(row.version) ?? 0), upgraded: installs.get(row.version) ?? 0,
       createdAt: row.created_at, updatedAt: row.updated_at,
     })).sort(newestFirst),
-    installations: { days: ACTIVE_DAYS, total: installed.reduce((sum, row) => sum + row.n, 0), versions },
+    installations: { days: ACTIVE_DAYS, total: installed.reduce((sum, row) => sum + row.n, 0), versions, testBuilds },
   }
 }
 

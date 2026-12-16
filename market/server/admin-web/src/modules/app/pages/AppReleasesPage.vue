@@ -75,6 +75,8 @@ const bars = computed(() => {
   const shown = versions.slice(0, SHOWN_VERSIONS)
   const rest = versions.slice(SHOWN_VERSIONS).reduce((sum, item) => sum + item.count, 0)
   const rows = rest ? [...shown, { version: '更早版本', count: rest }] : shown
+  const tests = installations.value.testBuilds ?? 0
+  if (tests) rows.push({ version: '测试构建', count: tests })
   return rows.map((row) => ({ ...row, share: total ? Math.round((row.count / total) * 1000) / 10 : 0 }))
 })
 
@@ -171,7 +173,9 @@ async function loadInfo(version: string) {
 const scope = ref<InstanceType<typeof ReleaseScopeCard>>()
 const dirty = computed(() => scope.value?.dirty ?? false)
 const estimate = (percent: number) => {
-  const { days, total } = installations.value
+  const { days } = installations.value
+  // 测试构建（演练等）不会按比例收到正式版本，估算只算正式版本上的安装。
+  const total = installations.value.total - (installations.value.testBuilds ?? 0)
   return total ? `按最近 ${days} 天的 ${total} 台安装估算，约 ${Math.round((total * percent) / 100)} 台（未扣除名单里的）。` : '还没有安装数据，暂时无法估算台数。'
 }
 

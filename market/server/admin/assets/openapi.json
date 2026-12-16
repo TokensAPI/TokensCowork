@@ -6887,9 +6887,10 @@
         "required": [
           "days",
           "total",
-          "versions"
+          "versions",
+          "testBuilds"
         ],
-        "description": "各版本安装数：最近 `days` 天检查过更新的安装，按当前版本分组。",
+        "description": "各版本安装数：最近 `days` 天检查过更新的安装，按当前版本分组。`versions` 只列正式发布的版本号（x.y.z），演练等测试构建合计为 `testBuilds`；`total` 含两者。",
         "properties": {
           "days": {
             "type": "integer"
@@ -6914,6 +6915,10 @@
                 }
               }
             }
+          },
+          "testBuilds": {
+            "type": "integer",
+            "description": "当前版本不是 x.y.z 的安装数（演练构建等）。"
           }
         }
       },

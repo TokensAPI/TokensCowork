@@ -53,6 +53,8 @@ export interface Installations {
   days: number
   total: number
   versions: { version: string; count: number }[]
+  /** Installations on rehearsal / test builds (not x.y.z), counted together. */
+  testBuilds?: number
 }
 export interface AvailableRelease {
   version: string

@@ -225,13 +225,14 @@ test('the console list: lists, counts over the last 7 days, offered and upgraded
   const done = randomUUID()
   await update('version=0.8.0', { id: done }) // already on 0.8.0
   db.prepare("INSERT INTO app_installations(installation_id,version,offered_version,first_seen_at,last_seen_at) VALUES(?,?,?,?,?)").run(randomUUID(), '0.8.0', null, 0, Date.now() - 8 * DAY)
+  await update('version=0.8.1-test.20261211.90', { id: randomUUID() }) // a rehearsal build: counted, not listed
   const { status, json } = await admin('GET', '/app-releases')
   assert.equal(status, 200)
   assert.deepEqual(json.items.map(item => [item.version, item.status, item.percent, item.early, item.hold, item.offered, item.upgraded, item.note]), [
     ['0.9.0', 'draft', 0, [], [], 0, 0, ''],
     ['0.8.0', 'rolling', 10, [9], [7], 2, 1, '先给内部'],
   ])
-  assert.deepEqual(json.installations, { days: 7, total: 3, versions: [{ version: '0.8.0', count: 1 }, { version: '0.7.19', count: 2 }] })
+  assert.deepEqual(json.installations, { days: 7, total: 4, versions: [{ version: '0.8.0', count: 1 }, { version: '0.7.19', count: 2 }], testBuilds: 1 })
 })
 
 test('the console writes: validation, the status rules, draft-only delete, every change audited', async t => {
