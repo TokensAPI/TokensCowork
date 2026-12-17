@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { execFileSync } from 'node:child_process'
+import { checkBuiltinCompatibility } from './builtin-compatibility.mjs'
 import { builtinPackages, readProduct } from './paths.mjs'
 
 /* ----------------------------- asar ----------------------------- */
@@ -139,6 +140,10 @@ export function verifyPackage({ output, target, version, product = readProduct()
     const shipped = asar.has(path) ? JSON.parse(asar.read(path).toString('utf8')).version : undefined
     check(`built-in ${pkg}`, shipped !== undefined && (expected[pkg] === undefined || shipped === expected[pkg]), shipped ?? 'missing')
   }
+  const runtime = JSON.parse(asar.read('dsh/node_modules/@deepseek-ai/dsh-app-boot/package.json').toString('utf8')).version
+  check('DSH runtime matches pin', runtime === product.harness.runtimeVersion, runtime)
+  checks.push(...checkBuiltinCompatibility(product, pkg =>
+    JSON.parse(asar.read(`dsh/node_modules/${pkg}/package.json`).toString('utf8'))))
   const bundlePatch = `dsh/node_modules/${product.officialBase.productBundle.package}/cordis.patch.yml`
   const disabled = asar.has(bundlePatch) ? [...asar.read(bundlePatch).toString('utf8').matchAll(/^- id: (\S+)\n {2}disabled: true$/gmu)].map(m => m[1]) : []
   for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'repeat-tool-reminder', 'llm-deepseek', 'llm-deepseek-account', 'remote-connection']) {

@@ -1,7 +1,7 @@
 /* platform：与产品身份无关的平台与安装器调整。 */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { insertAfter, insertBefore, replaceOnce } from '../../pipeline/anchors.mjs'
+import { insertAfter, insertBefore, replaceOnce, requireOnce } from '../../pipeline/anchors.mjs'
 
 const uninstall = 'apps/desktop/installer/uninstall.nsh'
 const devtools = 'packages/experimental/inspector/scripts/build-devtools.ts'
@@ -193,6 +193,58 @@ export function officeSmokeTimeout(source) {
 }
 
 export default [
+  {
+    id: 'platform.windows-pointer-timeout',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { feedback: 'packages/computer-use/cua-animations/native/windows/animator/WindowFeedback.cs' },
+    apply: ({ feedback }) => {
+      // Cold WPF/GPU setup can consume the budget before the first motion is published.
+      const start = 'var cooldown = await Invoke<double?>('
+      const end = 'if (cooldown is not { } rest)'
+      requireOnce(feedback, start)
+      requireOnce(feedback, end)
+      const block = feedback.slice(feedback.indexOf(start), feedback.indexOf(end))
+      const guarded = replaceOnce(block, 'if (Animated)', `// Publish only the missing first frame after a cold start. Never replay input.
+                    var expired = token.IsCancellationRequested;
+                    if (expired &&
+                        (s.LastMotion != null || !s.Acting.Contains(owner) || s.PlacedPointer == null))
+                        return null;
+                    if (Animated && !expired)`, 'pointer cooldown')
+      return { feedback: replaceOnce(feedback, block,
+        replaceOnce(guarded, 'token);', 'CancellationToken.None);', 'first frame dispatch'), 'pointer setup') }
+    },
+    why: 'Windows 首次创建 GPU 边框和 WPF 指针可能耗尽指令时限，导致预览收不到首个坐标。仅允许仍在操作且尚无坐标的窗口补发静态首帧，后续动画仍受原时限约束。',
+    retireWhen: '上游能在冷启动超时后发布首帧时移除。用原版 --overlays 和临时将首次 point 限制到 50 ms 的副本检查 40、140、110 三次坐标与淡出。',
+  },
+  {
+    id: 'platform.windows-smoke-path',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { smoke: 'apps/desktop/scripts/smoke-packaged-runtime.ts' },
+    apply: ({ smoke }) => {
+      const call = "await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)"
+      return { smoke: replaceOnce(smoke, call, `if (!windows) {
+  ${call}
+} else {
+  // A junction still exposes the long real path to LibreOffice. Smoke-test a short-lived copy.
+  const { cp, mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const dir = await mkdtemp(join(tmpdir(), 'tc-'))
+  try {
+    const app = unpackedDesktopPaths(dir, target)
+    await cp(dirname(executable), dirname(app.executable), { recursive: true })
+    await smokePreparedRuntime(join(app.resources, 'app.asar', 'dsh'), app.executable, join(app.resources, 'runtime'), descriptor)
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+}`, 'packaged runtime smoke') }
+    },
+    why: 'Windows 深层检出目录下，安装包自检的 Python 加载 _elementpath 时超过路径上限。LibreOffice 会把目录联接还原成长路径。将 win-unpacked 复制到临时短路径执行完整自检，结束后清理副本。',
+    retireWhen: '上游自检支持短路径或 Python 可在深层路径加载扩展后，去掉覆盖并在长目录重跑 Windows 安装包自检。',
+  },
   {
     id: 'platform.office-smoke-timeout',
     phase: 'prepare',

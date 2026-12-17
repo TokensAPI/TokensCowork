@@ -45,6 +45,11 @@
 - id: client-ui-plugin-recommendations
   disabled: true
 
+# rc.3 mounts chat import directly in web-app. Keep its Settings entry and
+# upload route disabled even though there is no longer a separate bundle card.
+- id: deepseek-chat-import
+  disabled: true
+
 # DeepSeek account settings and the "sign in to DeepSeek" prompt
 - id: ui-settings-account
   disabled: true

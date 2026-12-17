@@ -3,14 +3,22 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
-import { noSidebarEntry, settingsEntryOpensMarket } from './overlays.mjs'
+import overlays from './overlays.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..', '..')
 const clientSource = resolve(root, 'deepseek-harness/packages/client/ui-plugin-manager/src/client/index.ts')
 const marketClient = readFileSync(resolve(root, 'packages/dsh-market/src/client/index.ts'), 'utf8')
 
 test('the Settings entry selects the market panel and the official page keeps its navigation', { skip: !existsSync(clientSource) && 'deepseek-harness not checked out' }, () => {
-  const patched = settingsEntryOpensMarket(noSidebarEntry(readFileSync(clientSource, 'utf8')))
+  const entry = overlays.find(item => item.id === 'market.plugins-page-sidebar-entry')
+  const { index: patched, locales } = entry.apply({
+    index: readFileSync(clientSource, 'utf8'),
+    locales: readFileSync(resolve(clientSource, '../locales.ts'), 'utf8'),
+  })
+  assert.equal(locales.match(/settingsEntry:/gu)?.length, locales.match(/^  '?panel'?:/gmu)?.length)
+  assert.ok(locales.includes("settingsEntry: '插件管理'"))
+  assert.ok(patched.includes("label: () => t('settingsEntry')"))
+  assert.doesNotMatch(patched, /name: 'sidebar\.panellist'/u)
   const panel = /MARKET_PANEL_ID = '([^']+)'/u.exec(marketClient)?.[1]
   assert.ok(panel !== undefined)
   assert.ok(patched.includes(`openPlugins: () => { ctx.layout.selectPanel('${panel}' as MainPanelId) }`))

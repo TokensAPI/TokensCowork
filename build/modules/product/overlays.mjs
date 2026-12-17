@@ -32,9 +32,9 @@ export function packageIdentity(source, product) {
     `      // Same NSIS GUID as TokensCowork 0.7.x, so the installer replaces that installation in place.\n      guid: '${product.product.windowsInstallerGuid}',\n`,
     'nsis guid')
   return replaceOnce(text,
-    '  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)',
+    '  const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)',
     "  // TokensCowork: DSH_DESKTOP_MANDATORY_UPDATE_CONFIG=off ships no mandatory-update policy at all.\n"
-    + "  const policy = env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG === 'off' || (packagesMacOS && unsigned)\n"
+    + "  const policy = env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG === 'off' || (!packagesWindows && unsigned)\n"
     + '    ? undefined : resolveDesktopPolicyEnvironment(env)',
     'mandatory policy')
 }
@@ -136,7 +136,7 @@ const ARTIFACT_NAME_FILES = [
   `${desktop}/scripts/desktop-build-version-discovery.ts`,
   `${desktop}/scripts/desktop-upload-plan.ts`,
   `${desktop}/scripts/retain-desktop-ci.ts`,
-  'apps/desktop-publisher/src/desktop-rollout.ts',
+  'apps/desktop-publisher/src/desktop-publish-targets.ts',
   'apps/desktop-publisher/src/desktop-website-installer.ts',
   'apps/desktop-publisher/src/publish-desktop-rollout-ci.ts',
 ]

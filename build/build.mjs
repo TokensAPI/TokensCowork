@@ -21,6 +21,7 @@ import { parseArgs } from 'node:util'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { writePackageEnvironment } from './pipeline/package-env.mjs'
+import { verifyStagedBuiltins } from './pipeline/builtin-compatibility.mjs'
 import { verifyPackage } from './pipeline/packaged-verify.mjs'
 import { readProduct, root, stageDir } from './pipeline/paths.mjs'
 import { prepareStage, refreshLockPatch } from './pipeline/stage.mjs'
@@ -77,7 +78,10 @@ function marketChecks(stageRoot, product) {
 }
 
 // CI=true: the upstream postinstall would install lefthook git hooks into the staging worktree.
-const install = cwd => run('pnpm', ['install', '--frozen-lockfile'], { cwd, env: { ...process.env, CI: 'true' } })
+function install(cwd, product) {
+  run('pnpm', ['install', '--frozen-lockfile'], { cwd, env: { ...process.env, CI: 'true' } })
+  verifyStagedBuiltins(cwd, product)
+}
 
 /**
  * Windows：官方打包脚本用 `tar -xOzf C:\...` 读 tarball。Git 自带的 GNU tar 排在 PATH 前面时会把
@@ -145,13 +149,13 @@ async function main() {
     }
     case 'market':
       await stage()
-      install(stageRoot)
+      install(stageRoot, product)
       run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
       marketChecks(stageRoot, product)
       return
     case 'check':
       await stage()
-      install(stageRoot)
+      install(stageRoot, product)
       run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
       marketChecks(stageRoot, product)
       run('pnpm', ['exec', 'vitest', 'run', 'apps/desktop/tests/builtin-plugins.spec.ts',
@@ -164,7 +168,7 @@ async function main() {
       if (target.platform !== process.platform) throw new Error(`${values.target} packages on ${target.platform} only`)
       const version = values['build-version'] ?? product.product.version
       await stage()
-      install(stageRoot)
+      install(stageRoot, product)
       const env = writePackageEnvironment({ product, stage: stageRoot, platform: target.platform })
       const unsigned = values.unsigned || env.signing === 'unsigned'
       try {

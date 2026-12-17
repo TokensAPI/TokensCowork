@@ -17,7 +17,8 @@ build/
 │  ├─ product-lock.patch  上游 pnpm-lock.yaml 之上的产品依赖（refresh-lock 生成）
 │  ├─ package-env.mjs     写官方打包脚本读取的 apps/desktop/.env.windows / .env.macos（Windows 7z 压缩级别 7）
 │  ├─ mac-signing.mjs     从 APPLE_* Secrets 取 Developer ID 身份（不打印私钥）
-│  ├─ packaged-verify.mjs 安装包核对（只读，不运行应用）
+│  ├─ builtin-compatibility.mjs 安装依赖后和最终 ASAR 内按固定基座的 app-boot 规则逐包检查，禁用本机豁免
+│  ├─ packaged-verify.mjs 安装包核对（只读，不运行应用，需保留已安装依赖的 staging）
 │  └─ upstream-differences(-html).mjs 生成 docs/upstream-differences.html（与上游的差异，逐条对照 0.7）
 └─ modules/
    ├─ platform/   系统代理桥（宿主跟随操作系统代理 / PAC）；卸载保留用户数据；inspector 目录改名重试（Windows Defender）；
@@ -44,6 +45,7 @@ build/
 | `node build/build.mjs refresh-lock` | 产品依赖或上游锁变化后重新生成 `product-lock.patch` |
 | `node build/build.mjs check` | 装配 + 安装 + 上游构建 + 市场类型检查 / 构建 / 用例 + 内置插件对账与重启通道用例，不打包 |
 | `node build/build.mjs market` | 同上到市场为止：市场包 packages/dsh-market 在固定 DSH 上的类型检查、构建与用例（CI：market-plugin.yml） |
+| `node build/modules/platform/check-windows-pointer.mjs <dsh-cua-animator.exe>` | 在开启动画、有 GPU 的 Windows 桌面用 .NET 10 运行基础检查、GPU 检查、原版窗口测试及首次指针 50 ms 压力测试。传入解包后的实际动画程序路径。 |
 | `node build/build.mjs package --target win-x64` | 打包 + 安装包核对，产物与 SHA256SUMS 在 `.build/artifacts/<target>/` |
 | `node build/pipeline/upstream-differences.mjs [--check]` | 生成 / 校验「与上游的差异」页（正文 `build/modules/differences-by-feature.json`，编号沿用 0.7，每点写「与 0.7 对照」） |
 | `node --test --test-concurrency=1 "build/**/*.test.mjs"` | 外层测试（执行器、迁移夹具、签名配置、差异页是否过期） |

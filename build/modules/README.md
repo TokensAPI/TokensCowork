@@ -16,7 +16,7 @@
 | 仍需源码改动、尚未移植 | 10 | 见下 |
 
 ### 尚未移植（0.8.0 前要决定做或不做）
-1. ~~`runtime.output-limit`~~ **已移植（T0130）**：`modules/runtime` 在上游 `patches/@earendil-works__pi-ai@1.8.0.patch` 末尾叠加 `dist/api/simple-options.js` 的 hunk（没有上报用量时发送配置上限），锁里的 patch 哈希由 product-lock.patch 带上；staging 用例 `tokenscowork-output-limit.spec.ts` 随 check 运行。
+1. ~~`runtime.output-limit`~~ **已移植（T0130）**：`modules/runtime` 在上游 `patches/@earendil-works__pi-ai@1.9.0.patch` 末尾叠加 `dist/api/simple-options.js` 的 hunk（没有上报用量时发送配置上限），锁里的 patch 哈希由 product-lock.patch 带上；staging 用例 `tokenscowork-output-limit.spec.ts` 随 check 运行。
 2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
 3. ~~`session.agent-handles` + `session.delete-*`~~ **已移植（T0130）**：`modules/session`——功能在产品 bundle（`lib/index.js` 宿主私有路由 `POST /tokens/session/delete`、`lib/client.js` 会话右键「删除」+ 确认框、`lib/session-delete.js` 删除步骤），唯一的上游源码改动是 `session.agent-handles`（dsh-agent 记下 handle 并加 `tokensReleaseAgent`）。staging 用例在真实 JSONL 存储上跑，web-smoke 有删除一步。
 4. ~~`platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`~~ **已移植（T0130）**：`platform.system-proxy`——Electron 主进程起 127.0.0.1 转发代理，以 `HTTP(S)_PROXY` 交给宿主，每条连接按 URL 问 Chromium 系统代理（PAC / 绕过 / 运行中切换），覆盖模型、网页、市场全部出站；用户显式代理变量优先。

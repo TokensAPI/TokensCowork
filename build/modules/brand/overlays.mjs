@@ -34,7 +34,7 @@ const shellFiles = stage => [
   'packages/client/ui-plugin-manager/src/client/locales.ts',
 ]
 
-const packagingScripts = ['package-macos.ts', 'package-target.ts', 'smoke-packaged-runtime.ts', 'verify-retained-desktop.ts',
+const packagingScripts = ['package-macos.ts', 'package-target.ts', 'desktop-build-paths.mjs', 'verify-retained-desktop.ts',
   'uninstall-registration.ps1', 'development-app.ts'].map(name => `${desktop}/scripts/${name}`)
 
 const keyed = paths => Object.fromEntries(paths.map((path, index) => [`f${index}`, path]))

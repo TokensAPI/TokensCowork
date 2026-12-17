@@ -614,7 +614,7 @@
               "requirements": [
                 "E5"
               ],
-              "upstream": "① DSH 0.2.3 模型没声明输出上限时按 128K；压缩摘要按 65,536 的余量当上限。② pi-ai 1.8 按字数粗估已用上下文，长会话里把输出上限压到几百甚至 1。",
+              "upstream": "① DSH 0.3.0-rc.3 模型没声明输出上限时按 128K；压缩摘要按 65,536 的余量当上限。② pi-ai 1.9 按字数粗估已用上下文，长会话里把输出上限压到几百甚至 1。",
               "ours": "模型插件给 TokensAPI 线路写 defaultMaxTokens 32768；产品 bundle 把压缩摘要上限改为 32768；在上游 pi-ai 补丁末尾叠一段：没有上报用量时按配置上限请求。",
               "why": "TokensAPI 的模型不接受 128K；长会话里回答被截成几个字是真实发生过的问题。",
               "ifUpstream": "上游改为用真实用量计算后，pi-ai 那段可以去掉；上游 pi-ai patch 换名或换版本时 doctor 会报 runtime.output-limit。",
@@ -848,6 +848,24 @@
               }
             },
             {
+              "id": "T8",
+              "kind": "workaround",
+              "title": "自动电脑操作冷启动时保留指针位置",
+              "requirements": [],
+              "upstream": "首次绘制耗尽时限时，动画取消，预览缺少指针位置。",
+              "ours": "仍在操作的目标窗口缺少首帧时发送静态坐标。",
+              "why": "预览需要首帧才能跟踪窗口移动。",
+              "ifUpstream": "原始窗口测试和 50 ms 冷启动用例均通过后移除。",
+              "refs": [
+                "platform.windows-pointer-timeout"
+              ],
+              "vs07": {
+                "status": "new",
+                "how": "Windows 动画覆盖。",
+                "evidence": "OverlayChecks 的窗口偏移与淡出检查。"
+              }
+            },
+            {
               "id": "T7",
               "kind": "product",
               "title": "Office 转换在慢机器上不超时",
@@ -855,12 +873,13 @@
                 "B10"
               ],
               "upstream": "office-kit 转换默认 60 秒超时，冷启动 LibreOffice 的慢机器会超。",
-              "ours": "产品 bundle 把 office-kit 超时放宽到 150 秒；打包期运行时自检的 Office 一步用同样的 150 秒，LibreOffice 超时时这一步重试一次。",
+              "ours": "产品 bundle 把 office-kit 超时放宽到 150 秒；打包期运行时自检的 Office 一步用同样的 150 秒，LibreOffice 超时时这一步重试一次。Windows 将打包产物复制到临时短路径执行自检，避免 Python 和 LibreOffice 加载失败。",
               "why": "GitHub Intel macOS runner 与老 Intel Mac 上冷启动 LibreOffice 会超过 60 秒：打包冒烟的 Office 转换曾超时，T0135 同一提交三次 x64 演练自检 48 / 129 / 207 s，第三次超时让整次打包失败。",
               "ifUpstream": "上游默认值够用或自检超时可配置时删掉这一行与自检覆盖。",
               "refs": [
                 "config.bundle.office-kit",
-                "platform.office-smoke-timeout"
+                "platform.office-smoke-timeout",
+                "platform.windows-smoke-path"
               ],
               "vs07": {
                 "status": "new",
@@ -1092,17 +1111,18 @@
                 "G1",
                 "G15"
               ],
-              "upstream": "官方插件页列出实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）和需要官方助手的 Computer Use。",
-              "ours": "市场包固定唯一产品来源；官方插件页隐藏市场自身、官方实验性市场、4 个 DeepSeek 服务类附加包、Computer Use（用户 12-11 定，X6）和 DSH 徽章技能（12-13 自测）。",
+              "upstream": "官方插件页列出实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）。rc.3 在 web-app 中挂载 DeepSeek 对话导入和 Computer Use。",
+              "ours": "市场包固定唯一产品来源；官方插件页隐藏市场自身、官方实验性市场、3 个 DeepSeek 服务类附加包和 DSH 徽章技能。产品层关闭 DeepSeek 对话导入的设置项和上传路由。Computer Use 沿用上游默认值，在 Windows 和 macOS 默认开启。",
               "why": "插件只能来自我们自己的市场。",
-              "ifUpstream": "上游在插件页新增市场或改 HIDDEN_BUNDLES 结构时，doctor 会报 market.plugins-page-hidden-bundles。",
+              "ifUpstream": "升级时检查插件列表、通用设置和导入路由。上游移除 deepseek-chat-import 后删除对应配置。",
               "refs": [
                 "market.package",
+                "config.bundle.deepseek-chat-import",
                 "market.plugins-page-hidden-bundles"
               ],
               "vs07": {
                 "status": "aligned",
-                "how": "市场包 + 覆盖（T0135 加 Computer Use）。0.7 页面上的「来源」标签新底座的市场页也有。",
+                "how": "市场包 + 覆盖（rc.3 已无 Computer Use 独立卡片）。0.7 页面上的「来源」标签新底座的市场页也有。",
                 "evidence": "截图 05c-installed 无官方市场与语音等附加包；市场用例。"
               }
             },
@@ -1115,12 +1135,13 @@
                 "G15",
                 "G16"
               ],
-              "upstream": "侧栏「插件」打开官方插件页（「插件 · 安装、启用和配置插件」，右上「刷新」「添加插件」）；它的「已安装」是官方的内置插件配置、实验性插件列表和带启停开关的已装包（含我们的产品层与内置插件）；npm 包 / Git / 本地目录都能直接装。",
+              "upstream": "rc.3 移除了设置中的插件跳转项，侧栏「插件」打开官方插件页（「插件 · 安装、启用和配置插件」，右上「刷新」「添加插件」）；它的「已安装」是官方的内置插件配置、实验性插件列表和带启停开关的已装包（含我们的产品层与内置插件）；npm 包 / Git / 本地目录都能直接装。",
               "ours": "与 0.7 一致：侧栏只有一行「插件」，点开就是市场自己的「社区插件市场」页（发现 / 已安装 / 来源），每次打开都是「发现」。设置「插件管理」也打开这个市场页（2026-12-15 用户：两个入口应是同一个页面）。官方插件页不占侧栏，从市场「已安装」的「内置插件设置」进入，那里没有「添加插件」，产品层与内置插件的开关和卸载锁定（说明「TokensCowork 运行所需」），内置插件配置仍在那里。",
               "why": "只有一个入口；直接安装会绕过私有源、版本和兼容性检查。",
               "ifUpstream": "上游改了插件页的侧栏注册、「添加插件」或只读口径时，doctor 会报对应覆盖；上游提供「由产品替换侧栏插件入口 / 声明受保护 bundle」的接口时改用。",
               "refs": [
                 "market.package",
+                "market.runtime-compatibility",
                 "market.plugins-page-sidebar-entry",
                 "market.plugins-page-no-add",
                 "market.plugins-page-builtins-locked"
@@ -1332,10 +1353,10 @@
               "requirements": [
                 "G8"
               ],
-              "upstream": "目录过期要等完整远程扫描，单次请求最长 30 秒；官方插件管理器的 listBundles() 每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据，宿主启动后第一次约 40 秒，期间占住宿主。",
-              "ours": "市场包先显示上次目录、单次请求 8 秒、来源清单缓存 24 小时；listBundles 加可选名单，市场只列它管的包（profile 的直接依赖与选中的非官方 bundle、迁移记录里的旧包、按名检查时的那一个）。",
+              "upstream": "目录过期要等完整远程扫描，单次请求最长 30 秒；rc.3 的 listBundles({ names }) 已支持按包名查询。",
+              "ours": "市场包先显示上次目录、单次请求 8 秒、来源清单缓存 24 小时；保留市场包的 listNamedBundles 接口并转交上游按名查询，市场只列它管的包（profile 的直接依赖与选中的非官方 bundle、迁移记录里的旧包、按名检查时的那一个）。",
               "why": "真机上「发现」转几十秒然后突然好；新底座上应用启动后第一次打开插件页要等约 40 秒（T0138，migration 接口冷启动 43.5 s）。",
-              "ifUpstream": "上游自己先显示旧目录时去掉对应部分；上游 listBundles 接受名单或整表不再同步按行计算时删掉 market.plugin-manager-named-listing。",
+              "ifUpstream": "上游自己先显示旧目录时去掉对应部分；市场包直接调用 listBundles({ names }) 后删掉 market.plugin-manager-named-listing。",
               "refs": [
                 "market.package",
                 "market.plugin-manager-named-listing"
@@ -1441,7 +1462,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：侧栏「插件」回到市场自己的页面（[[P2]]），官方页只从设置进入、无「添加插件」、内置包锁定；隐藏 Computer Use（[[P1]]）。",
+          "text": "T0135：侧栏「插件」回到市场自己的页面（[[P2]]），官方页从市场「内置插件设置」进入、无「添加插件」、内置包锁定；rc.3 起 Computer Use 沿用上游默认开启（[[P1]]）。",
           "points": [
             "P1",
             "P2",
@@ -2107,14 +2128,14 @@
       "title": "实验性插件「更多」清单",
       "where": "插件页「已安装」→ 实验性插件 → 更多",
       "text": "Inspector、Computer Use、时间线、持久终端、思维链翻译、会话搜索、会话标题、徽章技能、Ralph 循环、Office 帧转发、会话自动恢复、Codex / Claude Code 子智能体。",
-      "suggest": "Computer Use 官方助手未接入，建议隐藏；其余逐个定。",
-      "decision": "隐藏 Computer Use（P1）；隐藏会给文档、PR 加「powered by dsh」徽章的 DSH 徽章技能（2026-12-13 自测发现）；其余保留。"
+      "suggest": "升级时核对各平台的 Computer Use 提供程序和默认值。",
+      "decision": "rc.3 起保留 Computer Use 默认开启（P1）；隐藏会给文档、PR 加「powered by dsh」徽章的 DSH 徽章技能（2026-12-13 自测发现）；其余保留。"
     },
     {
       "id": "X7",
       "title": "设置「插件管理」",
       "where": "设置分区",
-      "text": "0.7 是「内置插件」只读列表；新底座是「插件管理」，打开官方插件页「已安装」。",
+      "text": "0.7 是「内置插件」只读列表；rc.3 已移除设置入口，产品恢复「插件管理」并跳转至市场。",
       "suggest": "随 [[P2]] 处理：内置插件不可停用。",
       "decision": "「插件管理」打开产品市场，与侧栏「插件」同一页面（2026-12-15 用户）；官方页里内置插件与产品层不给停用开关（P2）。"
     },

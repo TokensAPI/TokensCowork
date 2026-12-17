@@ -5,7 +5,7 @@
  *   按 DSH 0.2.3 适配；这里只把它放进 staging 的产品工作区随安装包内置。
  *   包自己的构建与测试：node build/build.mjs market（CI：market-plugin.yml）。
  * - 只有一个「插件」（与 0.7 一致）：侧栏「插件」是市场自己的页面（市场源码注册主区域面板与侧栏行），
- *   每次打开都是「发现」；官方插件页不占侧栏、不出「添加插件」，只从设置「插件管理」进入，
+ *   每次打开都是「发现」；官方插件页不占侧栏、不出「添加插件」，从市场「内置插件设置」进入，
  *   内置插件与产品层在那里不能停用；侧栏「更多」菜单关闭。
  * - Desktop 重启服务：Host 提供 desktopActions.requestRestart，经 Host 已有 IPC 交给
  *   Electron 主进程，按常规退出确认（有任务在跑才询问）后重启。
@@ -23,27 +23,21 @@ export const MARKET_PANEL_ID = 'tokenscowork-market'
 
 /**
  * 插件页不列出的 bundle：市场自身（它是侧栏「插件」的独立页面）、官方实验性「自定义插件索引」市场、
- * 依赖 DeepSeek 服务的官方附加包，以及没有接入官方助手的 Computer Use（T0135 X6）、加「powered by dsh」徽章的 DSH 徽章技能。
+ * 依赖 DeepSeek 服务的官方附加包，加「powered by dsh」徽章的 DSH 徽章技能。
  */
 export function hiddenBundles(source, product) {
-  return replaceOnce(source, "  '@deepseek-ai/dsh-client-ui-environment',\n])",
-    "  '@deepseek-ai/dsh-client-ui-environment',\n"
-    + '  // TokensCowork: the product market is the sidebar 「插件」 page, and plugins come only from it, so the market bundle\n'
+  return insertAfter(source, 'export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([\n',
+    '  // TokensCowork: the product market is the sidebar 「插件」 page, and plugins come only from it, so the market bundle\n'
     + '  // and the experimental custom-index market have no card of their own.\n'
     + `  '${product.officialBase.market.package}',\n`
     + "  '@deepseek-ai/dsh-experimental-plugin-market-bundle',\n"
-    + '  // TokensCowork: official extras that run on DeepSeek services (DeepSeek account / cloud speech, DeepSeek chat\n'
-    + '  // import, the official connectors); the product reaches models through TokensAPI only, as in 0.7.x.\n'
+    + '  // TokensCowork: official extras that run on DeepSeek services (DeepSeek account / cloud speech, the official connectors); the product reaches models through TokensAPI only, as in 0.7.x.\n'
     + "  '@deepseek-ai/dsh-experimental-voice-input-bundle',\n"
     + "  '@deepseek-ai/dsh-read-aloud-bundle',\n"
-    + "  '@deepseek-ai/dsh-deepseek-chat-import',\n"
     + "  '@deepseek-ai/dsh-client-ui-connectors',\n"
-    + '  // TokensCowork: Computer Use needs the official helper app, which the product does not ship.\n'
-    + "  '@deepseek-ai/dsh-cua-bundle',\n"
-    + "  '@deepseek-ai/dsh-cua-mcp',\n"
     + '  // TokensCowork: the badge skill makes the agent stamp 「powered by dsh」 on documents and PRs (upstream branding).\n'
     + "  '@deepseek-ai/dsh-experimental-badge-skill-bundle',\n"
-    + "  '@deepseek-ai/dsh-skill-badge',\n])",
+    + "  '@deepseek-ai/dsh-skill-badge',\n",
     'HIDDEN_BUNDLES')
 }
 
@@ -68,11 +62,25 @@ export function noAddPlugin(source) {
  * 内容又与市场「已安装」重复。官方页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入。
  */
 export function settingsEntryOpensMarket(source) {
-  return replaceOnce(source,
-    "        inject: (): PluginsSettingsLinkInjected => ({ openPlugins: openList }),\n",
-    "        // TokensCowork: Settings 「插件管理」 opens the product market, the same page as the sidebar 「插件」 row.\n"
-    + "        inject: (): PluginsSettingsLinkInjected => ({ openPlugins: () => { ctx.layout.selectPanel('tokenscowork-market' as MainPanelId) } }),\n",
-    'settings entry')
+  // rc.3 删除了原来的设置跳转项，跟随官方插件导航的权限和生命周期注册。
+  const text = insertAfter(source, "import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'\n",
+    "import { useEffect } from 'react'\n"
+    + "import type {} from '@deepseek-ai/dsh-client-ui-settings/client'\n", 'settings imports')
+  return insertAfter(text, '      yield () => { void disposeNavigation() }\n',
+    `      yield ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: PANEL_ID,
+        order: 15,
+        label: () => t('settingsEntry'),
+        inject: () => ({ openPlugins: () => { ctx.layout.selectPanel('tokenscowork-market' as MainPanelId) } }),
+      }, function MarketSettingsLink({ close, openPlugins }: { close(): void; openPlugins(): void }) {
+        useEffect(() => {
+          close()
+          openPlugins()
+        }, [close, openPlugins])
+        return null
+      }))
+`, 'settings entry')
 }
 
 export function noSidebarEntry(source) {
@@ -154,27 +162,14 @@ export function productPluginsUpdateInMarket(source, product) {
     'listing update kind')
 }
 
-/**
- * 插件管理器服务加一个只在宿主内部用的 listNamedBundles(names)（T0138）：只读这些包（内部已有的 listing(only)，插件
- * 引用那条通道早就这样用）。市场冷启动时整表要对 dsh-base / dsh-web-app 的几百行逐个算行与元数据，第一次约 40 秒且
- * 同步占住宿主；市场只需要它管的那几个包。@Remote 的 listBundles() 不动：网关按声明的参数个数严格校验，给它加可选参数
- * 会让设置里官方「插件」页的无参调用报 `expected 1 argument(s), got 0`，页面一直停在骨架屏。
- */
+// rc.3 已支持按名查询。只为现有市场包保留宿主方法，不改变 Remote 接口。
 export function namedListing(source) {
   return insertAfter(source,
-    '  @Remote\n'
-    + '  listBundles(): Promise<BundleInfo[]> {\n'
-    + '    // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.\n'
-    + '    return Promise.resolve().then(() => this.listing())\n'
+    '    return Promise.resolve().then(() => this.listing(options?.names === undefined ? undefined : new Set(options.names)))\n'
     + '  }\n',
-    '\n'
-    + '  // TokensCowork: host-side only (not @Remote, so the gateway contract of listBundles() is untouched). Lists just the\n'
-    + '  // named packages, each record equal to its full-listing record, so the product market does not compute the rows of\n'
-    + '  // every official bundle on a cold Host.\n'
-    + '  listNamedBundles(names: readonly string[]): Promise<BundleInfo[]> {\n'
-    + '    return Promise.resolve().then(() => this.listing(new Set(names)))\n'
-    + '  }\n',
-    'listBundles')
+    '\n  listNamedBundles(names: readonly string[]): Promise<BundleInfo[]> {\n'
+    + '    return this.listBundles({ names })\n'
+    + '  }\n', 'listBundles')
 }
 
 export function hostDesktopActions(source) {
@@ -212,13 +207,42 @@ export default [
     retireWhen: '市场改为独立仓库并发布到私有 Registry 后，改为按版本取发布产物。',
   },
   {
+    id: 'market.runtime-compatibility',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'compatibility',
+    files: ({ product }) => {
+      const dir = `${PRODUCT_PACKAGES}/${product.officialBase.market.directory}`
+      return { manifest: `${dir}/package.json`, contract: `${dir}/tests/contracts.spec.ts` }
+    },
+    apply: ({ manifest, contract }) => {
+      // 只增加已验收的基座，后续升级仍须重新验证，不能按当前版本自动放行。
+      const prior = '>=0.2.3-alpha.4 <0.3.0-0'
+      const range = `${prior} || 0.3.0-rc.3`
+      const pkg = JSON.parse(manifest)
+      const peers = Object.keys(pkg.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-'))
+      if (pkg.engines?.dsh !== prior || !peers.length || peers.some(name => pkg.peerDependencies[name] !== prior)) {
+        throw new Error('市场包的 DSH 版本声明已变化，请复核并退役或更新兼容覆盖')
+      }
+      pkg.engines.dsh = range
+      for (const name of peers) pkg.peerDependencies[name] = range
+      return {
+        manifest: JSON.stringify(pkg, null, 2) + '\n',
+        contract: replaceOnce(contract, `toBe('${prior}')`, `toBe('${range}')`, 'market peer contract')
+          .replace('one DSH 0.2.3 line', 'the supported DSH runtimes'),
+      }
+    },
+    why: '市场包原有 engines.dsh 排除了 rc.3，宿主启动时会拒绝加载，导致侧栏插件入口消失。同步校验 DSH peer 范围。',
+    retireWhen: '市场源码清单和契约测试支持该基座后删除。打包前和安装包内逐个检查兼容性，再验证侧栏与设置均能打开市场。',
+  },
+  {
     id: 'market.plugins-page-hidden-bundles',
     phase: 'prepare',
     upstream: ['harness', 'product'],
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、DeepSeek 对话导入、官方连接器）关闭且不可开启（T0132）；没有接入官方助手的 Computer Use 隐藏（T0135 X6）；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
+    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）关闭且不可开启（T0132）；rc.3 的 Computer Use 已移入 web-app，保留默认开启；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
     retireWhen: '不删除：产品只从自己的市场装插件。',
   },
   {
@@ -226,8 +250,15 @@ export default [
     phase: 'prepare',
     upstream: ['harness'],
     kind: 'customization',
-    files: { index: 'packages/client/ui-plugin-manager/src/client/index.ts' },
-    apply: ({ index }) => ({ index: settingsEntryOpensMarket(noSidebarEntry(index)) }),
+    files: {
+      index: 'packages/client/ui-plugin-manager/src/client/index.ts',
+      locales: 'packages/client/ui-plugin-manager/src/client/locales.ts',
+    },
+    apply: ({ index, locales }) => ({
+      index: settingsEntryOpensMarket(noSidebarEntry(index)),
+      locales: locales.replace(/^  '?panel'?: '([^']+)',$/gmu, (line, label) =>
+        line + `\n  settingsEntry: '${({ 插件: '插件管理', プラグイン: 'プラグイン管理' })[label] ?? label}',`),
+    }),
     why: '与 0.7 一致，侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；设置「插件管理」也打开产品市场（2026-12-15 用户：两个入口应是同一个页面；官方页冷启动首开要等十几秒到几十秒）。官方插件页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入（T0135 P2）。',
     retireWhen: '上游侧栏支持由产品替换「插件」一行的目标后改用官方接口。',
   },
@@ -281,8 +312,8 @@ export default [
     kind: 'workaround',
     files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
     apply: ({ manager }) => ({ manager: namedListing(manager) }),
-    why: '应用启动后第一次打开插件市场要等约 40 秒（T0138，主控实测 migration 接口冷启动 43.5 s）：官方插件管理器的 listBundles() 不收参数，每次对全部 bundle（dsh-base、dsh-web-app 各几百行）同步算行与元数据并占住宿主，市场的其他请求一起排队。加一个只在宿主内部用的 listNamedBundles(names)，市场只列它管的包；@Remote 的 listBundles() 签名不动（网关按参数个数严格校验，改它会让设置里官方「插件」页报错转圈）。',
-    retireWhen: '上游 listBundles 接受名单，或整表列举不再按行同步计算时删除。',
+    why: '现有市场包通过 listNamedBundles 按名查询，缺少此方法会退回全量扫描（T0138）。转交 rc.3 原生 listBundles({ names })。',
+    retireWhen: '市场包直接调用 listBundles({ names }) 并通过 market-install.spec 后删除。',
   },
   {
     id: 'market.desktop-actions-host',
