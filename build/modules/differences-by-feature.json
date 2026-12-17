@@ -1765,13 +1765,14 @@
                 "H6",
                 "H7"
               ],
-              "upstream": "官方生产更新源写死 download.deepseek.com；应用版本等于 dsh 版本；未签名构建不带更新源；后台检查任何版本都只改角标。",
-              "ours": "更新源换成市场（按产品版本线 0.8.x 比较），yml 请求带 Key 与界面语言按账号 / 组织灰度，差分改单段 Range；Windows 未签名也带更新源；大版本（第一 / 二位变化）后台检查弹一次、「稍后」不再弹，其余只角标。",
+              "upstream": "官方生产更新源写死 download.deepseek.com；应用版本等于 dsh 版本，通用设置显示 DSH_CLIENT_VERSION；未签名构建不带更新源；后台检查任何版本都只改角标。",
+              "ours": "通用设置与关于窗口共用 app.getVersion()，保留完整预发布后缀。网页继续使用 DSH_CLIENT_VERSION。更新源换成市场（按产品版本线 0.8.x 比较），yml 请求带 Key 与界面语言按账号 / 组织灰度，差分改单段 Range；Windows 未签名也带更新源；大版本（第一 / 二位变化）后台检查弹一次、「稍后」不再弹，其余只角标。",
               "why": "应用更新只能来自我们自己的发布，并按后台灰度推送。",
               "ifUpstream": "上游能配置更新源与灰度身份时改用配置；改了 update-coordinator 时 doctor 会报 updates.*。",
               "refs": [
                 "product.update-origin",
                 "product.version-line",
+                "product.settings-version",
                 "updates.feed-identity",
                 "updates.unsigned-windows-feed",
                 "updates.major-prompt"

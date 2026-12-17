@@ -49,12 +49,14 @@ export function policySwitch(source) {
 
 // 仅在主进程提供强更状态接口时启动 Windows 预加载层。普通更新检查继续独立运行。
 const policyFlag = '--tokenscowork-mandatory-ui'
+const policyArgs = `hasPolicy && process.platform === 'win32' ? ['${policyFlag}'] : []`
+const versionArg = '--tokenscowork-app-version='
 
 function policyWindow(source) {
   let main = replaceOnce(source, 'function createWindow(preload: string, show = false, primary = false)',
     'function createWindow(preload: string, show = false, primary = false, hasPolicy = false)', 'window options')
   main = insertAfter(main, '    webPreferences: {\n      preload,\n',
-    `      additionalArguments: hasPolicy && process.platform === 'win32' ? ['${policyFlag}'] : [],\n`, 'policy flag')
+    `      additionalArguments: ${policyArgs},\n`, 'policy flag')
   main = replaceOnce(main, 'createWindow(appPreload, false, true)', 'createWindow(appPreload, false, true, policyConfig !== undefined)', 'primary window')
   main = replaceOnce(main, '  mainWindow = createMainWindow()\n', '', 'defer window creation')
   main = replaceOnce(main, 'developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy)',
@@ -241,6 +243,56 @@ export default [
     }),
     why: '强更策略关闭时主进程没有 mandatory-status 接口。由主进程按实际配置通知 Windows 预加载层是否需要强更界面。',
     retireWhen: '产品有了自己的强更服务（市场「版本发布」接管）后改为配置真实服务源。',
+  },
+  {
+    id: 'product.settings-version',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      main: `${desktop}/src/main.ts`,
+      ipc: `${desktop}/src/ipc.ts`,
+      preload: `${desktop}/src/preload-app.ts`,
+      row: 'packages/client/ui-settings-general/src/client/CurrentVersionRow.tsx',
+      startup: `${desktop}/tests/main-startup.spec.ts`,
+      preloadSpec: `${desktop}/tests/preload-app.spec.ts`,
+      rowSpec: 'packages/client/ui-settings-general/tests/components.client.spec.tsx',
+    },
+    apply: ({ main, ipc, preload, row, startup, preloadSpec, rowSpec }) => ({
+      // 与 policy-switch 共用窗口参数。版本只经受限的主页面桥传入，不修改 DSH 的兼容性版本。
+      main: replaceOnce(main, `additionalArguments: ${policyArgs},`,
+        `additionalArguments: ['${versionArg}' + app.getVersion(), ...(${policyArgs})],`, 'desktop version argument'),
+      ipc: insertAfter(ipc, '  readonly protocolVersion: 1\n', '  readonly appVersion: string | undefined\n', 'desktop version API'),
+      preload: insertAfter(preload, '    protocolVersion: 1,\n',
+        `    appVersion: process.argv.findLast(arg => arg.startsWith('${versionArg}'))?.slice('${versionArg}'.length),\n`, 'desktop version bridge'),
+      row: replaceOnce(row, '  const version = process.env.DSH_CLIENT_VERSION',
+        `  const desktop = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; appVersion?: string } }).dshDesktop
+  const version = (desktop?.protocolVersion === 1 && desktop.appVersion) || process.env.DSH_CLIENT_VERSION`, 'settings version'),
+      startup: replaceOnce(startup, `additionalArguments: enabled ? ['${policyFlag}'] : []`,
+        `additionalArguments: ['${versionArg}' + harness.app.setAboutPanelOptions.mock.calls[0]![0].applicationVersion, ...(enabled ? ['${policyFlag}'] : [])]`, 'about version parity'),
+      preloadSpec: insertAfter(preloadSpec, "vi.mock('../src/preload-mandatory-overlay.ts', () => ({ installMandatoryUpdateOverlay: vi.fn() }))\n",
+        `
+it('exposes the installed app version including the build suffix', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  vi.stubGlobal('process', { ...process, isMainFrame: true, argv: ['${versionArg}0.8.3-test.20261217.4'] })
+  await import('../src/preload-app.ts')
+  expect(electron.contextBridge.exposeInMainWorld).toHaveBeenCalledWith('dshDesktop',
+    expect.objectContaining({ appVersion: '0.8.3-test.20261217.4' }))
+})
+`, 'version preload test'),
+      rowSpec: insertAfter(rowSpec, "describe('current version', () => {\n",
+        `  it('prefers the installed Desktop version over the runtime version', () => {
+    vi.stubEnv('DSH_CLIENT_VERSION', '0.3.0-rc.3')
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, appVersion: '0.8.3-test.20261217.4' })
+    try {
+      render(<CurrentVersionRow {...kit} t={(_key, params) => String(params?.version)} useChannel={inactiveUseChannel} />)
+      expect(screen.getByText('0.8.3-test.20261217.4')).toBeTruthy()
+    } finally { vi.unstubAllGlobals() }
+  })
+`, 'settings version test'),
+    }),
+    why: '通用设置原先显示 DSH 基座版本。桌面主窗口传入与关于窗口相同的 app.getVersion()，保留完整预发布后缀，网页继续显示客户端构建版本。',
+    retireWhen: '上游通用设置支持独立的桌面产品版本后删除。复查正式版与演练版、网页回退及连续五次点击解锁更新渠道。',
   },
   {
     id: 'product.version-line',

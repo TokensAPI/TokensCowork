@@ -11,10 +11,12 @@ const marketClient = readFileSync(resolve(root, 'packages/dsh-market/src/client/
 
 test('the Settings entry selects the market panel and the official page keeps its navigation', { skip: !existsSync(clientSource) && 'deepseek-harness not checked out' }, () => {
   const entry = overlays.find(item => item.id === 'market.plugins-page-sidebar-entry')
-  const { index: patched, locales } = entry.apply({
+  const { index: patched, locales, settingsSpec } = entry.apply({
     index: readFileSync(clientSource, 'utf8'),
+    settingsSpec: readFileSync(resolve(root, 'deepseek-harness', entry.files.settingsSpec), 'utf8'),
     locales: readFileSync(resolve(clientSource, '../locales.ts'), 'utf8'),
   })
+  assert.ok(settingsSpec.includes("'models', 'plugins', 'agent-presets'"))
   assert.equal(locales.match(/settingsEntry:/gu)?.length, locales.match(/^  '?panel'?:/gmu)?.length)
   assert.ok(locales.includes("settingsEntry: '插件管理'"))
   assert.ok(patched.includes("label: () => t('settingsEntry')"))

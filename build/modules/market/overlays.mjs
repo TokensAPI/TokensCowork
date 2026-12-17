@@ -253,8 +253,11 @@ export default [
     files: {
       index: 'packages/client/ui-plugin-manager/src/client/index.ts',
       locales: 'packages/client/ui-plugin-manager/src/client/locales.ts',
+      settingsSpec: 'packages/client/ui-settings-general/tests/shell.client.spec.ts',
     },
-    apply: ({ index, locales }) => ({
+    apply: ({ index, locales, settingsSpec }) => ({
+      settingsSpec: replaceOnce(settingsSpec, "['general', 'models', 'agent-presets', 'remote-connection']",
+        "['general', 'models', 'plugins', 'agent-presets', 'remote-connection']", 'product settings sections'),
       index: settingsEntryOpensMarket(noSidebarEntry(index)),
       locales: locales.replace(/^  '?panel'?: '([^']+)',$/gmu, (line, label) =>
         line + `\n  settingsEntry: '${({ 插件: '插件管理', プラグイン: 'プラグイン管理' })[label] ?? label}',`),
