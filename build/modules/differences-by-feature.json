@@ -279,7 +279,7 @@
                 "A8"
               ],
               "upstream": "官方桌面端向 DeepSeek 导出遥测、产品分析、会话遥测、会话日志、已装插件清单，轮询远程配置；每个安装包带一个强更服务源。",
-              "ours": "产品 bundle 关掉这 6 行；打包时强更策略为 off（不带策略）；产品 bundle 本身由 product.bundle 装进 Desktop profile。",
+              "ours": "产品 bundle 关掉这 6 行；打包时强更策略为 off（不带策略），Windows 无策略时不请求 mandatory-status，普通更新检查保留；产品 bundle 本身由 product.bundle 装进 Desktop profile。",
               "why": "产品不向 DeepSeek 上报，也不受 DeepSeek 强制更新。0.7 的 anywhere-labs 壳本身没有这些上报，所以 0.7 文档里没有这一点。",
               "ifUpstream": "上游新增上报或远程服务时，必须在产品 bundle 里补一行（build/README.md「跟上游」第 4 步）。",
               "refs": [

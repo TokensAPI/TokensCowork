@@ -47,6 +47,35 @@ export function policySwitch(source) {
     'policy off switch')
 }
 
+// 仅在主进程提供强更状态接口时启动 Windows 预加载层。普通更新检查继续独立运行。
+const policyFlag = '--tokenscowork-mandatory-ui'
+
+function policyWindow(source) {
+  let main = replaceOnce(source, 'function createWindow(preload: string, show = false, primary = false)',
+    'function createWindow(preload: string, show = false, primary = false, hasPolicy = false)', 'window options')
+  main = insertAfter(main, '    webPreferences: {\n      preload,\n',
+    `      additionalArguments: hasPolicy && process.platform === 'win32' ? ['${policyFlag}'] : [],\n`, 'policy flag')
+  main = replaceOnce(main, 'createWindow(appPreload, false, true)', 'createWindow(appPreload, false, true, policyConfig !== undefined)', 'primary window')
+  main = replaceOnce(main, '  mainWindow = createMainWindow()\n', '', 'defer window creation')
+  main = replaceOnce(main, 'developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy)',
+    "developmentPolicy === undefined || developmentPolicy === 'off' ? undefined : JSON.parse(developmentPolicy)", 'development policy')
+  return insertAfter(main, '  const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)\n',
+    '  mainWindow = createMainWindow()\n', 'resolved policy')
+}
+
+function policyPreloadSpec(source) {
+  const start = "it.each(['win32', 'darwin'] as const)('installs the embedded mandatory UI only in the Windows app document (%s)', async (platform) => {\n"
+  return replaceOnce(source, start + '  vi.stubGlobal(\'process\', { ...process, platform })',
+    `it('skips the status request on Windows without a configured policy', async () => {
+  vi.stubGlobal('process', { ...process, platform: 'win32', argv: [] })
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  await import('../src/preload-app.ts')
+  expect(installMandatoryUpdateOverlay).not.toHaveBeenCalled()
+})
+
+${start}  vi.stubGlobal('process', { ...process, platform, argv: ['${policyFlag}'] })`, 'mandatory UI tests')
+}
+
 /**
  * 上游要求构建版本延伸 dsh 运行时版本（应用版本 = dsh 版本）。产品有自己的版本线：
  * 构建版本改为延伸 product.json 的版本；运行时版本校验（verifyDesktopRuntime）不受影响。
@@ -185,9 +214,32 @@ export default [
     phase: 'prepare',
     upstream: ['harness'],
     kind: 'customization',
-    files: { policy: `${desktop}/scripts/desktop-policy-environment.mjs` },
-    apply: ({ policy }) => ({ policy: policySwitch(policy) }),
-    why: '官方要求每个安装包配置一个强更服务源（DeepSeek 的服务）；产品不用强更，off 表示不带策略。',
+    files: {
+      policy: `${desktop}/scripts/desktop-policy-environment.mjs`,
+      main: `${desktop}/src/main.ts`,
+      preload: `${desktop}/src/preload-app.ts`,
+      spec: `${desktop}/tests/preload-app.spec.ts`,
+      startup: `${desktop}/tests/main-startup.spec.ts`,
+    },
+    apply: ({ policy, main, preload, spec, startup }) => ({
+      policy: policySwitch(policy),
+      main: policyWindow(main),
+      preload: replaceOnce(preload, "if (process.platform === 'win32') installMandatoryUpdateOverlay()",
+        `if (process.platform === 'win32' && process.argv.includes('${policyFlag}')) installMandatoryUpdateOverlay()`, 'mandatory UI'),
+      spec: policyPreloadSpec(spec),
+      startup: insertAfter(startup, "describe('desktop main startup', () => {\n", `
+  it.each([true, false])('matches Windows mandatory preload and IPC registration (policy=%s)', async (enabled) => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    harness.app.isPackaged = true
+    if (enabled) harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 0, data: { biz_code: 0, biz_data: null } })))
+    await readyForUpdate()
+    expect(harness.handlers.has(MANDATORY_IPC.status)).toBe(enabled)
+    expect(harness.windows[0]!.options).toMatchObject({ webPreferences: { additionalArguments: enabled ? ['${policyFlag}'] : [] } })
+  })
+`, 'policy startup tests'),
+    }),
+    why: '强更策略关闭时主进程没有 mandatory-status 接口。由主进程按实际配置通知 Windows 预加载层是否需要强更界面。',
     retireWhen: '产品有了自己的强更服务（市场「版本发布」接管）后改为配置真实服务源。',
   },
   {
