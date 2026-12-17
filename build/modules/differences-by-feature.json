@@ -848,6 +848,24 @@
               }
             },
             {
+              "id": "T9",
+              "kind": "workaround",
+              "title": "Windows 自动电脑操作的 JSON 依赖安全更新",
+              "requirements": [],
+              "upstream": "协议和动画程序固定 System.Text.Json 11.0.0。",
+              "ours": "升级至 11.0.1，更新四份锁文件并保留 NuGet 审计。协议库同时编译 net48 和 net10.0，分别供正式程序和测试引用。",
+              "why": "修复 GHSA-jhxf-6qff-p2jg 和 GHSA-mr7c-36pq-2g89 对应的依赖告警。",
+              "ifUpstream": "上游更新后去掉覆盖，重新锁定还原并审计直接和传递依赖。",
+              "refs": [
+                "platform.windows-json"
+              ],
+              "vs07": {
+                "status": "new",
+                "how": "Windows 原生依赖覆盖。",
+                "evidence": "NuGet 锁定还原和依赖审计。"
+              }
+            },
+            {
               "id": "T8",
               "kind": "workaround",
               "title": "自动电脑操作冷启动时保留指针位置",

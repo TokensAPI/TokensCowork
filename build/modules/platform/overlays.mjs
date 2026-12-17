@@ -192,7 +192,71 @@ export function officeSmokeTimeout(source) {
     'operations request')
 }
 
+const windowsNative = 'packages/computer-use/cua-windows/native'
+const animator = 'packages/computer-use/cua-animations/native/windows/animator'
+// 来自 NuGet 11.0.1 锁定还原。仅更新 Json 闭包中锁在 11.0.0 的条目，保留其他包的依赖约束。
+const jsonHashes = {
+  'System.Text.Json': 'kG6MwRvVAzYZyiGYddvC9vqL5FXJva0nGCW69oAsCmWh3zxipvz2QC78o+Z42wH8lSCI4E7vP4Hk9TvhcLmCwA==',
+  'Microsoft.Bcl.AsyncInterfaces': 'Osa6UQkXbcAwUCKOUHQrIA+BhHp3y49IccCEE2ZYLwYbvdpPkIbrafd71Ry1psNLBz4pc729bbX1Gkrz/XVjFw==',
+  'System.IO.Pipelines': 'feMBVdqRSSusRELiA8eS5GTUUbo3nacQMsqlLteqQ1BLkHoW960jgcW8fSwYr483UWn2QL6cZfpp7FFqmvu1tw==',
+  'System.Text.Encodings.Web': 'v392Ljqdp5GlxJocaEJ+h0md6vf/7aBhSAYki0rMXw4KzZDkhFT6QdVy8njfdrl8T5Xy48GDa0QB0UTgYYzG8g=='
+}
+
+function updateJsonLock(source, key) {
+  const lock = JSON.parse(source)
+  const groups = Object.values(lock.dependencies)
+  if (groups.filter(group => group['System.Text.Json']?.resolved === '11.0.0').length !== 1) {
+    throw new Error(`${key}: expected one System.Text.Json 11.0.0 lock entry`)
+  }
+  for (const group of groups) {
+    for (const [name, entry] of Object.entries(group)) {
+      if (Object.hasOwn(jsonHashes, name) && entry.resolved === '11.0.0') {
+        entry.resolved = '11.0.1'
+        entry.contentHash = jsonHashes[name]
+        if (entry.requested === '[11.0.0, )') entry.requested = '[11.0.1, )'
+      }
+      if (name === 'System.Text.Json' || name === 'cuaprotocol') {
+        for (const [dep, version] of Object.entries(entry.dependencies ?? {})) {
+          if (Object.hasOwn(jsonHashes, dep)) entry.dependencies[dep] = version.replace('11.0.0', '11.0.1')
+        }
+      }
+    }
+  }
+  if (key === 'protocolLock') {
+    if ('net10.0' in lock.dependencies) throw new Error('Recheck upstream protocol targets')
+    Object.assign(lock.dependencies, JSON.parse(readFileSync(resolve(assets, 'protocol-net10.lock.json'), 'utf8')))
+  }
+  return JSON.stringify(lock, null, 2) + (source.endsWith('\n') ? '\n' : '')
+}
+
 export default [
+  {
+    id: 'platform.windows-json',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: {
+      protocol: `${windowsNative}/protocol/CuaProtocol.csproj`,
+      animator: `${animator}/CuaAnimator.csproj`,
+      protocolLock: `${windowsNative}/protocol/packages.lock.json`,
+      entryLock: `${windowsNative}/entry/packages.lock.json`,
+      testsLock: `${windowsNative}/tests/packages.lock.json`,
+      animatorLock: `${animator}/packages.lock.json`,
+    },
+    apply: ({ protocol, animator, ...locks }) => {
+      const upgrade = text => replaceOnce(text, 'Include="System.Text.Json" Version="11.0.0"',
+        'Include="System.Text.Json" Version="11.0.1"', 'System.Text.Json')
+      return {
+        // 11.0.1 的 net48 和 net10.0 程序集版本不同。测试与入口各自引用同一目标框架的协议库。
+        protocol: replaceOnce(upgrade(protocol), '<TargetFramework>net48</TargetFramework>',
+          '<TargetFrameworks>net48;net10.0</TargetFrameworks>', 'CuaProtocol'),
+        animator: upgrade(animator),
+        ...Object.fromEntries(Object.entries(locks).map(([key, text]) => [key, updateJsonLock(text, key)])),
+      }
+    },
+    why: 'Windows 电脑操作协议和动画程序固定的 System.Text.Json 11.0.0 触发两项 NU1903。同步更新项目引用、传递依赖与四份 NuGet 锁文件。',
+    retireWhen: '上游更新依赖后移除，分别对协议、入口、测试和动画程序执行 dotnet restore --locked-mode 与全依赖审计。',
+  },
   {
     id: 'platform.windows-pointer-timeout',
     phase: 'prepare',
