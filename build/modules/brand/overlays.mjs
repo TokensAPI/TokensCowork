@@ -32,6 +32,13 @@ const shellFiles = stage => [
     .map(name => `${desktop}/installer/locales/${name}`),
   'packages/client/remote-connection/src/client/locales.ts',
   'packages/client/ui-plugin-manager/src/client/locales.ts',
+  'packages/computer-use/cua/src/client/locales.ts',
+  'packages/computer-use/cua/src/first-use.ts',
+  'packages/computer-use/cua/src/system-input-locales.ts',
+  `${desktop}/tests/main-startup.spec.ts`,
+  `${desktop}/tests/expected/about-panel.json`,
+  `${desktop}/tests/expected/application-menu-en-US.json`,
+  `${desktop}/tests/expected/application-menu-zh-CN.json`,
 ]
 
 const packagingScripts = ['package-macos.ts', 'package-target.ts', 'desktop-build-paths.mjs', 'verify-retained-desktop.ts',
@@ -112,7 +119,7 @@ export default [
     kind: 'customization',
     files: ({ stage }) => keyed(shellFiles(stage)),
     apply: renameAll,
-    why: '壳、菜单、关于、安装器与卸载器（8 种语言）、插件页安全提示、远程连接说明里的产品名。',
+    why: '壳、菜单、关于、安装器与卸载器（8 种语言）、插件页安全提示、远程连接、自动电脑操作的预览、授权与首次使用说明里的产品名。同步启动测试和菜单快照。',
     retireWhen: '不删除：产品品牌。',
   },
   {

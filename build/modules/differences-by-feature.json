@@ -91,7 +91,7 @@
                 "A1",
                 "A5"
               ],
-              "upstream": "应用名、窗口标题、菜单、关于、托盘、安装器与卸载器（8 种语言）、exe 公司名、插件页安全提示和模型的自我介绍都写 DeepSeek Harness / DSH / DeepSeek。",
+              "upstream": "应用名、窗口标题、菜单、关于、托盘、安装器与卸载器（8 种语言）、exe 公司名、插件页安全提示、自动电脑操作的实时预览、首次使用与授权说明和模型的自我介绍都写 DeepSeek Harness / DSH / DeepSeek。",
               "ours": "这些地方全部写 TokensCowork；exe 的公司名与安装登记的发布者是 TokensAPI；系统提示词不带 DeepSeek Harness 身份行，persona 写产品名，面向 harness 开发者的上下文关闭。",
               "why": "产品用自己的品牌。",
               "ifUpstream": "产品决定。上游新增带品牌的文案时补进 brand.shell-text；system-prompt 行的配置结构变了时改产品 bundle。",

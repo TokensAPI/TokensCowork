@@ -267,8 +267,34 @@ export default [
     phase: 'prepare',
     upstream: ['harness'],
     kind: 'customization',
-    files: { welcome: `${desktop}/src/welcome-api.ts` },
-    apply: ({ welcome }) => ({ welcome: noDeepSeekWelcome(welcome) }),
+    files: { welcome: `${desktop}/src/welcome-api.ts`, startup: `${desktop}/tests/main-startup.spec.ts` },
+    apply: ({ welcome, startup }) => {
+      // 保留上游欢迎页分支的全部断言，同时单独验证产品在未登录时直接进入工作区。
+      const scenario = "  it.each([\n    ['darwin', 'Command+,'],\n    ['win32', 'Control+,'],\n"
+        + "  ] as const)('gates Settings menu availability across welcome, workspace, window restore, sign-out, and mandatory updates (%s)', async (platform, expectedAccelerator) => {\n"
+      return {
+        welcome: noDeepSeekWelcome(welcome),
+        startup: replaceOnce(startup, scenario, `  it('enters the TokensCowork workspace without a DeepSeek account or key', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    host.fetch.mockResolvedValueOnce(Response.json({ loggedIn: false, hasApiKey: false, writable: true, localePreference: null, themePreference: 'system' }))
+    host.ready.resolve()
+    await harness.navigated.promise
+    await invoke(DESKTOP_IPC.shortcutsGet, 'app', [
+      { id: 'settings.open', defaults: { 'desktop:windows': { code: 'Comma', modifiers: ['primary'] } } },
+    ])
+    await vi.waitFor(() => { expect(applicationMenuItems().find(item => item.id === 'dsh-settings-open')?.enabled).toBe(true) })
+    expect(harness.windows).toHaveLength(1)
+  })
+
+${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').mockImplementation(auth => !auth.loggedIn && !auth.hasApiKey)
+`, 'upstream welcome scenario'),
+      }
+    },
     why: '首次启动不出现「登录 DeepSeek / 官方 Key」欢迎页，由内置的 TokensAPI 登录插件在工作区里接管。',
     retireWhen: '上游欢迎页可由产品配置关闭后改用配置。',
   },
