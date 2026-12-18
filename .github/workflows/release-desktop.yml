@@ -222,7 +222,13 @@ jobs:
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           APPLE_APP_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
-        run: node build/build.mjs package --target "${{ matrix.target }}" --build-version "${{ needs.metadata.outputs.build_version }}"
+        run: |
+          # Windows 默认 TEMP 可能含 RUNNER~1。插件解析使用真实路径，ASAR 也要从同一路径加载。
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            temp_root="$(node -p 'require("node:fs").realpathSync.native(process.env.RUNNER_TEMP)')"
+            export TEMP="$temp_root" TMP="$temp_root" TMPDIR="$temp_root"
+          fi
+          node build/build.mjs package --target "${{ matrix.target }}" --build-version "${{ needs.metadata.outputs.build_version }}"
 
       - name: 报告 · 保存公证续接包（App 已签名、提交编号）
         if: runner.os == 'macOS' && (failure() || cancelled()) && steps.package.outcome != 'skipped'
