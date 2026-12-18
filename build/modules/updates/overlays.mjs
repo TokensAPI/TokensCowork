@@ -128,7 +128,25 @@ export function majorPrompt(source) {
     'authenticationOperation')
 }
 
+export function packagedUpdaterLogger(source) {
+  return insertAfter(source, '    if (updater === autoUpdater) {\n',
+    '      // A launcher can close its stdout/stderr while background polling continues.\n'
+    + '      // Use electron-updater’s no-op logger without changing update events or custom loggers.\n'
+    + '      if (app.isPackaged && updater.logger === console) updater.logger = null\n',
+    'packaged updater logger')
+}
+
 export default [
+  {
+    id: 'updates.packaged-logger',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { coordinator: `${desktop}/src/update-coordinator.ts` },
+    apply: ({ coordinator }) => ({ coordinator: packagedUpdaterLogger(coordinator) }),
+    why: '启动器退出后，默认更新日志写入已关闭的管道会触发 EPIPE 并反复弹窗。打包版只关闭更新器的默认控制台日志，保留更新事件和自定义日志。',
+    retireWhen: '上游或 electron-updater 不再默认向控制台写日志时移除。复查时关闭启动器的输出管道，确认连续两次轮询和手动检查均无异常弹窗。',
+  },
   {
     id: 'updates.feed-identity',
     phase: 'prepare',

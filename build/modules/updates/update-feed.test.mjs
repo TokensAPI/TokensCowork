@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import {
   keyFromCredentials, mayCarryKey, readTokensApiKey, releaseNotesText, setTokensCoworkFeedLocale, tokensCoworkFeedHeaders,
 } from './assets/tokenscowork-feed.ts'
-import { coordinatorNotes, mainNotes, providerIdentity, stateNotes, unsignedWindowsFeed } from './overlays.mjs'
+import { coordinatorNotes, mainNotes, packagedUpdaterLogger, providerIdentity, stateNotes, unsignedWindowsFeed } from './overlays.mjs'
 
 const harness = resolve(import.meta.dirname, '../../../deepseek-harness')
 const pinned = path => resolve(harness, path)
@@ -84,4 +84,15 @@ test('release notes reach the state and the update dialog', { skip: !checkedOut 
 test('unsigned Windows builds keep the update feed; unsigned macOS builds still have none', { skip: !checkedOut && 'deepseek-harness 子模块未检出' }, () => {
   const out = unsignedWindowsFeed(readFileSync(pinned('apps/desktop/scripts/electron-builder-config.mjs'), 'utf8'))
   assert.match(out, /const update = unsigned && !packagesWindows \? undefined/u)
+})
+
+test('packaged updater detaches the default console before transport setup', { skip: !checkedOut }, () => {
+  const original = readFileSync(pinned('apps/desktop/src/update-coordinator.ts'), 'utf8')
+  const out = packagedUpdaterLogger(original)
+  const guard = 'if (app.isPackaged && updater.logger === console) updater.logger = null'
+  assert.equal(out.split(guard).length, 2)
+  assert.ok(out.indexOf('if (updater === autoUpdater) {') < out.indexOf(guard))
+  assert.ok(out.indexOf(guard) < out.indexOf('installDesktopUpdateProvider(updater,'))
+  assert.ok(out.includes('await this.updater.checkForUpdates()'))
+  assert.ok(out.includes("this.updater.on('error', this.onError)"))
 })

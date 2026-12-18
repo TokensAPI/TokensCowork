@@ -1774,6 +1774,7 @@
                 "product.version-line",
                 "product.settings-version",
                 "updates.feed-identity",
+                "updates.packaged-logger",
                 "updates.unsigned-windows-feed",
                 "updates.major-prompt"
               ],
