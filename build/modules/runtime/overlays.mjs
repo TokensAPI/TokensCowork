@@ -94,7 +94,30 @@ export function summaryGate(source) {
     'empty summary check')
 }
 
+export function packagedHostOutput({ main, host }) {
+  const options = insertAfter(host, 'export interface DesktopHostProcessOptions {\n',
+    '  /** Forward host stdout only when the launcher owns a persistent console. */\n'
+    + '  readonly forwardStdout?: boolean\n', 'host options')
+  return {
+    main: insertAfter(main, '    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {\n',
+      '      forwardStdout: !app.isPackaged,\n', 'desktop host launch'),
+    host: replaceOnce(options, "      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],",
+      "      stdio: ['ignore', this.options.forwardStdout === false ? 'ignore' : 'pipe', 'pipe', 'ipc'],",
+      'host stdout'),
+  }
+}
+
 export default [
+  {
+    id: 'runtime.packaged-host-output',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { main: 'apps/desktop/src/main.ts', host: 'apps/desktop/src/host-process.ts' },
+    apply: packagedHostOutput,
+    why: '启动器关闭输出管道后，宿主日志经主进程转发会触发 EPIPE 弹窗。打包版启动宿主时丢弃标准输出，保留标准错误诊断和 IPC，开发模式仍转发日志。',
+    retireWhen: '上游不再向已关闭的主进程管道转发宿主日志时移除。复查时在冷启动后断开输出管道，确认宿主就绪且连续更新检查无弹窗。',
+  },
   {
     id: 'runtime.output-limit',
     phase: 'prepare',
