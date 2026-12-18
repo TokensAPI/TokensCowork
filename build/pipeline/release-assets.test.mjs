@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { builtinPackages, readProduct } from './paths.mjs'
 import { assembleRelease, parseFeed, rewriteFeed } from './release-assets.mjs'
 
 const V = '0.8.0-alpha.0.20261210.80'
@@ -37,7 +38,7 @@ test('assembles the release: stable names per target, rewritten feeds, 0.7 insta
   try {
     const files = await assembleRelease({ product: 'TokensCowork', version: V, from, out })
     const expected = [
-      `TokensCowork-${V}-SHA256SUMS.txt`,
+      `TokensCowork-${V}-SHA256SUMS.txt`, `TokensCowork-${V}-plugins.json`,
       `TokensCowork-${V}-mac-arm64.dmg`, `TokensCowork-${V}-mac-arm64.yml`, `TokensCowork-${V}-mac-arm64.zip`, `TokensCowork-${V}-mac-arm64.zip.blockmap`,
       `TokensCowork-${V}-mac-x64.dmg`, `TokensCowork-${V}-mac-x64.yml`, `TokensCowork-${V}-mac-x64.zip`, `TokensCowork-${V}-mac-x64.zip.blockmap`,
       `TokensCowork-${V}-macos-amd64-installer.dmg`, `TokensCowork-${V}-macos-arm64-installer.dmg`,
@@ -46,6 +47,15 @@ test('assembles the release: stable names per target, rewritten feeds, 0.7 insta
     ].sort()
     assert.deepEqual(files, expected)
     assert.deepEqual(readdirSync(out).sort(), expected)
+    const manifestName = `TokensCowork-${V}-plugins.json`
+    const rawManifest = readFileSync(join(out, manifestName), 'utf8')
+    const manifest = JSON.parse(rawManifest)
+    assert.equal(manifest.product, 'TokensCowork')
+    assert.equal(manifest.version, V)
+    const { productBundle } = readProduct().officialBase
+    assert.deepEqual(manifest.plugins.map(plugin => plugin.package),
+      builtinPackages().filter(name => name !== productBundle.package))
+    assert.ok(manifest.plugins.every(plugin => plugin.version && plugin.name && plugin.description))
     const win = parseFeed(readFileSync(join(out, `TokensCowork-${V}-win-x64.yml`), 'utf8'))
     assert.equal(win.version, V)
     assert.deepEqual(win.files.map(file => file.url), [`TokensCowork-${V}-win-x64.exe`])
@@ -66,6 +76,7 @@ test('assembles the release: stable names per target, rewritten feeds, 0.7 insta
     }
     const sums = readFileSync(join(out, `TokensCowork-${V}-SHA256SUMS.txt`), 'utf8')
     assert.match(sums, new RegExp(`^${sha256('win installer')}  TokensCowork-${V}-windows-amd64-installer\\.exe$`, 'mu'))
+    assert.ok(sums.trim().split('\n').includes(`${sha256(rawManifest)}  ${manifestName}`))
     assert.equal(sums.trim().split('\n').length, expected.length - 1)
   } finally {
     rmSync(root, { recursive: true, force: true })

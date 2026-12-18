@@ -84,10 +84,13 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/set-version.sh --check
+          version="$(cat VERSION | tr -d '\r\n')"
+          if [[ "${{ inputs.operation }}" == "build" ]]; then
+            node scripts/validate-release-notes.mjs --version "${version}" --file "docs/releases/v${version}.md" --format full
+          fi
           node --test --test-concurrency=1 "build/**/*.test.mjs"
           # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
           node build/build.mjs doctor
-          version="$(cat VERSION | tr -d '\r\n')"
           resume_run="${{ inputs.notary_resume_run }}"
           if [[ -n "${resume_run}" ]]; then
             # 续接公证：同一提交、同一操作；构建号沿用原运行（App 里写着它，原提交的票据只对那个 App 有效）。
@@ -521,13 +524,16 @@ jobs:
           test -n "${GH_TOKEN:-}"
           tag="${{ needs.metadata.outputs.tag }}"
           notes="docs/releases/${tag}.md"
-          test -f "${notes}"
+          # Capture only checksummed downloads before generating the release body.
+          assets=(release-assets/*)
+          release_notes="release-assets/release-notes.md"
+          node scripts/generate-plugin-manifest.mjs --release-notes "${notes}" > "${release_notes}"
           if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             echo "GitHub Release ${tag} already exists" >&2; exit 1
           fi
           # 0.8.x 一律先发预发布；转正式版要用户点头（promote）。
-          gh release create "${tag}" release-assets/* --repo "${GITHUB_REPOSITORY}" --prerelease \
-            --target "${GITHUB_SHA}" --title "TokensCowork ${tag}" --notes-file "${notes}"
+          gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --prerelease \
+            --target "${GITHUB_SHA}" --title "TokensCowork ${tag}" --notes-file "${release_notes}"
 
   summary:
     name: 报告 · 演练结果

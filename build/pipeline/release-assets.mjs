@@ -11,6 +11,7 @@
  *   TokensCowork-<v>-<target>.yml                            该平台的 electron-builder 更新清单（文件名改写成上面的名字）
  *   TokensCowork-<v>-windows-amd64-installer.exe             0.7.x 更新插件认的旧名安装包（0.7 → 0.8 直升）
  *   TokensCowork-<v>-macos-arm64-installer.dmg / -macos-amd64-installer.dmg
+ *   TokensCowork-<v>-plugins.json                           下载页的内置插件清单
  *   TokensCowork-<v>-SHA256SUMS.txt                          以上全部文件
  * 清单里每个文件的 sha512 / size 都与输出文件核对；版本号必须等于 --version。
  * ==================================================================== */
@@ -18,6 +19,8 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { buildPluginManifest } from '../../scripts/generate-plugin-manifest.mjs'
+import { readProduct, root } from './paths.mjs'
 
 export const TARGETS = {
   'win-x64': { kind: 'win', legacy: 'windows-amd64-installer.exe' },
@@ -157,6 +160,28 @@ export async function assembleTarget({ product, version, target, from, out }) {
   return [...copies.map(([, name]) => name), names.feed, names.legacy]
 }
 
+// 0.8 uses the official desktop package list. The legacy updater is still
+// pinned for upgrade tests, but it is no longer installed in the application.
+function bundledPlugins(name, version) {
+  const { product, plugins, officialBase } = readProduct()
+  const market = JSON.parse(readFileSync(resolve(root, officialBase.market.source, 'package.json'), 'utf8'))
+  if (market.name !== officialBase.market.package) throw new Error('market package name differs from product.json')
+  const manifest = buildPluginManifest({
+    product: { name, version },
+    plugins: plugins.filter(plugin => plugin.officialBase === 'builtin')
+      .map(plugin => ({ ...plugin, enabledByDefault: true })),
+  })
+  manifest.plugins.push({
+    id: officialBase.market.directory,
+    name: '插件市场',
+    description: '浏览、安装和管理 TokensCowork 插件，查看版本兼容性。',
+    package: market.name,
+    version: market.version,
+    homepage: `https://github.com/${product.repository}`,
+  })
+  return manifest
+}
+
 export async function assembleRelease({ product, version, from, out, targets = Object.keys(TARGETS) }) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) throw new Error(`invalid version ${version}`)
   rmSync(out, { recursive: true, force: true })
@@ -170,6 +195,9 @@ export async function assembleRelease({ product, version, from, out, targets = O
     if (dir.length !== 1) throw new Error(`${from}: expected one directory for ${target}, found ${dir.length ? dir.join(', ') : 'none'}`)
     written.push(...await assembleTarget({ product, version, target, from: join(from, dir[0]), out }))
   }
+  const plugins = `${product}-${version}-plugins.json`
+  writeFileSync(join(out, plugins), JSON.stringify(bundledPlugins(product, version), null, 2) + '\n')
+  written.push(plugins)
   const sums = `${product}-${version}-SHA256SUMS.txt`
   const lines = []
   for (const name of written.sort()) lines.push(`${await digest(join(out, name), 'sha256', 'hex')}  ${name}`)
@@ -181,7 +209,7 @@ if (import.meta.main) {
   const { values } = parseArgs({ options: {
     version: { type: 'string' }, from: { type: 'string' }, out: { type: 'string' }, targets: { type: 'string' },
   } })
-  const product = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../product.json'), 'utf8')).product.name
+  const product = readProduct().product.name
   const files = await assembleRelease({ product, version: values.version, from: resolve(values.from), out: resolve(values.out),
     ...(values.targets ? { targets: values.targets.split(',') } : {}) })
   for (const name of files) console.log(`${String(statSync(join(resolve(values.out), name)).size).padStart(12)}  ${basename(name)}`)
