@@ -1,7 +1,11 @@
-﻿# 本地启动 TokensCowork（staging 版）做发版前验证，不打安装包。
+﻿# 日常启动：在 TokensCowork 目录运行 .\scripts\dev-desktop.ps1。
+# 使用本机已验收的 0.8.3 和原有 0.8 数据，不重建、不迁移、不关闭其他窗口。
+# 下列显式开发参数保留 0.7 原有行为。
+
+# 旧版开发选项（仅在显式传参时使用）
 #
 # 用法（在仓库根目录）：
-#   powershell -File scripts\dev-desktop.ps1              # 自动判断是否需要装配/构建，然后启动
+#   powershell -File scripts\dev-desktop.ps1 -StageName desktop  # 启动旧版开发环境
 #   powershell -File scripts\dev-desktop.ps1 -Watch       # 热加载：改代码自动重编，窗口内 Ctrl+R 生效
 #   powershell -File scripts\dev-desktop.ps1 -Build       # 改了代码、没开 -Watch 时，强制重建再启动
 #   powershell -File scripts\dev-desktop.ps1 -Sandbox     # 用隔离沙箱数据（不碰 ~/.dsh，可与已装应用同时跑）
@@ -51,6 +55,99 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Local daily launcher. Keep the legacy development switches below intact.
+if ($PSBoundParameters.Count -eq 0) {
+  $appDir = Join-Path $env:LOCALAPPDATA 'TokensCowork-Local\versions\0.8.3'
+  $exe = Join-Path $appDir 'TokensCowork.exe'
+  $data = Join-Path $HOME '.tokenscowork'
+  $profile = Join-Path $env:APPDATA 'TokensCowork'
+  Write-Host '==> [1/3] 检查 TokensCowork 0.8.3 程序文件' -ForegroundColor Cyan
+  foreach ($required in @($exe, "$appDir\resources\app.asar")) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+      throw "缺少程序文件，已停止启动：$required"
+    }
+  }
+  Write-Host '==> [2/3] 检查原有用户配置和插件清单' -ForegroundColor Cyan
+  foreach ($required in @("$data\profiles\desktop\package.json", "$profile\Preferences")) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+      throw "缺少原配置，已停止启动：$required"
+    }
+  }
+  Write-Host '==> [3/3] 启动 TokensCowork 0.8.3，等待窗口出现…' -ForegroundColor Cyan
+  $start = New-Object System.Diagnostics.ProcessStartInfo
+  $start.FileName = $exe
+  $start.WorkingDirectory = $appDir
+  $start.UseShellExecute = $false
+  $start.Arguments = '--user-data-dir="' + $profile + '" --no-first-run'
+  $start.EnvironmentVariables['DSH_HOME'] = $data
+  $start.EnvironmentVariables['DSH_DESKTOP_USER_DATA_DIR'] = $profile
+  $start.EnvironmentVariables.Remove('ELECTRON_RUN_AS_NODE')
+  $start.EnvironmentVariables.Remove('DSH_DESKTOP_OPEN_DEVTOOLS')
+  if (-not ('TokensCoworkDesktopLifetime' -as [type])) {
+    Add-Type -Path (Join-Path $PSScriptRoot 'DesktopLifetime.cs')
+  }
+  # Serialize the check and launch, including two commands issued at the same time.
+  $gate = [Threading.Mutex]::new($false, 'Local\TokensCowork-083-Launch')
+  $locked = $false
+  $job = $null
+  $app = $null
+  try {
+    try { $locked = $gate.WaitOne(10000) }
+    catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw '另一个启动脚本正在检查应用，请稍后重试。' }
+    $existing = Get-CimInstance Win32_Process -Filter "Name='TokensCowork.exe'" |
+      Where-Object {
+        $_.ExecutablePath -eq $exe -and $_.CommandLine -notmatch '\s--type=' -and
+        $_.CommandLine -match '(?:^|\s)--user-data-dir=(?:"([^"]+)"|(\S+))' -and
+        ($Matches[1] -eq $profile -or $Matches[2] -eq $profile)
+      } | Select-Object -First 1
+    if ($existing) {
+      $owner = Get-Process -Id $existing.ProcessId -ErrorAction SilentlyContinue
+      if ($owner -and $owner.Path -eq $exe) {
+        if ([TokensCoworkDesktopLifetime]::Activate($owner)) {
+          Write-Host "==> TokensCowork 0.8.3 已在运行，已调出原窗口（PID $($owner.Id)）" -ForegroundColor Green
+        } else {
+          Write-Host "==> TokensCowork 0.8.3 已在运行（PID $($owner.Id)），请查看任务栏或托盘。" -ForegroundColor Yellow
+        }
+        return
+      }
+    }
+    $job = [TokensCoworkDesktopLifetime]::CreateJob()
+    $app = [TokensCoworkDesktopLifetime]::StartAttached($job, $start)
+    $gate.ReleaseMutex()
+    $locked = $false
+
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $handle = [IntPtr]::Zero
+    while (-not $app.WaitForExit(300)) {
+      $app.Refresh()
+      if ($handle -eq [IntPtr]::Zero) {
+        $handle = $app.MainWindowHandle
+        if ($handle -ne [IntPtr]::Zero) {
+          Write-Host "==> TokensCowork 0.8.3 窗口已打开（PID $($app.Id)）" -ForegroundColor Green
+          Write-Host '    关闭窗口或按 Ctrl+C 退出。关闭终端也会结束本次启动的应用。' -ForegroundColor DarkGray
+        } elseif ([DateTime]::UtcNow -gt $deadline) {
+          Write-Warning '30 秒内未检测到 0.8.3 窗口，继续等待。'
+          $deadline = [DateTime]::MaxValue
+        }
+      } elseif ([TokensCoworkDesktopLifetime]::IsWindow($handle) -and -not [TokensCoworkDesktopLifetime]::IsWindowVisible($handle)) {
+        # Desktop normally hides to tray on X. Minimized windows remain visible.
+        if (-not $app.WaitForExit(1500) -and [TokensCoworkDesktopLifetime]::IsWindow($handle) -and
+            -not [TokensCoworkDesktopLifetime]::IsWindowVisible($handle)) { break }
+      }
+    }
+    if ($handle -eq [IntPtr]::Zero -and $app.ExitCode -ne 0) {
+      throw "TokensCowork 启动失败，退出码 $($app.ExitCode)。"
+    }
+  } finally {
+    if ($locked) { $gate.ReleaseMutex() }
+    $gate.Dispose()
+    if ($job) { $job.Dispose() }
+    if ($app) { $app.Dispose() }
+  }
+  return
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $env:PRODUCT_STAGE_NAME = $StageName
 $stage = Join-Path (Join-Path $root '.build') $StageName

@@ -1,8 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+test('daily launcher checks the profile and reuses its window before starting a managed process', () => {
+  const dev = read('./dev-desktop.ps1')
+  const daily = dev.slice(dev.indexOf('if ($PSBoundParameters.Count -eq 0)'), dev.indexOf('$root = Split-Path'))
+  assert.match(daily, /--user-data-dir=[\s\S]*?\$Matches\[1\] -eq \$profile/)
+  assert.match(daily, /::Activate\(\$owner\)[\s\S]*?return[\s\S]*?::StartAttached\(\$job, \$start\)/)
+  assert.match(daily, /finally \{[\s\S]*?\$job\.Dispose\(\)/)
+  assert.doesNotMatch(daily, /Stop-Process|Clear-ConflictingApp|yarn|node scripts/)
+})
+
+test('closing the Windows launcher job stops its process', { skip: process.platform !== 'win32' }, () => {
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Path ./DesktopLifetime.cs
+    $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path, '-NoProfile -Command "Start-Sleep 15"')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $job = [TokensCoworkDesktopLifetime]::CreateJob()
+    try {
+      $child = [TokensCoworkDesktopLifetime]::StartAttached($job, $start)
+      if ($child.WaitForExit(200)) { throw 'Test process exited early' }
+    } finally { $job.Dispose() }
+    if (-not $child.WaitForExit(5000)) { throw 'Test process outlived the job' }
+  `], { cwd: new URL('.', import.meta.url), encoding: 'utf8', windowsHide: true, timeout: 20000 })
+  assert.equal(result.status, 0, result.stderr || String(result.error))
+})
 
 test('development synchronizes derived manifests before validation and process shutdown', () => {
   const dev = read('./dev-desktop.ps1')
