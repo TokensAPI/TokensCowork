@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { routeModelRequests } from './model-endpoint.mjs'
 import { AnchorError } from '../../pipeline/anchors.mjs'
 import { PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
 
@@ -173,6 +174,16 @@ export default [
     },
     why: '内置插件按 product.json 固定提交进入安装包（与 0.7.x 相同的插件、相同的 pin）；需要构建的插件（dsh-tokensapi-ui）用发布的 npm-tgz，按 sha256 校验。',
     retireWhen: '不删除：内置插件来源。',
+  },
+  {
+    id: 'plugins.model-endpoint',
+    phase: 'prepare',
+    upstream: ['plugin:tokens-model-manager'],
+    kind: 'customization',
+    files: { host: dir('tokens-model-manager/dsh/index.js'), client: dir('tokens-model-manager/dsh/client.js') },
+    apply: routeModelRequests,
+    why: '模型目录和推理地址必须一致。切换前验证新目录，失败保留原设置，第三方模型接口拒绝访问不影响账号登录。',
+    retireWhen: '模型插件原生支持独立切换模型接口且同步目录、探测、视觉和主线路后移除。复查切换失败回退及登录状态。',
   },
   {
     id: 'plugins.lifecycle-scripts',
