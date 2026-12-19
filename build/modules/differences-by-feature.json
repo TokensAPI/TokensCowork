@@ -435,7 +435,8 @@
               "ifUpstream": "上游自己提供打开外部链接的服务时改用它。",
               "refs": [
                 "runtime.open-external",
-                "plugin.tokens-login"
+                "plugin.tokens-login",
+                "plugins.model-endpoint"
               ],
               "vs07": {
                 "status": "aligned",
@@ -1533,7 +1534,7 @@
               "title": "TokensAPI 账户：浏览器登录并自动配好 API Key",
               "requirements": [],
               "upstream": "上游用 DeepSeek 账户登录。",
-              "ours": "插件 @tokensapi/dsh-login 0.1.14：在用户自己的默认浏览器里登录 TokensAPI，登录后自动配置账户下的 API Key，模型插件共用。",
+              "ours": "插件 @tokensapi/dsh-login 0.1.14：在用户自己的默认浏览器里登录 TokensAPI，登录后自动配置账号下的 API Key。启动时验证账号会话并核对当前 Key，保留仍属于该账号且可用的 Key。同步失败时保留原值，不改各接口的自定义 Key。",
               "why": "用户用 TokensAPI 账户（[[L1]]、[[L2]]）。",
               "ifUpstream": "上游支持第三方账户登录时再评估。",
               "refs": [
@@ -1551,7 +1552,7 @@
               "title": "TokensAPI 模型：模型列表、默认多模态、后台模型管理",
               "requirements": [],
               "upstream": "上游用 DeepSeek 自己的模型目录。",
-              "ours": "插件 @tokens/dsh-model-manager 0.2.36（0.8.3 起内置；2026-12-15 已发布到私有源，0.7 经市场更新）：只列 TokensAPI 可对话的模型；按每个模型自己的上下文长度；没声明能力的模型默认按多模态处理；显示哪些模型由市场后台「模型管理」决定（默认隐藏 claude / gpt / codex）。切换模型接口前先读取目标目录，成功后对话、图片识别和协议探测共用所选地址。账号登录仍由原站点验证。",
+              "ours": "插件 @tokens/dsh-model-manager 0.2.36（0.8.3 起内置；2026-12-15 已发布到私有源，0.7 经市场更新）：只列 TokensAPI 可对话的模型；按每个模型自己的上下文长度；没声明能力的模型默认按多模态处理；显示哪些模型由市场后台「模型管理」决定（默认隐藏 claude / gpt / codex）。保存接口前验证目标模型列表，成功后对话、图片识别和协议探测共用该地址和 Key。每个地址可单独保存自定义 Key，重启和切换地址时保留。未设置自定义 Key 时，应用会把当前账号的登录 Key 发送到所选地址。点击「清空并恢复默认」再保存即可恢复此行为。验证失败保留原配置，账号登录仍由原站点验证。",
               "why": "模型来源与显示规则是产品需求（[[M1]]–[[M5]]、[[M12]]）。",
               "ifUpstream": "上游目录支持自定义模型源时，插件只保留产品规则。",
               "refs": [

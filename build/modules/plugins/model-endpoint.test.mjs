@@ -5,25 +5,35 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { root } from '../../pipeline/paths.mjs'
-import { routeModelRequests } from './model-endpoint.mjs'
+import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
 
-test('changing the model endpoint replaces the catalog without changing login', async t => {
+async function loadManager(t, storedKeys) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-endpoint-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const plugin = join(root, 'plugins/tokens_DshModelManager_code/dsh')
   const read = file => readFileSync(join(plugin, file), 'utf8').replaceAll('\r\n', '\n')
   const { host, client } = routeModelRequests({ host: read('index.js'), client: read('client.js') })
   assert.match(client, /endpointChanged/)
+  assert.ok(client.includes('endpointKey: keyChanged ? endpointKey.trim() : undefined'))
+  assert.ok(client.includes('清空并恢复默认'))
+  assert.doesNotThrow(() => new Function(client))
   for (const name of ['modelCapabilities.js', 'spawnHidden.js', 'vision-schema.json']) copyFileSync(join(plugin, name), join(dir, name))
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
   writeFileSync(join(dir, 'index.js'), host + '\nexport { managerRuntime }')
   const { __modelManager: api, managerRuntime, TOKENSAPI } = await import(pathToFileURL(join(dir, 'index.js')))
+  const keys = storedKeys ?? new Map([[TOKENSAPI.credentialRef, 'fixture'],
+    [TOKENSAPI.verificationRef, api.managedCredentialFingerprint('fixture')]])
   const ctx = { credentials: {
-    set: async () => {},
-    describe: async ref => ({ configured: ref !== 'DEEPSEEK_API_KEY' }),
-    resolve: async ref => ({ value: ref === TOKENSAPI.credentialRef ? 'fixture' : api.managedCredentialFingerprint('fixture') }),
+    set: async (ref, value) => keys.set(ref, value),
+    unset: async ref => keys.delete(ref),
+    describe: async ref => ({ configured: keys.has(ref) }),
+    resolve: async ref => keys.has(ref) ? { value: keys.get(ref) } : undefined,
   } }
-  const state = managerRuntime(ctx)
+  return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx) }
+}
+
+test('changing the model endpoint replaces the catalog without changing login', async t => {
+  const { ctx, api, state, TOKENSAPI } = await loadManager(t)
   let route
   state.settings = { update: async (ns, patch) => {
     if (ns === 'llm-pi-ai') route = patch.providers.tokensapi
@@ -79,4 +89,163 @@ test('changing the model endpoint replaces the catalog without changing login', 
   assert.equal(route.baseURL, baseURL)
   await api.validateManagedCredential('fixture', request)
   assert.equal(urls.at(-1), 'https://tokensapi.ai/v1/models')
+})
+
+test('endpoint credentials are isolated across catalogs, chat, probes, vision and login', async t => {
+  const { ctx, api, state, keys, TOKENSAPI } = await loadManager(t)
+  const dev = 'https://dev.tokensapi.ai/v1'
+  const other = dev + '/alternate'
+  let route
+  let rejectWrite = false
+  const settings = []
+  state.settings = { update: async (ns, patch) => {
+    if (ns === 'llm-pi-ai') route = patch.providers.tokensapi
+    else if (rejectWrite) throw Error('write failed')
+    settings.push(patch)
+  } }
+  const seen = []
+  const request = async (url, options) => {
+    seen.push([String(url), options.headers.authorization])
+    if (String(url).endsWith('/model-policy')) return new Response('', { status: 503 })
+    return Response.json({ data: [{ id: 'auto' }] })
+  }
+  async function select(baseURL, endpointKey, expected) {
+    const result = await api.setManagedModels(ctx, endpointKey === undefined ? { baseURL } : { baseURL, endpointKey }, request)
+    assert.equal(result.authenticated, true)
+    assert.equal(result.endpointKeyConfigured, expected !== 'fixture')
+    assert.equal(keys.get(route.apiKeyEnv), expected)
+    assert.equal(route.baseURL, result.baseURL)
+    assert.deepEqual(seen.at(-1), [result.baseURL + '/models', 'Bearer ' + expected])
+    assert.equal(keys.get(TOKENSAPI.credentialRef), 'fixture')
+    assert.equal(keys.get(TOKENSAPI.verificationRef), api.managedCredentialFingerprint('fixture'))
+    assert.doesNotMatch(JSON.stringify([result, settings]), /dev-secret|other-secret/)
+  }
+  await select(dev + '/', 'dev-secret', 'dev-secret')
+  const vision = await api.runManagedVision(ctx, ['-e',
+    'process.exit(process.env.TOKENSAPI_API_KEY === "dev-secret" ? 0 : 1)'])
+  assert.equal(vision.code, 0)
+  await api.probeManagedProtocol(ctx, 'auto', 'openai-completions', async (url, options) => {
+    assert.equal(options.headers.authorization, 'Bearer dev-secret')
+    return new Response('data: [DONE]')
+  })
+  await api.modelManagerStatus(ctx, request, { forceModels: true })
+  assert.equal(seen.find(([url]) => url.endsWith('/model-policy'))[1], 'Bearer fixture')
+  assert.deepEqual(seen.at(-1), [dev + '/models', 'Bearer dev-secret'])
+  const saved = new Map(keys)
+  await assert.rejects(api.setManagedModels(ctx, { baseURL: dev, endpointKey: 'bad' },
+    async () => new Response('', { status: 401 })))
+  assert.deepEqual(keys, saved)
+  rejectWrite = true
+  for (const baseURL of [dev, other]) {
+    await assert.rejects(api.setManagedModels(ctx, { baseURL, endpointKey: 'unsaved' }, request), /write failed/)
+    assert.deepEqual(keys, saved)
+    assert.equal(route.baseURL, dev)
+  }
+  rejectWrite = false
+  await select(other, 'other-secret', 'other-secret')
+  await select(dev, undefined, 'dev-secret')
+  await select(TOKENSAPI.baseURL, '', 'fixture')
+  await select(TOKENSAPI.baseURL, 'local-override', 'local-override')
+  assert.equal((await api.modelManagerStatus(ctx, async () => new Response('', { status: 401 }),
+    { forceModels: true })).authenticated, true)
+  await select(TOKENSAPI.baseURL, '', 'fixture')
+  await select(other, undefined, 'other-secret')
+  await select(dev, 'dev-secret-2', 'dev-secret-2')
+  await select(TOKENSAPI.baseURL, '', 'fixture')
+  await select(dev, undefined, 'dev-secret-2')
+  rejectWrite = true
+  await assert.rejects(api.setManagedModels(ctx, { baseURL: dev, endpointKey: '' }, request), /write failed/)
+  assert.equal(keys.get(route.apiKeyEnv), 'dev-secret-2')
+  rejectWrite = false
+  await select(dev, '', 'fixture')
+  await select(other, undefined, 'other-secret')
+  await select(dev, undefined, 'fixture')
+})
+
+test('startup follows the signed-in account while preserving custom keys until explicit reset', async t => {
+  const { ctx, api, state, keys, TOKENSAPI } = await loadManager(t)
+  const login = readFileSync(join(root, 'plugins/tokens_DshLogin_code/dsh/index.js'), 'utf8').replaceAll('\r\n', '\n')
+  const dir = mkdtempSync(join(tmpdir(), 'tc-login-sync-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'login.mjs'), syncLoginKey(login))
+  const { __login, TOKENS_LOGIN: account } = await import(pathToFileURL(join(dir, 'login.mjs')))
+  keys.set(account.accessTokenRef, 'session')
+  keys.set(account.userIdRef, '42')
+  const baseURL = TOKENSAPI.baseURL
+  let route
+  state.settings = { update: async (ns, patch) => {
+    if (ns === 'llm-pi-ai') route = patch.providers.tokensapi
+  } }
+  const catalog = async () => Response.json({ data: [{ id: 'auto' }] })
+  await api.setManagedModels(ctx, { baseURL, endpointKey: 'manual' }, catalog)
+  const customRef = route.apiKeyEnv
+  const restart = await loadManager(t, keys)
+  restart.state.settings = state.settings
+  let offline = false
+  let listed = false
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async url => {
+    const path = String(url).slice(account.site.length)
+    calls.push(path)
+    if (path === '/api/user/self') return Response.json({ success: true, data: { id: 42 } })
+    if (offline) throw Error('offline')
+    if (path.startsWith('/api/token/?')) return Response.json({ success: true, data: { items: [
+      { id: 7, status: 1, name: account.tokenName, key: listed ? __login.maskLikeConsole('fixture-login-key') : 'different' },
+    ] } })
+    if (path === '/api/token/7/key') return Response.json({ success: true, data: { key: 'fixture-login-key' } })
+    if (path === '/v1/models') return catalog()
+    throw Error('unexpected request')
+  })
+  const boot = () => __login.loginStatus(ctx, { user: null }, account)
+  const result = await boot()
+  assert.equal(result.signedIn, true)
+  assert.equal(result.authenticated, true)
+  assert.equal(keys.get(account.apiKeyRef), 'sk-fixture-login-key')
+  assert.equal(keys.get(customRef), 'manual')
+  assert.equal(result.apiKeyMasked, __login.maskApiKey(keys.get(account.apiKeyRef)))
+  listed = true
+  calls.length = 0
+  await boot()
+  assert.equal(calls.length, 2)
+  offline = true
+  assert.equal((await boot()).signedIn, true)
+  assert.equal(keys.get(customRef), 'manual')
+  assert.equal(keys.get(account.apiKeyRef), 'sk-fixture-login-key')
+  let authorization
+  await restart.api.modelManagerStatus(restart.ctx, async (url, options) => {
+    if (String(url).endsWith('/model-policy')) return new Response('', { status: 503 })
+    authorization = options.headers.authorization
+    return catalog()
+  }, { forceModels: true })
+  assert.equal(authorization, 'Bearer manual')
+  await restart.api.setManagedModels(restart.ctx, { baseURL, endpointKey: '' }, catalog)
+  assert.equal(keys.has(customRef), false)
+  assert.equal(route.apiKeyEnv, account.apiKeyRef)
+  assert.equal(keys.get(route.apiKeyEnv), 'sk-fixture-login-key')
+})
+
+test('a concurrent catalog refresh cannot reject the login when an endpoint switch fails', async t => {
+  const { ctx, api, state, TOKENSAPI } = await loadManager(t)
+  const started = Promise.withResolvers()
+  const response = Promise.withResolvers()
+  const switching = api.setManagedModels(ctx, {
+    baseURL: 'https://other.invalid/v1', endpointKey: 'bad',
+  }, async () => {
+    started.resolve()
+    return response.promise
+  })
+  await started.promise
+  const catalogs = []
+  const reading = api.modelManagerStatus(ctx, async (url, options) => {
+    if (String(url).endsWith('/model-policy')) return new Response('', { status: 503 })
+    catalogs.push([String(url), options.headers.authorization])
+    return Response.json({ data: [{ id: 'auto' }] })
+  }, { forceModels: true })
+  await new Promise(resolve => setImmediate(resolve))
+  response.resolve(new Response('', { status: 401 }))
+  await assert.rejects(switching, { code: 'invalid_key' })
+  assert.equal((await reading).authenticated, true)
+  assert.deepEqual(catalogs, [[TOKENSAPI.baseURL + '/models', 'Bearer fixture']])
+  assert.equal(state.baseURL, TOKENSAPI.baseURL)
+  assert.equal((await api.modelManagerStatus(ctx, undefined, { refreshModels: false })).authenticated, true)
 })
