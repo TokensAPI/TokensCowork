@@ -7,6 +7,22 @@ import { tmpdir } from 'node:os'
 import { root } from '../../pipeline/paths.mjs'
 import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
 
+test('model and login overlays produce identical output for LF, CRLF and mixed checkouts', () => {
+  const read = (plugin, name) => readFileSync(join(root, 'plugins', plugin, 'dsh', name), 'utf8')
+  const host = read('tokens_DshModelManager_code', 'index.js')
+  const client = read('tokens_DshModelManager_code', 'client.js')
+  const login = read('tokens_DshLogin_code', 'index.js')
+  const lf = text => text.replaceAll('\r\n', '\n')
+  const crlf = text => lf(text).replaceAll('\n', '\r\n')
+  const expected = routeModelRequests({ host: lf(host), client: lf(client) })
+  for (const input of [{ host, client }, { host: crlf(host), client: crlf(client) },
+    { host: lf(host), client: crlf(client) }]) {
+    assert.deepEqual(routeModelRequests(input), expected)
+  }
+  assert.equal(syncLoginKey(crlf(login)), syncLoginKey(lf(login)))
+  assert.equal(syncLoginKey(login), syncLoginKey(lf(login)))
+})
+
 async function loadManager(t, storedKeys) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-endpoint-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

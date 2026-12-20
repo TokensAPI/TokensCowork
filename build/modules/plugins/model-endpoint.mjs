@@ -63,7 +63,9 @@ async function switchModelEndpoint(ctx, value, baseURL, request) {
 }
 
 // 仅在启动时账号会话验证成功后同步，复用登录插件的归属检查，不自动创建新 Key。
+// Windows 子模块检出可能混用 CRLF 和 LF，仅在组装副本中统一多行锚点的换行。
 export function syncLoginKey(login) {
+  login = login.replaceAll('\r\n', '\n')
   const beforeUser = '  if (self.body?.success === true) {\n    runtime.user = {'
   login = replaceOnce(login, beforeUser, `  if (self.body?.success === true) {
     try {
@@ -89,6 +91,8 @@ export function syncLoginKey(login) {
 }
 
 export function routeModelRequests({ host, client }) {
+  host = host.replaceAll('\r\n', '\n')
+  client = client.replaceAll('\r\n', '\n')
   for (const anchor of ['TOKENSAPI_BASE_URL: managerRuntime(ctx).baseURL',
     'isClaudeRoute ? await ensureClaudeProxy(ctx) : runtime.baseURL',
     'anthropicUpstreamRoot(runtime.baseURL)', 'managedProtocolProbeTarget(baseURL ?? runtime.baseURL']) {
