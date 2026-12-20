@@ -1,5 +1,5 @@
 ﻿# 日常启动：在 TokensCowork 目录运行 .\scripts\dev-desktop.ps1。
-# 使用本机的 0.8.5 本地测试版和原有 0.8 数据，不重建、不迁移、不关闭其他窗口。
+# 使用本机的 0.8.6 预发布版和原有 0.8 数据，不重建、不迁移、不关闭其他窗口。
 # 下列显式开发参数保留 0.7 原有行为。
 
 # 旧版开发选项（仅在显式传参时使用）
@@ -57,7 +57,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Local daily launcher. Keep the legacy development switches below intact.
 if ($PSBoundParameters.Count -eq 0) {
-  $version = '0.8.5-local'
+  $version = '0.8.6'
   $appDir = Join-Path $env:LOCALAPPDATA "TokensCowork-Local\versions\$version"
   $exe = Join-Path $appDir 'TokensCowork.exe'
   $data = Join-Path $HOME '.tokenscowork'
