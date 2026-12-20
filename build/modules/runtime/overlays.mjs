@@ -98,8 +98,14 @@ export function packagedHostOutput({ main, host }) {
   const options = insertAfter(host, 'export interface DesktopHostProcessOptions {\n',
     '  /** Forward host stdout only when the launcher owns a persistent console. */\n'
     + '  readonly forwardStdout?: boolean\n', 'host options')
+  const guarded = insertAfter(main, "import { installFileActions } from './file-actions.ts'\n",
+    "import { guardDesktopOutput } from './tokenscowork-desktop-output.ts'\n", 'desktop output import')
+  const entry = insertAfter(guarded, "import { DesktopBackgroundNotice } from './background-notice.ts'\n",
+    '\nif (app.isPackaged) {\n  guardDesktopOutput(process.stdout)\n  guardDesktopOutput(process.stderr)\n}\n',
+    'desktop startup')
   return {
-    main: insertAfter(main, '    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {\n',
+    guard: readFileSync(resolve(assets, 'tokenscowork-desktop-output.ts'), 'utf8'),
+    main: insertAfter(entry, '    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {\n',
       '      forwardStdout: !app.isPackaged,\n', 'desktop host launch'),
     host: replaceOnce(options, "      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],",
       "      stdio: ['ignore', this.options.forwardStdout === false ? 'ignore' : 'pipe', 'pipe', 'ipc'],",
@@ -113,10 +119,14 @@ export default [
     phase: 'prepare',
     upstream: ['harness'],
     kind: 'workaround',
-    files: { main: 'apps/desktop/src/main.ts', host: 'apps/desktop/src/host-process.ts' },
+    files: {
+      main: 'apps/desktop/src/main.ts',
+      host: 'apps/desktop/src/host-process.ts',
+      guard: { path: 'apps/desktop/src/tokenscowork-desktop-output.ts', optional: true },
+    },
     apply: packagedHostOutput,
-    why: '启动器关闭输出管道后，宿主日志经主进程转发会触发 EPIPE 弹窗。打包版启动宿主时丢弃标准输出，保留标准错误诊断和 IPC，开发模式仍转发日志。',
-    retireWhen: '上游不再向已关闭的主进程管道转发宿主日志时移除。复查时在冷启动后断开输出管道，确认宿主就绪且连续更新检查无弹窗。',
+    why: '启动器退出后，主进程写日志可能触发 EPIPE 弹窗。打包版只忽略主进程标准输出和标准错误上的断管，停止转发宿主标准输出，保留宿主错误诊断、IPC 和其他异常。',
+    retireWhen: '上游能处理主进程输出断管且不再转发宿主标准输出时移除。复查时分别断开 stdout 和 stderr，重复写入日志并检查更新，确认无弹窗且其他异常仍正常报告。',
   },
   {
     id: 'runtime.output-limit',
