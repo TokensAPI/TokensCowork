@@ -206,7 +206,7 @@ export default [
       spec: 'packages/client/ui-schedule/tests/task-manager-page.client.spec.tsx',
     },
     apply: ({ list, spec }) => scheduleRecommendations(list, spec),
-    why: '自动化任务的推荐模板保留（用户 2026-12-11 定），但「插件兼容检查」一条写「DSH 出新版本时 / 检查 DSH 有没有新版本」，是上游自己的产品；产品界面不出现 DSH / DeepSeek，去掉这一条（T0135 X3）。',
+    why: '自动化任务的推荐模板保留（用户 2026-12-11 定），但「插件兼容检查」一条写「DSH 出新版本时 / 检查 DSH 有没有新版本」，是上游自己的产品；产品界面不出现 DSH / DeepSeek，去掉这一条。',
     retireWhen: '上游推荐改为可配置或这条不再提 DSH 时删除。',
   },
   {

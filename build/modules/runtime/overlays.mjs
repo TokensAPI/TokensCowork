@@ -138,7 +138,7 @@ export default [
       patch: addOutputLimitHunk(patch),
       spec: readFileSync(resolve(assets, 'tokenscowork-output-limit.spec.ts'), 'utf8'),
     }),
-    why: 'pi-ai 1.9 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断（0.7.x T0095 同一问题）。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：rc.3 默认压缩阈值比例为 0.8，另有 65,536 tokens 余量，按会话配置或模型信息预留输出空间；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
+    why: 'pi-ai 1.9 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：rc.3 默认压缩阈值比例为 0.8，另有 65,536 tokens 余量，按会话配置或模型信息预留输出空间；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
     retireWhen: 'DSH 的 pi-ai 适配器把真实用量交给 pi-ai，或 pi-ai 不再以纯字符估算压低输出上限，且 tokenscowork-output-limit 用例在去掉本覆盖后仍得到配置上限时删除。',
   },
   {
@@ -160,7 +160,7 @@ export default [
       index: hostDesktopRuntime(index),
       main: mainOpenExternalChannel(main),
     }),
-    why: '与 0.7 一致，登录页可「账户登录」（默认浏览器，支持密码 / Google / 钱包 / 通行密钥）：内置登录插件只认 desktopRuntime.openExternal，官方 0.2.3 宿主没有这个服务，插件只能给出「当前版本不支持浏览器登录」（D2，T0132）。Host 只放行 HTTPS 与回环 HTTP，主进程再核对一次后交给 shell.openExternal。',
+    why: '登录页可「账户登录」（默认浏览器，支持密码 / Google / 钱包 / 通行密钥）：内置登录插件只认 desktopRuntime.openExternal，官方 0.2.3 宿主没有这个服务，插件只能给出「当前版本不支持浏览器登录」（D2）。Host 只放行 HTTPS 与回环 HTTP，主进程再核对一次后交给 shell.openExternal。',
     retireWhen: '上游提供插件可用的外部打开服务，或登录改为服务端设备授权流程后删除。',
   },
   {
@@ -178,7 +178,7 @@ export default [
       spec: readFileSync(resolve(assets, 'tokenscowork-summary-gate.spec.ts'), 'utf8'),
       summarizer: summaryGate(summarizer),
     }),
-    why: '真实压缩曾返回「好的」/「无法完成」之类 ACK、拒答短文本，被当成摘要替换掉整段历史（0.7.x runtime.compaction-summary）。0.2.3 只拒截断、出错、空文本；这里在同一处再拒 ACK / 拒答式短文本（≤400 字），保留历史、稍后再压，仍走复用 prompt cache 的原调用（E7，T0132）。',
+    why: '真实压缩曾返回「好的」/「无法完成」之类 ACK、拒答短文本，被当成摘要替换掉整段历史（0.7.x runtime.compaction-summary）。0.2.3 只拒截断、出错、空文本；这里在同一处再拒 ACK / 拒答式短文本（≤400 字），保留历史、稍后再压，仍走复用 prompt cache 的原调用（E7）。',
     retireWhen: '上游 summarizeWithLlm 自己拒绝 ACK / 拒答式摘要后删除。',
   },
 ]

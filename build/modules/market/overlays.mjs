@@ -242,7 +242,7 @@ export default [
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）关闭且不可开启（T0132）；rc.3 的 Computer Use 已移入 web-app，保留默认开启；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
+    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）关闭且不可开启；rc.3 的 Computer Use 已移入 web-app，保留默认开启；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
     retireWhen: '不删除：产品只从自己的市场装插件。',
   },
   {
@@ -262,7 +262,7 @@ export default [
       locales: locales.replace(/^  '?panel'?: '([^']+)',$/gmu, (line, label) =>
         line + `\n  settingsEntry: '${({ 插件: '插件管理', プラグイン: 'プラグイン管理' })[label] ?? label}',`),
     }),
-    why: '与 0.7 一致，侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；设置「插件管理」也打开产品市场（2026-12-15 用户：两个入口应是同一个页面；官方页冷启动首开要等十几秒到几十秒）。官方插件页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入（T0135 P2）。',
+    why: '侧栏只有一行「插件」且点开就是产品市场（市场自己注册这一行和它的页面）；设置「插件管理」也打开产品市场（2026-12-15 用户：两个入口应是同一个页面；官方页冷启动首开要等十几秒到几十秒）。官方插件页（内置插件配置、实验性插件）从市场「已安装」的「内置插件设置」进入。',
     retireWhen: '上游侧栏支持由产品替换「插件」一行的目标后改用官方接口。',
   },
   {
@@ -285,7 +285,7 @@ export default [
       locales: 'packages/client/ui-plugin-manager/src/client/locales.ts',
     },
     apply: ({ store, locales }, { product }) => lockBuiltins(store, locales, product),
-    why: '产品层（@tokenscowork/desktop-product）与内置插件（登录、模型、市场等）在官方「已安装」里是可关的开关，关掉登录插件就没有登录、关掉产品层就回到官方行为；0.7 的内置插件页只读。按插件管理器自己的只读口径锁定开关与卸载，说明改为「TokensCowork 运行所需」（T0135 X7）。',
+    why: '产品层（@tokenscowork/desktop-product）与内置插件（登录、模型、市场等）在官方「已安装」里是可关的开关，关掉登录插件就没有登录、关掉产品层就回到官方行为；0.7 的内置插件页只读。按插件管理器自己的只读口径锁定开关与卸载，说明改为「TokensCowork 运行所需」。',
     retireWhen: '上游支持由产品声明受保护的 bundle 后改用官方配置。',
   },
   {
@@ -295,7 +295,7 @@ export default [
     kind: 'customization',
     files: { index: 'packages/client/ui-entry-customization/src/client/index.ts' },
     apply: ({ index }) => ({ index: entryMenus(index) }),
-    why: '用户 2026-12-11 定关掉侧栏「更多」（浏览更多插件 / 创建你的插件，T0135 X1）；会话视图与右侧栏的「更多」保留，其中「浏览其他插件」打开产品市场而不是官方插件页。',
+    why: '用户 2026-12-11 定关掉侧栏「更多」（浏览更多插件 / 创建你的插件）；会话视图与右侧栏的「更多」保留，其中「浏览其他插件」打开产品市场而不是官方插件页。',
     retireWhen: '产品决定恢复侧栏「更多」时删除前半；上游「浏览插件」可配置目标后改用配置。',
   },
   {
@@ -305,7 +305,7 @@ export default [
     kind: 'customization',
     files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
     apply: ({ manager }, { product }) => ({ manager: productPluginsUpdateInMarket(manager, product) }),
-    why: '与 0.7 一致，产品插件只在市场更新（私有 Registry + 灰度）；官方「已安装」对它们去 npm 公共源查版本，会给出走错源的「更新」（G16，T0132）。',
+    why: '产品插件只在市场更新（私有 Registry + 灰度）；官方「已安装」对它们去 npm 公共源查版本，会给出走错源的「更新」（G16）。',
     retireWhen: '上游插件管理器支持按来源 Registry 查更新后改为配置。',
   },
   {
@@ -315,7 +315,7 @@ export default [
     kind: 'workaround',
     files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
     apply: ({ manager }) => ({ manager: namedListing(manager) }),
-    why: '现有市场包通过 listNamedBundles 按名查询，缺少此方法会退回全量扫描（T0138）。转交 rc.3 原生 listBundles({ names })。',
+    why: '现有市场包通过 listNamedBundles 按名查询，缺少此方法会退回全量扫描。转交 rc.3 原生 listBundles({ names })。',
     retireWhen: '市场包直接调用 listBundles({ names }) 并通过 market-install.spec 后删除。',
   },
   {

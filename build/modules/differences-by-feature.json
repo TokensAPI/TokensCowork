@@ -3,7 +3,7 @@
   "audit": {
     "ticket": "0.8.6 · b1d5dc3",
     "date": "2026-12-21",
-    "method": "从产品需求逐项核对当前功能、上游实现、构建脚本和验收记录。历史证据保留测试版本，不能替代当前版本真机验证。 T 加数字是历史工单号，例如 T0135 记录迁移时的功能取舍。当前行为以各项实现说明为准。",
+    "method": "按产品需求逐项核对当前功能、上游实现、构建脚本和验收记录。历史测试注明适用版本，当前行为以各项实现说明为准。",
     "review": {
       "A1": "品牌覆盖涉及主窗口、安装器与 Computer Use 授权提示。",
       "A2": "构建覆盖图标和安装器资源，含托盘与程序坞。",
@@ -167,7 +167,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "由品牌组件与 product.version-to-host 提供产品标志和当前版本号。",
-                "evidence": "截图 t0134-official/02-home。"
+                "evidence": "开发版截图 02-home。"
               }
             },
             {
@@ -258,8 +258,8 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "产品 bundle（T0132 加）。",
-                "evidence": "截图 t0134-official/04-settings：分区只有 通用设置 / 模型 / 插件管理 / Agent 预设 / 账户管理。"
+                "how": "产品配置关闭远程连接入口，保留本机自动电脑操作。",
+                "evidence": "开发版截图 04-settings：分区只有 通用设置 / 模型 / 插件管理 / Agent 预设 / 账户管理。"
               }
             },
             {
@@ -329,7 +329,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "隐藏左侧导航的「更多」，保留会话和右侧栏菜单。",
-                "evidence": "截图 t0135-official/02-home 侧栏只有「插件」「自动化任务」。"
+                "evidence": "开发版截图 02-home 侧栏只有「插件」「自动化任务」。"
               }
             },
             {
@@ -349,7 +349,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "自动化推荐保留通用模板，移除带 DSH 名称的版本提醒。",
-                "evidence": "截图 t0135-official/06-automation。"
+                "evidence": "开发版截图 06-automation。"
               }
             }
           ]
@@ -375,7 +375,7 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "插件（Tokens Cowork UI 0.2.32-rc.1）。手动浅 / 深色随 0.7 设置导入（T0132）。",
+                "how": "插件（Tokens Cowork UI 0.2.32-rc.1）。手动浅 / 深色随 0.7 设置导入。",
                 "evidence": "2026-12-15 新底座开发版实测：用本机假接口代替 TokensAPI「当前组织」查询并回答合作方组织，应用重启后自动换成合作方主题（标志、配色）；改回 TokensAPI 后恢复默认主题。手动浅 / 深色已测。"
               }
             },
@@ -409,7 +409,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：按用户决定关侧栏「更多」（[[UI12]]）、去掉写 DSH 的自动化推荐（[[UI13]]）。",
+          "text": "按用户决定关侧栏「更多」（[[UI12]]）、去掉写 DSH 的自动化推荐（[[UI13]]）。",
           "points": [
             "UI12",
             "UI13"
@@ -418,7 +418,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）：登记 UI1–UI9 的实现状态；新增 [[UI10]] 个性化推荐、[[UI11]] DeepSeek 上报与强更。",
+          "text": "登记 UI1–UI9 的实现状态；新增 [[UI10]] 个性化推荐、[[UI11]] DeepSeek 上报与强更。",
           "points": [
             "UI10",
             "UI11"
@@ -456,7 +456,7 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "覆盖（runtime.open-external，T0132 加，staging 用例 3 条）+ 插件。网页宿主（dsh web）本来就没有浏览器登录，两边截图一致；桌面端「账户登录」按代码核对。",
+                "how": "桌面桥接服务和登录插件共同打开系统浏览器，已覆盖 3 条装配测试。网页宿主（dsh web）本来就没有浏览器登录，两边截图一致；桌面端「账户登录」按代码核对。",
                 "evidence": "2026-12-15 新底座开发版（真实数据）实测：退出登录后出现登录页，点「登录 TokensAPI 账号」打开系统默认浏览器，浏览器里登录完成后应用自动登录，左下显示账号名。"
               }
             },
@@ -488,7 +488,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）。用户反馈「连登录都没有」的原因写在 [[L1]]、[[UI6]] 与 [[P2]]。",
+          "text": "首次登记产品需求与实现。用户反馈「连登录都没有」的原因写在 [[L1]]、[[UI6]] 与 [[P2]]。",
           "points": [
             "L1",
             "L2"
@@ -530,7 +530,7 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "产品 bundle（T0132）+ 插件补丁 + 插件。",
+                "how": "产品配置关闭官方模型线路，模型插件负责读取所选接口的模型列表。",
                 "evidence": "2026-12-15 实测：TokensAPI /models 共 49 个，去掉 gpt、向量、语音、生图、OCR 后 22 个，与开发版模型列表一致；模型插件 0.2.36 起改由市场后台「模型管理」的规则决定显示哪些（默认隐藏 claude / gpt / codex，联调实测 22 → 9，后台放开 claude-* 后恢复），不能对话的模型始终隐藏。desktop profile 的官方账号线路按代码核对。"
               }
             },
@@ -591,7 +591,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "插件。",
-                "evidence": "0.2.3 真实宿主 HOST-037 / 041 通过（T0132 插件负责人回执）。"
+                "evidence": "0.2.3 真实宿主 HOST-037 / 041 通过。"
               }
             }
           ]
@@ -612,7 +612,7 @@
               ],
               "upstream": "DSH 0.2.3 里模型没声明上下文时按 1M 算。",
               "ours": "模型插件 0.2.36：TokensAPI 返回了大小的按返回值，其余按 256K（262144），线路默认值显式写 262144，静态线路也写 defaultMaxTokens 32768；已存的 1M 自动改正。",
-              "why": "按 1M 算会迟迟不压缩，超过模型真实上限后请求报错（T0133「切到其他模型还显示 1M」）。",
+              "why": "按 1M 算会迟迟不压缩，超过模型真实上限后请求报错（用户反馈「切到其他模型还显示 1M」）。",
               "ifUpstream": "TokensAPI 给每个模型都返回大小后，256K 兜底可以去掉。",
               "refs": [
                 "plugin.tokens-model-manager"
@@ -688,7 +688,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "插件（用上游钩子）。",
-                "evidence": "无头宿主探针：10 个模型请求全部带会话 id（T0126）。"
+                "evidence": "无头宿主探针：10 个模型请求全部带会话 id。"
               }
             },
             {
@@ -726,7 +726,7 @@
               "implementation": {
                 "status": "upstream",
                 "how": "上游 pi-ai 支持流式解析，无需额外补丁。",
-                "evidence": "T0124 对照源码；未在新底座复测长参数耗时。"
+                "evidence": "已核对实现代码；未在新底座复测长参数耗时。"
               }
             },
             {
@@ -789,7 +789,7 @@
         {
           "date": "2026-12-14",
           "version": "0.8.3（官方底座）",
-          "text": "模型插件 0.2.35：打开换过模型的会话时不再反复同步、卡死界面（T0137）；[[M5]] 开发版实测通过，改为已对齐。",
+          "text": "模型插件 0.2.35：打开换过模型的会话时不再反复同步、卡死界面；[[M5]] 开发版实测通过，改为已对齐。",
           "points": [
             "M5",
             "M11"
@@ -798,7 +798,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：模型插件 pin 换成 0.2.34（77794e9），[[M5]] 对齐。",
+          "text": "模型插件 pin 换成 0.2.34（77794e9），[[M5]] 对齐。",
           "points": [
             "M5"
           ]
@@ -806,7 +806,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）；[[M5]] 缺 0.2.33 修复。",
+          "text": "首次登记产品需求与实现；[[M5]] 缺 0.2.33 修复。",
           "points": [
             "M5"
           ]
@@ -845,7 +845,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "插件补丁 + 插件（同一提交）。",
-                "evidence": "网页冒烟：设置桥 200、经插件 provider 真搜出结果（T0132）。"
+                "evidence": "网页冒烟：设置桥 200、经插件 provider 真搜出结果。"
               }
             },
             {
@@ -915,7 +915,7 @@
               ],
               "upstream": "office-kit 转换默认 60 秒超时，冷启动 LibreOffice 的慢机器会超。",
               "ours": "产品 bundle 把 office-kit 超时放宽到 150 秒；打包期运行时自检的 Office 一步用同样的 150 秒，LibreOffice 超时时这一步重试一次。Windows 将打包产物复制到临时短路径执行自检，避免 Python 和 LibreOffice 加载失败。",
-              "why": "GitHub Intel macOS runner 与老 Intel Mac 上冷启动 LibreOffice 会超过 60 秒：打包冒烟的 Office 转换曾超时，T0135 同一提交三次 x64 演练自检 48 / 129 / 207 s，第三次超时让整次打包失败。",
+              "why": "GitHub Intel macOS runner 与老 Intel Mac 上冷启动 LibreOffice 会超过 60 秒：打包冒烟的 Office 转换曾超时，同一提交三次 x64 演练自检 48 / 129 / 207 s，第三次超时让整次打包失败。",
               "ifUpstream": "上游默认值够用或自检超时可配置时删掉这一行与自检覆盖。",
               "refs": [
                 "config.bundle.office-kit",
@@ -925,7 +925,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "产品配置与 platform.office-smoke-timeout 共同控制。",
-                "evidence": "用例 build/modules/platform/office-smoke.test.mjs；正常路径演练见 T0135 回执。"
+                "evidence": "打包自检用例见 build/modules/platform/office-smoke.test.mjs，Intel 环境仍需留意首次启动耗时。"
               }
             }
           ]
@@ -1027,7 +1027,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：打包期 Office 自检超时与产品一致（150 s），LibreOffice 超时时重试一次（[[T7]]）。",
+          "text": "打包期 Office 自检超时与产品一致（150 s），LibreOffice 超时时重试一次（[[T7]]）。",
           "points": [
             "T7"
           ]
@@ -1035,7 +1035,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）；新增 [[T7]] Office 超时。",
+          "text": "首次登记产品需求与实现；新增 [[T7]] Office 超时。",
           "points": [
             "T7"
           ]
@@ -1129,7 +1129,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）。",
+          "text": "首次登记产品需求与实现。",
           "points": [
             "S1",
             "S2",
@@ -1195,7 +1195,7 @@
               "implementation": {
                 "status": "implemented",
                 "how": "侧栏和设置统一打开产品市场，隐藏上游手动安装入口。",
-                "evidence": "截图 t0135-07/05d-detail ↔ t0135-official/05d-detail（同为「社区插件市场」页）；t0135-official/05c-installed（设置进入的官方页无「添加插件」、内置包开关锁定）；网页冒烟断言。"
+                "evidence": "开发版截图 05d-detail 显示产品市场详情页，05c-installed 显示内置插件设置中没有「添加插件」入口。"
               }
             },
             {
@@ -1388,8 +1388,8 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "市场包（页面每次显示时重新从「发现」开始，T0135）。",
-                "evidence": "截图 t0135-official/05-plugins-default；市场用例「starts the page again on Discover every time it is shown」。"
+                "how": "每次打开插件市场时默认显示「发现」页。",
+                "evidence": "开发版截图 05-plugins-default；市场用例「starts the page again on Discover every time it is shown」。"
               }
             },
             {
@@ -1402,7 +1402,7 @@
               ],
               "upstream": "目录过期要等完整远程扫描，单次请求最长 30 秒；rc.3 的 listBundles({ names }) 已支持按包名查询。",
               "ours": "市场包先显示上次目录、单次请求 8 秒、来源清单缓存 24 小时；保留市场包的 listNamedBundles 接口并转交上游按名查询，市场只列它管的包（profile 的直接依赖与选中的非官方 bundle、迁移记录里的旧包、按名检查时的那一个）。",
-              "why": "真机上「发现」转几十秒然后突然好；新底座上应用启动后第一次打开插件页要等约 40 秒（T0138，migration 接口冷启动 43.5 s）。",
+              "why": "早期测试中，首次打开插件页曾等待约 40 秒，迁移接口冷启动耗时 43.5 秒。当前版本仍有首开慢的反馈，需重新分段计时。",
               "ifUpstream": "上游自己先显示旧目录时去掉对应部分；市场包直接调用 listBundles({ names }) 后删掉 market.plugin-manager-named-listing。",
               "refs": [
                 "market.package",
@@ -1508,7 +1508,7 @@
         {
           "date": "2026-12-14",
           "version": "0.8.2（官方底座）",
-          "text": "T0138：插件管理器 listBundles 收名单，市场只列它管的包，冷启动不再整表计算（[[P11]]）。",
+          "text": "插件管理器 listBundles 收名单，市场只列它管的包，冷启动不再整表计算（[[P11]]）。",
           "points": [
             "P11"
           ]
@@ -1516,7 +1516,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：侧栏「插件」回到市场自己的页面（[[P2]]），官方页从市场「内置插件设置」进入、无「添加插件」、内置包锁定；rc.3 起 Computer Use 沿用上游默认开启（[[P1]]）。",
+          "text": "侧栏「插件」回到市场自己的页面（[[P2]]），官方页从市场「内置插件设置」进入、无「添加插件」、内置包锁定；rc.3 起 Computer Use 沿用上游默认开启（[[P1]]）。",
           "points": [
             "P1",
             "P2",
@@ -1526,7 +1526,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）：[[P2]] 缺「侧栏插件就是我们的市场页」；新增 [[P16]]。",
+          "text": "首次登记产品需求与实现：[[P2]] 缺「侧栏插件就是我们的市场页」；新增 [[P16]]。",
           "points": [
             "P2",
             "P16"
@@ -1952,7 +1952,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）。",
+          "text": "首次登记产品需求与实现。",
           "points": [
             "UP1",
             "UP3"
@@ -2031,7 +2031,7 @@
               ],
               "implementation": {
                 "status": "pending",
-                "how": "覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App、续接时不重复冒烟）+ release-desktop.yml 的续接包与 notary_resume_run 输入（T0135）。只在 ARM64 真实验证，x64 因 Office 自检超时未验证。",
+                "how": "覆盖 platform.notary-resume（logged-notarytool 等待上限与续接、package-target 恢复已签名 App、续接时不重复冒烟）+ release-desktop.yml 的续接包与 notary_resume_run 输入。只在 ARM64 真实验证，x64 因 Office 自检超时未验证。",
                 "evidence": "演练 48752737615（notary_wait_timeout=1m）：ARM64 在公证等待超时失败并上传 notary-recovery-mac-arm64（App 提交 3e0a1483-15e8-4e85-be46-ae7139e4b807）；续接演练 48757254158（同一提交 87fa647）：ARM64 恢复原 App、等原提交、钉票、DMG 重建并公证，安装包核对 39/39、codesign / spctl（Notarized Developer ID）/ stapler validate（App 与 DMG）/ 0.7.19 → 0.8 替换与首次启动迁移全部通过。x64：48752737615 在 prepare:dsh 的 Office 自检（LibreOffice 转换超时）失败、没有续接包，未验证。用例 build/modules/platform/notary-resume.test.mjs（模拟 Apple）。",
                 "gap": "公证续接仅有 ARM64 实测记录。",
                 "fix": "独立验证 x64 恢复公证与钉票。"
@@ -2197,7 +2197,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：[[IN3]] 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接（ARM64 演练实测；x64 未验证）。",
+          "text": "[[IN3]] 公证等待加上限，超时保存已签名 App 与提交编号，可按原提交续接（ARM64 演练实测；x64 未验证）。",
           "points": [
             "IN3"
           ]
@@ -2205,7 +2205,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "T0135：[[IN7]] 由市场更新规则保证 0.5 先到 0.7（未部署）。",
+          "text": "[[IN7]] 已在独立分支实现分阶段升级规则，尚未合入市场主线。",
           "points": [
             "IN7"
           ]
@@ -2213,7 +2213,7 @@
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
-          "text": "首次登记产品需求与实现（T0134）；新增 [[IN8]] 数据目录迁移、[[IN9]] 内置插件；[[IN3]] [[IN4]] [[IN7]] 待用户定。",
+          "text": "首次登记产品需求与实现；新增 [[IN8]] 数据目录迁移、[[IN9]] 内置插件；[[IN3]] [[IN4]] [[IN7]] 待用户定。",
           "points": [
             "IN3",
             "IN4",

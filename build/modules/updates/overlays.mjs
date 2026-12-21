@@ -162,7 +162,7 @@ export default [
       spec: asset('tokenscowork-update-feed.spec.ts'),
       provider: providerIdentity(provider),
     }),
-    why: '市场更新源按账号 / 组织灰度要 Key、按语言给更新说明要 locale，两者只随 yml 请求发出；GitHub 不支持多段 Range（501），单段才有差分（T0127 端到端：多段退回全量，单段下载 3.5%）。',
+    why: '市场更新源按账号 / 组织灰度要 Key、按语言给更新说明要 locale，两者只随 yml 请求发出；GitHub 不支持多段 Range（501），单段才有差分（端到端验证中，多段退回全量，单段下载 3.5%）。',
     retireWhen: '不删除：产品更新源的身份约定。安装包改放支持多段 Range 的存储（COS + CDN）后可去掉单段设置。',
   },
   {
@@ -186,8 +186,8 @@ export default [
     kind: 'workaround',
     files: { config: `${desktop}/scripts/electron-builder-config.mjs` },
     apply: ({ config }) => ({ config: unsignedWindowsFeed(config) }),
-    why: '上游未签名构建不带更新源（无 app-update.yml，更新检查直接报「没有更新源」）；Windows 证书（T0128）未到，0.8.x Windows 用户仍要能自动更新。',
-    retireWhen: 'Windows 代码签名接入（T0128）后删除。',
+    why: '上游未签名构建不带更新源（无 app-update.yml，更新检查直接报「没有更新源」）；Windows 证书未到，0.8.x Windows 用户仍要能自动更新。',
+    retireWhen: 'Windows 代码签名接入后删除。',
   },
   {
     id: 'updates.major-prompt',
@@ -204,7 +204,7 @@ export default [
       spec: asset('tokenscowork-update-prompt.spec.ts'),
       main: majorPrompt(main),
     }),
-    why: '与 0.7.x 更新插件一致：大版本（第二位数字变化）后台检查弹一次、「稍后」不再弹，其余只在状态角标；官方更新器任何版本都只改角标。确认框加「查看完整说明」打开该版本发布页（H3 / H4，T0132）。',
+    why: '大版本（第二位数字变化）后台检查弹一次、「稍后」不再弹，其余只在状态角标；官方更新器任何版本都只改角标。确认框加「查看完整说明」打开该版本发布页（H3 / H4）。',
     retireWhen: '不删除：产品的更新提醒规则。上游提供同类策略配置后改用配置。',
   },
 ]

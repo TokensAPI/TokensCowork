@@ -31,6 +31,11 @@ test('the generated page is current and every registration is placed', async () 
   assert.equal(await checkDifferences({ base: root }), '')
 })
 
+test('the published architecture page is readable without internal ticket references', () => {
+  const page = readFileSync(resolve(root, 'docs/upstream-differences.html'), 'utf8')
+  assert.deepEqual(page.match(/(?<![a-z0-9])T[0-9]{4,}(?![a-z0-9])/giu) ?? [], [])
+})
+
 test('the registry covers the current product requirements without a historical baseline', async () => {
   const model = await collectDifferences(root)
   assert.deepEqual(model.errors, [])

@@ -316,7 +316,7 @@ export default [
     kind: 'workaround',
     files: { smoke: 'apps/desktop/scripts/smoke-runtime.ts' },
     apply: ({ smoke }) => ({ smoke: officeSmokeTimeout(smoke) }),
-    why: '打包期运行时自检的 Office 一步在 GitHub Intel macOS runner 上偶发超时（T0135：同一提交三次 x64 演练 48 / 129 / 207 s，第三次 LibreOffice conversion timed out，ARM64 27–32 s），真发版遇到会整次失败。自检宿主的 office-kit 超时改成与产品一致的 150 s（默认 60 s），请求等待相应放宽，LibreOffice 超时时这一步重试一次。',
+    why: '打包期运行时自检的 Office 一步在 GitHub Intel macOS runner 上偶发超时（同一提交三次 x64 演练 48 / 129 / 207 s，第三次 LibreOffice conversion timed out，ARM64 27–32 s），真发版遇到会整次失败。自检宿主的 office-kit 超时改成与产品一致的 150 s（默认 60 s），请求等待相应放宽，LibreOffice 超时时这一步重试一次。',
     retireWhen: '上游自检的 Office 超时可配置或默认够用，或 x64 不再在 Intel runner 上打包时删除。',
   },
   {
@@ -372,7 +372,7 @@ export default [
     kind: 'workaround',
     files: { script: devtools },
     apply: ({ script }) => ({ script: retryDevtoolsRename(script) }),
-    why: 'T0123 本机出包 4 次有 3 次在 inspector DevTools 目录改名处 EPERM（Defender 扫描），重试后稳定。',
+    why: '本机出包 4 次有 3 次在 inspector DevTools 目录改名处 EPERM（Defender 扫描），重试后稳定。',
     retireWhen: '上游加入同类重试，或 CI / 本机连续出包不再出现 EPERM。',
   },
   {

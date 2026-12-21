@@ -311,7 +311,7 @@ it('exposes the installed app version including the build suffix', async () => {
     kind: 'customization',
     files: { updates: 'apps/desktop-publisher/src/desktop-auto-update-environment.mjs' },
     apply: ({ updates }, { product }) => ({ updates: updateOrigin(updates, product) }),
-    why: '官方生产更新源写死 download.deepseek.com；产品用自己的下载源（product.json officialBase.updates.origin，服务端见 T0127）。',
+    why: '官方生产更新源写死 download.deepseek.com；产品用自己的下载源（product.json officialBase.updates.origin，服务端由市场提供更新清单）。',
     retireWhen: '不删除：产品更新源。',
   },
   {
@@ -357,7 +357,7 @@ ${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').m
     kind: 'customization',
     files: { main: `${desktop}/src/main.ts` },
     apply: ({ main }, { product }) => ({ main: productVersionToHost(main, product) }),
-    why: '侧栏品牌显示产品版本（T0126）：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本（安装版取 app.getVersion()，开发版取 product.json）经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
+    why: '侧栏品牌显示产品版本：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本（安装版取 app.getVersion()，开发版取 product.json）经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
     retireWhen: '上游给插件提供应用版本（宿主服务或客户端接口）后改用它。',
   },
   {
