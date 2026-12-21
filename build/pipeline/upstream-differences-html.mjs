@@ -2,9 +2,7 @@
  * 「与上游的差异」HTML 渲染（官方 DeepSeek Harness 底座）
  * 输入 upstream-differences.mjs 汇总的事实，输出单个自带样式与脚本的页面：
  * 离线（file://）可开、无外部资源、无时间戳，同样的登记永远生成同样的字节。
- * 版式沿用 0.7 那份（顶栏 + 左侧可折叠目录 + 限宽正文）。章节：1 概览（含 0.7 → 新底座
- * 对照总表、缺口、待定、多出来的功能）· 2… 按产品功能分章（每个差异点 上游 / 我们 / 原因 /
- * 上游改了怎么办 / 与 0.7 对照 / 实现）· 上游多出来的功能 · 上游更新时怎么检查 ·
+ * 按产品需求展示当前实现、验证状态和上游适配记录。
  * 附录 A 登记明细 · 附录 B 构建与打包适配 · 附录 C 按需求查。
  * ==================================================================== */
 
@@ -15,12 +13,12 @@ const categoryShort = { code: '覆盖', config: '配置', plugin: '插件' }
 const categoryHints = {
   code: '装配时改写 deepseek-harness staging 里的上游文件，或把产品文件复制进去（覆盖，登记在 build/modules/<模块>/overlays.mjs，node build/build.mjs doctor 逐条体检）。',
   config: '不改上游代码：产品 bundle（@tokenscowork/desktop-product）补丁里停用 / 改配置的上游行（说明就是补丁里该行上方的注释），内置插件补丁里改上游的行，以及固定的上游版本。',
-  plugin: '随安装包提供的产品插件（product.json 固定提交，next/dsh-0.2.3 分支）。插件内部为上游默认值做的绕行见 0.7 文档附录 A.3，插件按宿主能力分支同时兼容 0.2.1 / 0.2.3。',
+  plugin: '随安装包提供的产品插件以 product.json 锁定的输入为准。历史宿主测试仅适用于记录中的版本。',
 }
 const kindNames = { customization: '产品定制', compatibility: '版本适配', workaround: '临时修复' }
 const actionNames = { apply: '改写上游文件（锚点替换）', copy: '用产品文件整文件替换 / 新增', run: '生成型步骤' }
-const flagNames = { 'st-pending': '◔ 待验证', 'st-missing': '✘ 缺', 'st-decide': '? 需用户定', 'st-new': '＋ 新增差异', 'st-upstream': '◎ 上游已有', notest: '登记没有测试' }
-export const statusNames = { aligned: '✔ 已对齐', pending: '◔ 已做，待验证', upstream: '◎ 上游已有', missing: '✘ 缺', decide: '? 需用户定', new: '＋ 新增差异' }
+const flagNames = { 'st-pending': '◔ 待验证', 'st-missing': '✘ 缺口', 'st-deferred': '◷ 暂缓', 'st-upstream': '◎ 上游提供', 'st-implemented': '✔ 已实现', notest: '登记没有测试' }
+export const statusNames = { implemented: '✔ 已实现', pending: '◔ 待验证', upstream: '◎ 上游提供', missing: '✘ 缺口', deferred: '◷ 暂缓' }
 
 /* ----------------------------- 文本 ----------------------------- */
 
@@ -138,21 +136,21 @@ function refList(refs, byId, elsewhere) {
   }).join('')}</ul>`
 }
 
-/** 差异点的筛选属性：自己的需求与对照状态，加上它引用的登记的标记。 */
+/** 差异点的筛选属性：自己的需求与实现状态，加上它引用的登记的标记。 */
 function pointData(point, byId) {
   const refs = point.refs.map(ref => byId.get(ref))
   const union = values => [...new Set(values)].join(' ')
   return {
     req: union(point.requirements ?? []),
-    flags: union([`st-${point.vs07.status}`, ...refs.flatMap(entry => entryFlags(entry))]),
+    flags: union([`st-${point.implementation.status}`, ...refs.flatMap(entry => entryFlags(entry))]),
   }
 }
 
 export const statusTag = status => `<span class="tag st st-${status}">${escapeHtml(statusNames[status])}</span>`
 
-function vsText(vs) {
+function implementationText(vs) {
   const parts = [`<p>${statusTag(vs.status)} ${rich(vs.how)}</p>`]
-  if (vs.gap) parts.push(`<p><b>${vs.status === 'decide' ? '要定什么' : vs.status === 'pending' ? '还差什么' : '缺什么'}</b>：${rich(vs.gap)}</p>`)
+  if (vs.gap) parts.push(`<p><b>${vs.status === 'deferred' ? '暂缓范围' : vs.status === 'pending' ? '还差什么' : '缺什么'}</b>：${rich(vs.gap)}</p>`)
   if (vs.fix) parts.push(`<p><b>建议</b>：${rich(vs.fix)}</p>`)
   if (vs.effort) parts.push(`<p><b>改动量</b>：${rich(vs.effort)}</p>`)
   if (vs.elsewhere) parts.push(`<p><b>实现在</b>：${rich(vs.elsewhere)}</p>`)
@@ -163,8 +161,10 @@ function vsText(vs) {
 function renderPoint(point, byId) {
   const data = pointData(point, byId)
   const tags = [
-    statusTag(point.vs07.status),
+    statusTag(point.implementation.status),
     `<span class="tag kind-${point.kind}">${pointKindNames[point.kind]}</span>`,
+    ...(point.requirements ?? []).map(req => `<a class="tag req" href="#req-${escapeHtml(req)}">${escapeHtml(req)}</a>`),
+    point.technicalScope ? `<span class="tag">${escapeHtml(point.technicalScope)}</span>` : '',
     point.upgrade ? '<span class="tag warn">升级上游时必查</span>' : '',
   ].filter(Boolean)
   const rows = [
@@ -179,8 +179,8 @@ function renderPoint(point, byId) {
     `<h4><span class="pid">${id}</span><span class="etitle">${inline(point.title)}</span><a class="anchor" href="#${id}" aria-label="链接到 ${id}">#</a></h4>`,
     `<div class="tags">${tags.join('')}</div>`,
     `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
-    `<div class="row vs07"><dt>与 0.7 对照</dt><dd>${vsText(point.vs07)}</dd></div>`,
-    `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId, point.vs07?.elsewhere)}</dd></div></dl>`,
+    `<div class="row implementation"><dt>当前状态</dt><dd>${implementationText(point.implementation)}</dd></div>`,
+    `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId, point.implementation?.elsewhere)}</dd></div></dl>`,
     '</article>',
   ].join('\n')
 }
@@ -222,7 +222,7 @@ ${marks.map(([mark, meaning, action]) => `<tr><td class="mark">${mark}</td><td>$
   },
   {
     title: '核对配置行与新增的上游服务',
-    body: '<p>产品 bundle 补丁按行 id 生效，上游改名或删行时补丁静默失效：在新 staging 里确认附录 A.2 每一行的 id 仍存在。上游新增 DeepSeek 服务行（遥测、远程配置、账户、反馈、推荐）或新的用户可见功能时，按「上游多出来的功能」一节交用户定保留还是关闭；关的写进产品 bundle 并在本页登记。</p>',
+    body: '<p>产品 bundle 补丁按行 id 生效，上游改名或删行时补丁静默失效：在新 staging 里确认附录 A.2 每一行的 id 仍存在。上游新增 DeepSeek 服务行（遥测、远程配置、账户、反馈、推荐）或新的用户可见功能时，按「上游可选功能」一节交用户定保留还是关闭；关的写进产品 bundle 并在本页登记。</p>',
   },
   {
     title: '重新生成锁、装配与回归',
@@ -230,7 +230,7 @@ ${marks.map(([mark, meaning, action]) => `<tr><td class="mark">${mark}</td><td>$
   },
   {
     title: '逐条评估删除条件并记录',
-    body: `<p>不只看 ○：产品定制看上游是否提供了可替代的公开配置；临时修复在临时 staging 停用该条，用同一失败案例验证上游已修复后才删。结论写进覆盖登记的 <code>why</code> / <code>retireWhen</code> 或差异点的 <code>vs07.evidence</code>，然后重新生成本页：</p>${commands(['node build/pipeline/upstream-differences.mjs', 'node build/pipeline/upstream-differences.mjs --check'])}`,
+    body: `<p>不只看 ○：产品定制看上游是否提供了可替代的公开配置；临时修复在临时 staging 停用该条，用同一失败案例验证上游已修复后才删。结论写进覆盖登记的 <code>why</code> / <code>retireWhen</code> 或差异点的 <code>implementation.evidence</code>，然后重新生成本页：</p>${commands(['node build/pipeline/upstream-differences.mjs', 'node build/pipeline/upstream-differences.mjs --check'])}`,
   },
 ]
 
@@ -238,7 +238,7 @@ const checklist = [
   '<div class="callout"><p>升级 deepseek-harness 子模块（<code>product.json</code> 的 <code>harness</code>）或内置插件 pin 时，按顺序做完，不跳步。目的有两个：找出<strong>上游已经实现、可以删掉</strong>的差异，以及找出<strong>会把上游新功能盖住</strong>、或<strong>上游新增了需要用户定</strong>的功能。</p></div>',
   `<ol class="steps">${steps.map(step => `<li><h3>${step.title}</h3>${step.body}</li>`).join('\n')}</ol>`,
   '<h3>新增差异时必须登记</h3>',
-  '<p>在 <code>build/modules/differences-by-feature.json</code> 里找到对应的功能章：是已有差异点的一部分，就把登记 id 加进它的 <code>refs</code> 并按需改写四行说明与 <code>vs07</code>；是新的差异，就按本章编号续加一个差异点（<code>vs07.status</code> 写 <code>new</code>）。同时在该章 <code>log</code> 加一行修改记录。只为构建或打包跑通的改动写进附录 B。覆盖登记写 <code>why</code>、<code>retireWhen</code>；产品 bundle 每一行上方写注释。每条登记都必须被引用、0.7 的差异点一个都不能少，否则 <code>yarn test:build</code> 失败；本页没重新生成也一样。</p>',
+  '<p>需求变更先更新 <code>build/modules/requirements.json</code>。在 <code>build/modules/differences-by-feature.json</code> 维护关联编号、implementation、证据和 audit.review。纯技术适配填写 technicalScope。更新已有功能时沿用编号，移除实现前先核实相关需求已有替代方案或明确退役。随后重新生成页面并运行构建测试。</p>',
 ].join('\n')
 
 /* ----------------------------- 概览 ----------------------------- */
@@ -258,12 +258,11 @@ const dark = '--bg:#151614;--bg-soft:#191a18;--surface:#1d1e1c;--hover:#262825;-
 
 const styles = `
 .tag.st{font-weight:600;border:1px solid transparent}
-.tag.st-aligned{color:var(--cat-config);border-color:var(--cat-config)}
+.tag.st-implemented{color:var(--cat-config);border-color:var(--cat-config)}
 .tag.st-upstream{color:var(--accent);border-color:var(--accent)}
 .tag.st-missing{color:var(--warn);background:var(--warn-soft);border-color:var(--warn)}
-.tag.st-decide{color:var(--cat-plugin);border-color:var(--cat-plugin)}
+.tag.st-deferred{color:var(--cat-plugin);border-color:var(--cat-plugin)}
 .tag.st-pending{color:var(--warn);border-color:var(--warn)}
-.tag.st-new{color:var(--muted);border-color:var(--line-strong)}
 table.vstable td.st{white-space:nowrap}
 table.vstable td.pid a{font-weight:600}
 :root{${light};--topbar:56px;--side:288px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;--mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Menlo,Consolas,monospace}
@@ -726,19 +725,17 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   const grouped = Object.fromEntries(Object.keys(categoryNames).map(category => [category, groupedEntries(entries, groups, category)]))
   const chapters = features.chapters.map((chapter, index) => ({ ...chapter, number: index + 2, points: allPoints(chapter) }))
   const points = chapters.flatMap(chapter => chapter.points)
-  const baseline = new Set(features.baseline07.points)
   const extrasNumber = chapters.length + 2
   const checklistNumber = chapters.length + 3
-  const status = name => points.filter(point => point.vs07.status === name)
+  const status = name => points.filter(point => point.implementation.status === name)
   const cards = [
-    ['0.7 的差异点', baseline.size, '#compare', '', ''],
-    [statusNames.aligned, status('aligned').length, '#compare', '', 'cat-config'],
+    ['当前差异点', points.length, '#compare', '', ''],
+    [statusNames.implemented, status('implemented').length, '#compare', 'st-implemented', 'cat-config'],
     [statusNames.pending, status('pending').length, '#gaps', 'st-pending', status('pending').length ? 'alert' : ''],
     [statusNames.upstream, status('upstream').length, '#compare', 'st-upstream', ''],
     [statusNames.missing, status('missing').length, '#gaps', 'st-missing', status('missing').length ? 'alert' : ''],
-    [statusNames.decide, status('decide').length, '#gaps', 'st-decide', ''],
-    [statusNames.new, status('new').length, '#compare', 'st-new', ''],
-    ['上游多出来的功能', (features.extras ?? []).length, '#extras', '', ''],
+    [statusNames.deferred, status('deferred').length, '#gaps', 'st-deferred', ''],
+    ['上游可选功能', (features.extras ?? []).length, '#extras', '', ''],
     [categoryNames.code, by('code').length, '#section-code', '', 'cat-code'],
     [categoryNames.config, by('config').length, '#section-config', '', 'cat-config'],
     [categoryNames.plugin, by('plugin').length, '#section-plugin', '', 'cat-plugin'],
@@ -763,10 +760,10 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
         label: escapeHtml(section.title),
         count: section.points.length,
         className: 'toc-group',
-        children: section.points.map(point => tocItem({ id: point.id, label: `<span class="tpid">${escapeHtml(point.id)}</span>${escapeHtml(point.title)}`, className: 'tp', entry: `${point.id} ${point.title}（${statusNames[point.vs07.status]}）` })),
+        children: section.points.map(point => tocItem({ id: point.id, label: `<span class="tpid">${escapeHtml(point.id)}</span>${escapeHtml(point.title)}`, className: 'tp', entry: `${point.id} ${point.title}（${statusNames[point.implementation.status]}）` })),
       })),
     })),
-    tocItem({ id: 'extras', number: extrasNumber, label: '上游多出来的功能' }),
+    tocItem({ id: 'extras', number: extrasNumber, label: '上游可选功能' }),
     tocItem({ id: 'checklist', number: checklistNumber, label: '上游更新时怎么检查' }),
     tocItem({
       id: 'appendix-a',
@@ -797,27 +794,36 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   const chapterRows = chapters.map(chapter => `<tr><td class="num">${chapter.number}</td><td><a href="#${escapeHtml(chapter.id)}">${escapeHtml(chapter.title)}</a></td><td>${inline(chapter.summary)}</td><td class="links">${chapter.points.map(pointLink).join(' ')}</td></tr>`)
   const compareRows = chapters.flatMap(chapter => [
     `<tr class="cat-row"><th colspan="4">${chapter.number} ${escapeHtml(chapter.title)}</th></tr>`,
-    ...chapter.points.map(point => `<tr><td class="pid">${pointLink(point)}</td><td>${inline(point.title)}</td><td class="st">${statusTag(point.vs07.status)}</td><td>${rich(point.vs07.how)}</td></tr>`),
+    ...chapter.points.map(point => `<tr><td class="pid">${pointLink(point)}</td><td>${inline(point.title)}</td><td class="st">${statusTag(point.implementation.status)}</td><td>${rich(point.implementation.how)}</td></tr>`),
   ])
-  const gapRows = points.filter(point => ['missing', 'pending', 'decide'].includes(point.vs07.status))
-    .map(point => `<tr><td class="pid">${pointLink(point)}</td><td class="st">${statusTag(point.vs07.status)}</td><td>${rich(point.vs07.gap)}</td><td>${rich(point.vs07.fix ?? "—")}</td><td>${rich(point.vs07.effort ?? "—")}</td></tr>`)
+  const gapRows = points.filter(point => ['missing', 'pending', 'deferred'].includes(point.implementation.status))
+    .map(point => `<tr><td class="pid">${pointLink(point)}</td><td class="st">${statusTag(point.implementation.status)}</td><td>${rich(point.implementation.gap)}</td><td>${rich(point.implementation.fix ?? "—")}</td><td>${rich(point.implementation.effort ?? "—")}</td></tr>`)
+  const review = features.audit.review ?? {}
+  const reviewGroups = ['缺口', '部分', '待验', '暂缓'].map(label => {
+    const ids = Object.keys(review).filter(id => review[id].startsWith(label + '｜'))
+    if (!ids.length) return ''
+    const links = ids.map(id => `<a href="#req-${escapeHtml(id)}">${escapeHtml(id)}</a>`)
+    return `<li><b>${label} · ${ids.length}</b>　${links.join('　')}</li>`
+  })
   const overview = [
     '<section class="chapter" id="overview" data-plain data-toc-target>',
-    '<h1>与上游的差异（官方 DeepSeek Harness 底座）</h1>',
-    '<p class="lead">这一版 TokensCowork 建立在 DeepSeek 官方 DeepSeek Harness 桌面端（deepseek-harness 仓库的 apps/desktop）和它的运行时 DSH 之上。本页按产品功能分章，逐个列出和上游的每一处不同：上游原本怎样、我们改成什么、为什么、上游改了以后怎么办——以及和 0.7（anywhere-labs 底座）那份「与上游的差异」比，这一处在新底座上是不是已经做到。</p>',
+    `<h1>TokensCowork ${escapeHtml(upstream.version)} · 与上游的差异</h1>`,
+    `<div class="howto"><b><a href="#requirements">${usedRequirements.length} 项需求</a> · <a href="#compare">${points.length} 个差异点</a> · <a href="#gaps">查看差异缺口</a></b>
+    <p>先看下列需求编号，点击查看限制与依据。未列出的条目有实现或历史记录，不能视为当前版本真机验收通过。一个差异点可支撑多项需求，各项验证范围单独记录。</p>
+    <ul>${reviewGroups.join('')}</ul></div>`,
+    '<p class="lead">产品需求目录是唯一基准。每项需求有稳定编号，直接关联当前实现、验证记录和待办。更换底座或升级应用时，复核同一份目录即可。</p>',
     '<div class="howto">',
-    `<p><b>怎么读</b>：章节与差异点编号沿用 0.7（M5 还是 M5）。每个差异点 6 行：<b>上游</b>、<b>我们</b>、<b>原因</b>、<b>上游改了怎么办</b>、<b>与 0.7 对照</b>（${Object.keys(statusNames).map(statusTag).join(' ')}）、<b>实现</b>（链接到附录 A 的登记）。0.7 没有的差异按章节编号续加，标「新增差异」。</p>`,
-    `<p><b>规格</b>：0.7 的用户可见行为就是规格，0.7 的需求一条不能变。0.7 那份文档在 <code>${escapeHtml(features.baseline07.branch)}</code> 的 <code>${escapeHtml(features.baseline07.document)}</code>（${escapeHtml(features.baseline07.commit)}）；新底座稳定后它作废、留在 release/0.7。</p>`,
+    `<p>先在<a href="#requirements">需求目录</a>选择功能，再查看对应实现与证据。差异点状态 ${Object.keys(statusNames).map(statusTag).join(' ')}</p>`,
     '</div>',
-    `<p class="note">当前上游基线：deepseek-harness <code>${escapeHtml(upstream.tag)}</code>（<code>${escapeHtml(upstream.commit.slice(0, 10))}</code>，运行时 ${escapeHtml(upstream.runtime)}），产品版本 ${escapeHtml(upstream.version)}。对照方法：${escapeHtml(features.audit.method)}（${escapeHtml(features.audit.ticket)}，${escapeHtml(features.audit.date)}）</p>`,
+    `<p class="note">当前上游基线：deepseek-harness <code>${escapeHtml(upstream.tag)}</code>（<code>${escapeHtml(upstream.commit.slice(0, 10))}</code>，运行时 ${escapeHtml(upstream.runtime)}），产品版本 ${escapeHtml(upstream.version)}。核对方法：${escapeHtml(features.audit.method)}（${escapeHtml(features.audit.ticket)}，${escapeHtml(features.audit.date)}）</p>`,
     '<div class="cards">',
     ...cards.map(([label, value, href, flag, kind]) => `<a class="card ${kind}" href="${href}"${flag ? ` data-set="${flag}"` : ''}><b>${value}</b><span>${escapeHtml(label)}</span></a>`),
     '</div>',
-    '<h3 id="compare">0.7 → 新底座对照总表</h3>',
-    `<div class="tablewrap"><table class="vstable"><colgroup><col class="c-id"><col><col class="c-st"><col></colgroup><thead><tr><th>编号</th><th>差异点</th><th>状态</th><th>新底座上怎么做到 / 现状</th></tr></thead><tbody>\n${compareRows.join('\n')}\n</tbody></table></div>`,
-    '<h3 id="gaps">缺口与待定</h3>',
+    '<h3 id="compare">当前功能与实现总表</h3>',
+    `<div class="tablewrap"><table class="vstable"><colgroup><col class="c-id"><col><col class="c-st"><col></colgroup><thead><tr><th>编号</th><th>差异点</th><th>状态</th><th>当前实现与验证范围</th></tr></thead><tbody>\n${compareRows.join('\n')}\n</tbody></table></div>`,
+    '<h3 id="gaps">当前缺口、待验证与暂缓</h3>',
     gapRows.length
-      ? `<div class="tablewrap"><table class="vstable"><thead><tr><th>编号</th><th>状态</th><th>缺什么 / 要定什么</th><th>建议</th><th>改动量</th></tr></thead><tbody>\n${gapRows.join('\n')}\n</tbody></table></div>`
+      ? `<div class="tablewrap"><table class="vstable"><thead><tr><th>编号</th><th>状态</th><th>缺什么 / 暂缓范围</th><th>建议</th><th>改动量</th></tr></thead><tbody>\n${gapRows.join('\n')}\n</tbody></table></div>`
       : '<p class="note">没有缺口。</p>',
     '<h3>需要注意</h3>',
     attention.length
@@ -825,7 +831,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
       : '<p class="note">目前没有需要特别注意的条目。</p>',
     '<h3>章节一览</h3>',
     `<div class="tablewrap"><table class="chaptable"><thead><tr><th></th><th>章</th><th>一句话</th><th>差异点</th></tr></thead><tbody>\n${chapterRows.join('\n')}\n</tbody></table></div>`,
-    '<p class="note">本页由 <code>node build/pipeline/upstream-differences.mjs</code> 生成，不要手改：正文来自 <code>build/modules/differences-by-feature.json</code>，附录 A 来自 <code>build/modules/*/overlays.mjs</code>、产品 bundle 补丁、内置插件补丁与 <code>product.json</code>，附录 C 来自 <code>build/modules/requirements.json</code>（0.7 的需求目录）。过期、登记不完整、有登记没归到差异点或 0.7 的差异点缺失时，<code>yarn test:build</code> 失败。</p>',
+    '<p class="note">本页由 <code>node build/pipeline/upstream-differences.mjs</code> 生成，不要手改：正文来自 <code>build/modules/differences-by-feature.json</code>，附录 A 来自 <code>build/modules/*/overlays.mjs</code>、产品 bundle 补丁、内置插件补丁与 <code>product.json</code>，附录 C 来自 <code>build/modules/requirements.json</code>（产品需求目录）。过期、登记不完整、有登记没归到差异点或需求没有核对说明时，<code>yarn test:build</code> 失败。</p>',
     '</section>',
   ]
 
@@ -837,8 +843,9 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     `<tr class="cat-row"><th colspan="3">${escapeHtml(letter)}${categories[letter] ? ` ${escapeHtml(categories[letter])}` : ''}</th></tr>`,
     ...requirementIds.filter(id => id.replace(/\d+$/u, '') === letter).map(id => {
       const owners = points.filter(point => (point.requirements ?? []).includes(id))
-      const links = owners.map(point => `<a class="pref" href="#${escapeHtml(point.id)}">${escapeHtml(point.id)}</a> ${statusTag(point.vs07.status)}`)
-      return `<tr id="req-${escapeHtml(id)}"><td>${escapeHtml(id)}</td><td>${escapeHtml(catalogue.requirements[id])}</td><td class="links">${links.length ? links.join(' ') : '<span class="none">—</span>'}</td></tr>`
+      const links = owners.map(point => `<a class="pref" href="#${escapeHtml(point.id)}">${escapeHtml(point.id)}</a> ${statusTag(point.implementation.status)}`)
+      const note = review[id] ? `<p class="note">${escapeHtml(review[id])}</p>` : ''
+      return `<tr id="req-${escapeHtml(id)}"><td>${escapeHtml(id)}</td><td>${escapeHtml(catalogue.requirements[id])}${note}</td><td class="links">${links.length ? links.join(' ') : '<span class="none">—</span>'}</td></tr>`
     }),
   ])
 
@@ -856,7 +863,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     '<header class="topbar" id="topbar">',
     '<button class="btn menu" id="menu" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>',
     '<a class="brand" href="#overview">与上游的差异（官方底座）</a>',
-    `<span class="baseline">${escapeHtml(upstream.tag)} · ${escapeHtml(upstream.commit.slice(0, 10))} · 运行时 ${escapeHtml(upstream.runtime)} · 对照 0.7 ${escapeHtml(features.baseline07.commit)}</span>`,
+    `<span class="baseline">${escapeHtml(upstream.tag)} · ${escapeHtml(upstream.commit.slice(0, 10))} · 运行时 ${escapeHtml(upstream.runtime)}</span>`,
     '<span class="spacer"></span>',
     '<button class="btn" id="theme" type="button">切换主题</button>',
     '</header>',
@@ -911,12 +918,12 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     )
   }
 
-  /* 上游多出来的功能 */
+  /* 上游可选功能 */
   const extras = features.extras ?? []
   lines.push(
     '<section class="chapter" id="extras" data-plain data-toc-target>',
-    `<h2><span class="secnum">${extrasNumber}</span>上游多出来的功能</h2>`,
-    '<p class="hint">官方底座有、0.7 没有的用户可见功能（不依赖 DeepSeek 服务的；依赖 DeepSeek 服务的已在各章关掉）。每项请用户定保留还是关闭；定了以后关闭的写进产品 bundle 或插件页隐藏列表，并在对应章加差异点。</p>',
+    `<h2><span class="secnum">${extrasNumber}</span>上游可选功能</h2>`,
+    '<p class="hint">上游可选功能及本产品的取舍。调整策略时同步更新相关功能登记。</p>',
     `<div class="tablewrap"><table class="vstable"><thead><tr><th>编号</th><th>功能</th><th>在哪里</th><th>是什么</th><th>建议</th><th>用户决定</th></tr></thead><tbody>\n${extras.map(item => `<tr id="${escapeHtml(item.id)}"><td class="pid">${escapeHtml(item.id)}</td><td>${inline(item.title)}</td><td>${inline(item.where)}</td><td>${rich(item.text)}</td><td>${rich(item.suggest)}</td><td>${item.decision ? rich(item.decision) : '待定'}</td></tr>`).join('\n')}\n</tbody></table></div>`,
     '</section>',
   )
@@ -964,8 +971,8 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     '</section>',
     '<section class="chapter" id="requirements" data-plain data-toc-target>',
     '<h2><span class="secnum">C</span>附录：按需求查</h2>',
-    '<p class="hint">0.7 的产品需求目录（<code>build/modules/requirements.json</code>，与 0.7 同一份）与支撑它的差异点及其在新底座上的状态。没有差异点的需求由上游原样满足，或属于构建与发布流程。</p>',
-    `<div class="tablewrap"><table class="reqtable"><colgroup><col class="c-id"><col class="c-text"><col></colgroup><thead><tr><th>编号</th><th>需求</th><th>相关差异点</th></tr></thead><tbody>\n${requirementRows.join('\n')}\n</tbody></table></div>`,
+    '<p class="hint">需求来自 build/modules/requirements.json。每项附本轮核对说明，右侧链接到当前实现。不同需求可共用一个差异点，验证范围以核对说明为准。</p>',
+    `<div class="tablewrap"><table class="reqtable"><colgroup><col class="c-id"><col class="c-text"><col></colgroup><thead><tr><th>编号</th><th>产品需求与本轮核对</th><th>相关差异点</th></tr></thead><tbody>\n${requirementRows.join('\n')}\n</tbody></table></div>`,
     '</section>',
     '</div></main>',
     '</div>',

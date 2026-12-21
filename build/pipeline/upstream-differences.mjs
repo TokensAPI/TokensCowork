@@ -4,17 +4,13 @@
  *   node build/pipeline/upstream-differences.mjs           重新生成文档
  *   node build/pipeline/upstream-differences.mjs --check   登记不完整或文档过期时非零退出
  *
- * 这一份是 0.7（anywhere-labs 2.0.18 底座，release/0.7）那份「与上游的差异」的后继：
- * 章节与差异点编号沿用 0.7（M5 还是 M5），每个差异点多一行「与 0.7 对照」——
- * 新底座上是怎么做到的（覆盖 / 产品 bundle / 插件 / 上游原生），没做到时缺什么、怎么补、多大量。
- * 0.7 没有的新差异按章节编号续加（kind 照写，vs07.status = new）。
- *
+ * 以产品需求目录核对当前实现，不依赖历史版本的差异表。
  * 差异分三类登记，正文每个差异点用 refs 指向它们，详细内容在附录 A：
  *   a) 改了上游代码   build/modules/<模块>/overlays.mjs（覆盖，自动读取）
  *   b) 改了上游配置   产品 bundle 补丁 build/modules/product/desktop-product.cordis.patch.yml 的每一行（行上方的
  *                     注释就是说明，没有注释检查失败），内置插件补丁里停用 / 改配置的上游行，以及固定的上游版本
  *   c) 内置插件       product.json 里随安装包提供的插件（固定提交）
- * 正文登记在 build/modules/differences-by-feature.json；0.7 的 58 个差异点必须全部出现（baseline07），
+ * 正文登记在 build/modules/differences-by-feature.json；需求按稳定编号关联当前功能，
  * 每条登记必须被差异点、兼容性行或附录 B 引用。文档只从这些生成，不手改；test:build 校验它没有过期。
  * ==================================================================== */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -261,12 +257,12 @@ export function collectPluginFacts(product) {
 
 const isText = value => typeof value === 'string' && value.trim() !== ''
 const pointKinds = ['product', 'workaround']
-export const statuses = ['aligned', 'pending', 'upstream', 'missing', 'decide', 'new']
+export const statuses = ['implemented', 'pending', 'upstream', 'missing', 'deferred']
 const pointToken = /\[\[([A-Z]+\d+)\]\]/gu
 
 /**
- * differences-by-feature.json 的校验：章节与差异点必填项、与 0.7 对照（vs07）、refs 指向存在的登记、
- * [[编号]] 与修改记录指向存在的差异点、0.7 的差异点一个不少、每条登记至少被引用一次。
+ * differences-by-feature.json 的校验：章节与差异点必填项、当前实现（implementation）、refs 指向存在的登记、
+ * [[编号]] 与修改记录指向存在的差异点、每项需求都有关联和核对记录、每条登记至少被引用一次。
  */
 export function validateFeatures(features, entryIds, catalogue) {
   const errors = []
@@ -290,8 +286,6 @@ export function validateFeatures(features, entryIds, catalogue) {
       checkRefs(`${where} 第 ${index + 1} 行`, row.refs)
     })
   }
-  const baseline = features.baseline07
-  if (!isText(baseline?.commit) || !Array.isArray(baseline?.points) || !baseline.points.length) fail('缺少 baseline07（0.7 的提交与差异点编号）')
   const prefixes = new Set()
   const chapterIds = new Set()
   for (const chapter of features.chapters ?? []) {
@@ -313,33 +307,42 @@ export function validateFeatures(features, entryIds, catalogue) {
         points.set(point.id, point)
         for (const key of ['title', 'upstream', 'ours', 'why', 'ifUpstream']) if (!isText(point[key])) fail(`${where} 缺少 ${key}`)
         if (!pointKinds.includes(point.kind)) fail(`${where} 的 kind 只能是 ${pointKinds.join(' / ')}`)
+        if (!point.requirements?.length && !isText(point.technicalScope)) fail(`${where} 需要关联产品需求或说明技术用途`)
         for (const id of point.requirements ?? []) if (!catalogue.requirements[id]) fail(`${where} 的需求 ${id} 不在 ${requirementsPath}`)
-        const vs = point.vs07
-        if (!vs || !statuses.includes(vs.status)) fail(`${where} 缺少 vs07.status（${statuses.join(' / ')}）`)
+        const vs = point.implementation
+        if (!vs || !statuses.includes(vs.status)) fail(`${where} 缺少 implementation.status（${statuses.join(' / ')}）`)
         else {
-          if (!isText(vs.how)) fail(`${where} 缺少 vs07.how（新底座上怎么做到的 / 现状）`)
-          const inBaseline = baseline?.points?.includes(point.id)
-          if (vs.status === 'new' && inBaseline) fail(`${where} 是 0.7 已有的差异点，不能标 new`)
-          if (vs.status !== 'new' && !inBaseline) fail(`${where} 不在 0.7 的差异点里，新增的差异点标 new`)
-          if (vs.status === 'pending' && !isText(vs.gap)) fail(`${where} 缺少 vs07.gap（还差哪一步验证）`)
-          if (['missing', 'decide'].includes(vs.status)) {
-            if (!isText(vs.gap)) fail(`${where} 缺少 vs07.gap（缺什么 / 要定什么）`)
-            if (!isText(vs.fix)) fail(`${where} 缺少 vs07.fix（建议怎么补）`)
-            if (!isText(vs.effort)) fail(`${where} 缺少 vs07.effort（估计改动量）`)
+          if (!isText(vs.how)) fail(`${where} 缺少 implementation.how（实现方式与现状）`)
+          if (vs.status === 'pending' && !isText(vs.gap)) fail(`${where} 缺少 implementation.gap（还差哪一步验证）`)
+          if (['missing', 'deferred'].includes(vs.status)) {
+            if (!isText(vs.gap)) fail(`${where} 缺少 implementation.gap（缺什么 / 要定什么）`)
+            if (!isText(vs.fix)) fail(`${where} 缺少 implementation.fix（建议怎么补）`)
+            if (!isText(vs.effort)) fail(`${where} 缺少 implementation.effort（估计改动量）`)
           }
           texts.push([where, vs.how, vs.gap ?? '', vs.fix ?? ''])
         }
         texts.push([where, point.upstream, point.ours, point.why, point.ifUpstream])
-        // 上游原生满足、0.7 的问题不存在的差异点可以没有登记。
-        // 实现不在本仓库这条分支上（如市场服务）时写 vs07.elsewhere，可以没有登记。
-        checkRefs(where, point.refs, { empty: ['upstream', 'decide', 'missing'].includes(vs?.status) || isText(vs?.elsewhere) })
+        // 上游已满足的需求可直接说明实现位置。
+        // 实现不在本仓库这条分支上（如市场服务）时写 implementation.elsewhere，可以没有登记。
+        checkRefs(where, point.refs, { empty: ['upstream', 'deferred', 'missing'].includes(vs?.status) || isText(vs?.elsewhere) })
       }
     }
     if (chapter.compat !== undefined) checkRows(`章 ${name} 的兼容性表`, chapter.compat.rows)
     if (!Array.isArray(chapter.log) || !chapter.log.length) fail(`章 ${name} 缺少 log（修改记录，至少一行）`)
   }
+  const review = features.audit?.review
+  if (!review) fail('缺少产品需求核对说明')
+  else {
+    const mapped = new Set([...points.values()].flatMap(point => point.requirements ?? []))
+    for (const id of Object.keys(catalogue.requirements)) {
+      if (!mapped.has(id)) fail(`需求 ${id} 未关联差异点`)
+      if (!isText(review[id])) fail(`需求 ${id} 缺少核对说明`)
+    }
+    for (const id of Object.keys(review)) {
+      if (!Object.hasOwn(catalogue.requirements, id)) fail(`核对说明引用未知需求 ${id}`)
+    }
+  }
   if (!chapterIds.size) fail('没有章节')
-  for (const id of baseline?.points ?? []) if (!points.has(id)) fail(`0.7 的差异点 ${id} 不见了——编号沿用 0.7，状态写在 vs07`)
   for (const extra of features.extras ?? []) {
     for (const key of ['id', 'title', 'where', 'text', 'suggest']) if (!isText(extra[key])) fail(`多出来的功能 ${extra.id ?? '(无 id)'} 缺少 ${key}`)
     texts.push([`多出来的功能 ${extra.id}`, extra.text ?? '', extra.suggest ?? ''])

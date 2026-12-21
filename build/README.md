@@ -19,7 +19,7 @@ build/
 │  ├─ mac-signing.mjs     从 APPLE_* Secrets 取 Developer ID 身份（不打印私钥）
 │  ├─ builtin-compatibility.mjs 安装依赖后和最终 ASAR 内按固定基座的 app-boot 规则逐包检查，禁用本机豁免
 │  ├─ packaged-verify.mjs 安装包核对（只读，不运行应用，需保留已安装依赖的 staging）
-│  └─ upstream-differences(-html).mjs 生成 docs/upstream-differences.html（与上游的差异，逐条对照 0.7）
+│  └─ upstream-differences(-html).mjs 生成 docs/upstream-differences.html（与上游的差异，按产品需求核对当前实现）
 └─ modules/
    ├─ platform/   系统代理桥（宿主跟随操作系统代理 / PAC）；卸载保留用户数据；inspector 目录改名重试（Windows Defender）；
    │              安装包只带本平台本架构的原生文件（frame-forwarding prebuilds、ConPTY）
@@ -47,7 +47,7 @@ build/
 | `node build/build.mjs market` | 同上到市场为止：市场包 packages/dsh-market 在固定 DSH 上的类型检查、构建与用例（CI：market-plugin.yml） |
 | `node build/modules/platform/check-windows-pointer.mjs <dsh-cua-animator.exe>` | 在开启动画、有 GPU 的 Windows 桌面用 .NET 10 运行基础检查、GPU 检查、原版窗口测试及首次指针 50 ms 压力测试。传入解包后的实际动画程序路径。 |
 | `node build/build.mjs package --target win-x64` | 打包 + 安装包核对，产物与 SHA256SUMS 在 `.build/artifacts/<target>/` |
-| `node build/pipeline/upstream-differences.mjs [--check]` | 生成 / 校验「与上游的差异」页（正文 `build/modules/differences-by-feature.json`，编号沿用 0.7，每点写「与 0.7 对照」） |
+| `node build/pipeline/upstream-differences.mjs [--check]` | 生成 / 校验「与上游的差异」页（正文 `build/modules/differences-by-feature.json`，以 requirements.json 为唯一需求基准，稳定编号关联当前实现与验证记录） |
 | `node --test --test-concurrency=1 "build/**/*.test.mjs"` | 外层测试（执行器、迁移夹具、签名配置、差异页是否过期） |
 
 Windows 打包需要 Visual Studio Build Tools（C++ 与 Windows SDK）、.NET 10 SDK、PowerShell 7；GitHub `windows-2022` runner
