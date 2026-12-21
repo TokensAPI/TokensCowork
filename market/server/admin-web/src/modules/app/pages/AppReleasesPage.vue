@@ -9,7 +9,7 @@ import { useRequest } from '@/core/useRequest'
 import { ElButton, ElInput, ElOption, ElSelect, ElTableColumn } from '@/core/ui'
 import { loadOrganizations, loadUsers, type Organization } from '@/shared/directory'
 import {
-  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS, BASE_BADGE, feedText,
+  loadAppReleases, loadAvailableReleases, loadReleaseBriefs, loadReleaseInfo, scopeText, sizeText, STABLE_VERSION, STATUS, BASE_BADGE, feedText, channelText,
   type AppRelease, type AvailableRelease, type Installations, type ReleaseBrief, type ReleaseInfo, type ReleaseStatus,
 } from '@/modules/app/appReleases'
 import { ICONS } from '@/components/icons'
@@ -399,6 +399,7 @@ onBeforeUnmount(() => {
             <div v-else class="card-body">
               <p class="text-secondary small mb-2">{{ info.data.prerelease ? '预发布' : '正式版' }}<template v-if="info.data.publishedAt"> · 发布于 {{ formatTime(Date.parse(info.data.publishedAt)) }}</template></p>
               <p v-if="current.base === 'official'" class="small mb-2" data-test="release-feeds">更新源：{{ feedText(info.data.feeds) }}</p>
+              <p v-if="current.base === 'official'" class="small mb-2" data-test="release-channel">更新通道：{{ channelText(info.data.prerelease) }}</p>
               <p v-if="info.data.summary" class="mb-3">{{ info.data.summary }}</p>
               <template v-if="shownHighlights.length">
                 <h4 class="scope-title">本次更新</h4>

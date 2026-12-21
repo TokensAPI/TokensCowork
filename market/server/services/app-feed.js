@@ -11,7 +11,14 @@ import { releaseList, releaseEntry, releaseSummary, releaseHighlights, officialB
  * staged-rollout rules give it -- the very rules of GET /v1/app/update (services/app-releases.js),
  * the same rollout rows, lists and buckets -- with the installation bucketed by the updater's
  * device id. A caller the rules give nothing gets its own version back, which the updater reads
- * as "no update". The channel never changes the answer.
+ * as "no update".
+ *
+ * The channel (the file name, chosen in 通用设置) only decides whether GitHub pre-releases are
+ * candidates, as the official channels do: `stable` takes released versions only, `develop` also
+ * pre-releases. We build no nightly, and the official app shows `nightly` only after an explicit
+ * unlock without any fallback of its own, so `nightly` is answered as `develop`. The rollout rules
+ * then pick among the candidates exactly as before: a channel never reaches a version they do not
+ * give the caller, and no list puts a pre-release on `stable`.
  *
  * The files stay where the release put them: the GitHub release v<version> carries, per target,
  * the electron-builder feed renamed TokensCowork-<version>-<target>.yml next to the installer (or
@@ -26,6 +33,8 @@ export const FEED_TARGETS = Object.freeze({
   'mac-x64': { platform: 'darwin', arch: 'x64', suffix: '-mac' },
 })
 const CHANNELS = ['stable', 'develop', 'nightly']
+/** Whether a channel takes GitHub pre-releases: every channel but `stable`. */
+export const acceptsPrerelease = channel => channel !== 'stable'
 const FEED_PATH = /^\/dsh-desk\/feeds\/([a-z0-9-]{1,16})\/([a-z]{1,16}(?:-mac)?\.yml)$/u
 const DEVICE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 const SHA512 = /^[A-Za-z0-9+/]{86}==$/u
@@ -238,7 +247,11 @@ export async function appFeedRoute(request, env, url) {
     const current = CLIENT_VERSION.test(reported) && reported.length <= 64 ? reported.replace(/^v/u, '') : null
     const who = await rolloutCaller(request, env)
     const list = await releaseList(env)
-    const servable = version => officialBase(version) && feedAsset(releaseEntry(list, version), version, match[1]) !== null
+    const prerelease = acceptsPrerelease(channel)
+    const servable = version => {
+      const entry = officialBase(version) ? releaseEntry(list, version) : null
+      return entry !== null && (prerelease || entry.prerelease !== true) && feedAsset(entry, version, match[1]) !== null
+    }
     const version = await pickAppVersion(env, { current: current ?? '0.0.0', organizationId: who.organizationId, accountId: who.accountId },
       deviceId ? v => rolloutBucket(deviceId, v) : null, servable)
     let body

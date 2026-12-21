@@ -82,13 +82,15 @@ const NOTES = version => `# TokensCowork v${version}
 
 let assetId = 1000
 const asset = (version, name) => ({ id: assetId++, name, size: 1, updated_at: '2026-12-09T21:00:00Z', browser_download_url: `${DOWNLOAD}/v${version}/${name}` })
-// A release with the feeds of the given targets, its installers and blockmaps.
+// A release with the feeds of the given targets, its installers and blockmaps; released (not a
+// GitHub pre-release) unless `extra` says otherwise.
 function releaseOf(version, targets = ['win-x64', 'mac-arm64'], extra = {}) {
   const assets = []
   if (targets.includes('win-x64')) assets.push(asset(version, `TokensCowork-${version}-win-x64.yml`), asset(version, `TokensCowork-${version}-win-x64.exe`), asset(version, `TokensCowork-${version}-win-x64.exe.blockmap`))
   if (targets.includes('mac-arm64')) assets.push(asset(version, `TokensCowork-${version}-mac-arm64.yml`), asset(version, `TokensCowork-${version}-mac-arm64.dmg`), asset(version, `TokensCowork-${version}-mac-arm64.zip`))
-  return { tag_name: `v${version}`, draft: false, prerelease: true, published_at: '2026-12-10T01:00:00Z', body: NOTES(version), assets, ...extra }
+  return { tag_name: `v${version}`, draft: false, prerelease: false, published_at: '2026-12-10T01:00:00Z', body: NOTES(version), assets, ...extra }
 }
+const prereleaseOf = (version, targets) => releaseOf(version, targets, { prerelease: true })
 
 function fixture(t, { releases = ['0.8.0', '0.8.1', '0.9.0'].map(v => releaseOf(v)), feed = {} } = {}) {
   const db = new DatabaseSync(':memory:')
@@ -231,8 +233,55 @@ test('every rollout rule answers the feed as it answers /v1/app/update: user hol
   // A device id in the staging header alone works too; none at all is never bucketed (full versions only).
   assert.equal(await offered({ device: null, headers: { 'x-user-staging-id': DEVICE.low } }), '0.8.1')
   assert.equal(await offered({ device: null }), '0.8.0')
-  // Every channel, and every repeat (the app's manual check sends the same request), gets the same answer.
+  // Every channel takes released versions, and every repeat (the app's manual check sends the same request) gets the same answer.
   for (const path of ['win-x64/develop.yml', 'win-x64/nightly.yml', 'win-x64/stable.yml']) assert.equal(await offered({ path, device: DEVICE.low }), '0.8.1')
+})
+
+test('the channel decides whether pre-releases are candidates: stable never, develop and nightly yes; the rollout rules still decide', async t => {
+  const { release, offered } = fixture(t, { releases: [releaseOf('0.8.0'), prereleaseOf('0.8.1'), prereleaseOf('0.9.0')] })
+  await release('0.8.0', { status: 'full' })
+  await release('0.8.1', { status: 'full' })
+  // A full pre-release: stable stays on the released 0.8.0, develop and nightly (answered as develop) get 0.8.1, on both platforms.
+  for (const path of ['win-x64/stable.yml', 'mac-arm64/stable-mac.yml']) assert.equal(await offered({ path, device: DEVICE.low }), '0.8.0', path)
+  for (const path of ['win-x64/develop.yml', 'win-x64/nightly.yml', 'mac-arm64/develop-mac.yml', 'mac-arm64/nightly-mac.yml']) {
+    assert.equal(await offered({ path, device: DEVICE.low }), '0.8.1', path)
+  }
+  // On develop a pre-release still goes by its rollout: the percentage by device, the hold and early lists.
+  await release('0.9.0', { status: 'rolling', percent: 10, earlyUsers: [503], holdUsers: [501] })
+  assert.equal(await offered({ path: 'win-x64/develop.yml', device: DEVICE.low }), '0.9.0')
+  assert.equal(await offered({ path: 'win-x64/develop.yml', device: DEVICE.high }), '0.8.1')
+  assert.equal(await offered({ path: 'win-x64/develop.yml', device: DEVICE.low, key: 'sk-seven' }), '0.8.1')
+  assert.equal(await offered({ path: 'win-x64/develop.yml', device: DEVICE.high, key: 'sk-alone' }), '0.9.0')
+  // No list puts a pre-release on stable, and stable from 0.8.0 has nothing newer.
+  assert.equal(await offered({ device: DEVICE.low, key: 'sk-alone' }), '0.8.0')
+  assert.equal(await offered({ version: '0.8.0', device: DEVICE.low, key: 'sk-alone' }), '0.8.0')
+  // A paused pre-release reaches no channel.
+  const paused = fixture(t, { releases: [releaseOf('0.8.0'), prereleaseOf('0.8.1')] })
+  await paused.release('0.8.0', { status: 'full' })
+  await paused.release('0.8.1', { status: 'full' })
+  await paused.admin('PATCH', '/app-releases/0.8.1', { status: 'paused' })
+  assert.equal(await paused.offered({ path: 'win-x64/develop.yml', device: DEVICE.low }), '0.8.0')
+})
+
+test('0.7.20 and later (GET /v1/app/update, no channel) are answered as before, whether GitHub marks the version a pre-release or not', async t => {
+  const { env, release } = fixture(t, { releases: [releaseOf('0.7.24', []), prereleaseOf('0.7.25', [])] })
+  await release('0.7.24', { status: 'full' })
+  await release('0.7.25', { status: 'rolling', percent: 10 })
+  const update = async (installation, query = 'version=0.7.20&platform=win32&arch=x64') => {
+    const response = await worker.fetch(new Request(`${ORIGIN}/v1/app/update?${query}`, { headers: { 'X-Installation-Id': installation } }), env, {})
+    return (await response.json()).version
+  }
+  let low, high
+  while (!low || !high) {
+    const id = randomUUID()
+    if (await rolloutBucket(id, '0.7.25') < 10) low ??= id
+    else high ??= id
+  }
+  assert.equal(await update(low), '0.7.25')
+  assert.equal(await update(high), '0.7.24')
+  assert.equal(await update(low, 'version=0.7.20&manual=1'), '0.7.25')
+  // A channel parameter changes nothing: the route never reads one.
+  assert.equal(await update(high, 'version=0.7.20&channel=develop'), '0.7.24')
 })
 
 test('drafts and paused versions reach nobody, not even an early list; nothing new answers the caller\'s own version', async t => {

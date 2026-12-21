@@ -452,7 +452,7 @@ PUT /api/v1/users/102/grants
 
 用户名单存于 `app_release_rollout_users`（迁移 014，版本 + 用户号 + 先发 / 暂缓），与组织名单 `app_release_rollout_orgs`（迁移 013）分开。
 
-与发版流程的衔接：灰度期间新版本在 GitHub 上保持**预发布**，老客户端（只认稳定版）看不到它；全量后仍按原流程转为稳定版（需要用户点头）。
+与发版流程的衔接：灰度期间新版本在 GitHub 上保持**预发布**，老客户端（只认稳定版）看不到它；全量后仍按原流程转为稳定版（需要用户点头）。`/v1/app/update`（0.7.20 起）不看渠道也不看预发布标记，回答不变。0.8.0 起的更新源则按渠道筛：预发布期间只有更新通道为 `develop` 的应用按发布范围拿到它，`stable` 通道要等转为正式版（发布列表缓存 5 分钟）之后才按同一发布范围拿到。
 
 ### 应用更新源（0.8.0 起，官方底座）
 
@@ -461,10 +461,10 @@ PUT /api/v1/users/102/grants
 
 **请求** `GET /dsh-desk/feeds/<target>/<渠道文件>`（匿名，`HEAD` 同样回答，其他方法 `405`）：
 
-- `target`：`win-x64`、`mac-arm64`、`mac-x64`；渠道文件：Windows `stable.yml` / `develop.yml` / `nightly.yml`，macOS `stable-mac.yml` / `develop-mac.yml` / `nightly-mac.yml`。其他组合 `404`（更新器报「找不到渠道文件」）。渠道只用于找文件，**不改变回答**。
+- `target`：`win-x64`、`mac-arm64`、`mac-x64`；渠道文件：Windows `stable.yml` / `develop.yml` / `nightly.yml`，macOS `stable-mac.yml` / `develop-mac.yml` / `nightly-mac.yml`。其他组合 `404`（更新器报「找不到渠道文件」）。渠道（应用「通用设置」里的更新通道，官方含义）只决定**预发布算不算候选**：`stable` 只给 GitHub 上已转为正式版的版本，`develop` 另外也给预发布版；我们不出 nightly 构建，官方应用要连点五次版本号解锁才显示 nightly、自己也没有回落，所以 `nightly` 按 `develop` 回答。候选之内仍由下面的规则决定给谁：通道不会让人拿到规则没给他的版本，任何名单也不会把预发布给到 `stable`。
 - 请求头（官方客户端只在 yml 请求上发送）：`x-client-device-id`（安装的 `.updaterId` UUID；缺时用 `x-user-staging-id`）= 分桶用的安装标识；`x-client-version` = 当前版本；可选 `Authorization: Bearer <Key>`（TokensCowork 0.8 客户端取得到 Key 时带，带了才按账号 / 组织名单）；可选 `X-Client-Locale`（否则看 `Accept-Language`）决定更新说明语言。其余 `x-client-*`、`x-dsh-config-version` 只是客户端标识，不影响回答。
 - 规则与 `/v1/app/update` 完全相同（用户暂缓 → 用户先发 → 组织暂缓 → 组织先发 → 比例；全量人人给；草稿、暂停谁都不给；几个版本成立给最高的；只给严格高于当前版本的）。分桶 `SHA-256(设备 ID + ":" + 版本号)`，与 0.7.x 的安装标识分桶同一算法。没有设备 ID 的请求不分桶，只拿全量版本。手动检查与后台检查是同一个请求，回答相同。
-- 只考虑 **0.8.0 及以上**、且 GitHub Release `v<版本>` 带有该平台更新清单 `TokensCowork-<版本>-<target>.yml` 的版本；0.7.x 永远不出现在这里。
+- 只考虑 **0.8.0 及以上**、且 GitHub Release `v<版本>` 带有该平台更新清单 `TokensCowork-<版本>-<target>.yml` 的版本（`stable` 渠道另须不是预发布）；0.7.x 永远不出现在这里。
 
 **响应** `200`，`Content-Type: text/yaml; charset=utf-8`，`Cache-Control: no-store`：
 
