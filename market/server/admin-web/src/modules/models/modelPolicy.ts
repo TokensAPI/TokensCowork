@@ -93,11 +93,15 @@ export const DEFAULT_EFFORTS: ReasoningEfforts = { off: 'disabled', low: 'low', 
 export const DEFAULT_EFFORTS_TEXT = 'Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max（按 DeepSeek 文档）'
 /**
  * A select cannot hold null, so 「不发」 travels as this value on screen and as null to the server.
- * The options, in order: 关闭思考 (disabled), low, high, max, then 不发.
+ * The options, in order: 关闭思考 (disabled), low, high, max, then 不发. 关闭思考 turns thinking off,
+ * so only Off offers it; Low / High / Max offer low, high, max and 不发 (the server refuses the rest).
  */
 export const OMIT = 'omit'
 const EFFORT_LABELS: Record<ReasoningEffort, string> = { disabled: '关闭思考', low: 'low', high: 'high', max: 'max' }
-export const EFFORT_OPTIONS = [...REASONING_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value] })), { value: OMIT, label: '不发' }]
+export const effortOptions = (level: ReasoningLevel) => [
+  ...REASONING_EFFORTS.filter((value) => level === 'off' || value !== 'disabled').map((value) => ({ value, label: EFFORT_LABELS[value] })),
+  { value: OMIT, label: '不发' },
+]
 export const effortChoice = (value: ReasoningEffort | null): string => value ?? OMIT
 export const effortValue = (choice: string): ReasoningEffort | null => (choice === OMIT ? null : (choice as ReasoningEffort))
 export const effortText = (value: ReasoningEffort | null) => (value === null ? '不发' : EFFORT_LABELS[value])

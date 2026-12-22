@@ -246,7 +246,7 @@ describe('思考规则', () => {
   const select = (page: VueWrapper, label: string) => selects(page).find((item) => item.attributes('aria-label') === label || item.find(`[aria-label="${label}"]`).exists())!
   const reasoningRows = (page: VueWrapper) => tables(page)[1]!.findAll('tbody tr').map((row) => row.findAll('td').slice(0, 1).map((cell) => cell.text())[0])
 
-  it('lists the rules under the display rules, each level a select of 关闭思考, low, high, max and 不发', async () => {
+  it('lists the rules under the display rules, Off a select of 关闭思考, low, high, max and 不发, the others without 关闭思考', async () => {
     market(() => policy({ reasoningRules: [GLM, thinking({ id: 2, pattern: 'qwen3-max', efforts: { off: 'disabled', low: 'high', high: 'max', max: null }, note: '' })] }))
     const page = mountPage()
     await settle()
@@ -258,6 +258,10 @@ describe('思考规则', () => {
     expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `qwen3-max ${level}`).props('modelValue'))).toEqual(['disabled', 'high', 'max', 'omit'])
     expect(select(page, 'glm-5.3* Off').findAllComponents(ElOption).map((option) => option.props('label')))
       .toEqual(['关闭思考', 'low', 'high', 'max', '不发'])
+    for (const level of ['Low', 'High', 'Max']) {
+      expect(select(page, `glm-5.3* ${level}`).findAllComponents(ElOption).map((option) => option.props('label')), level)
+        .toEqual(['low', 'high', 'max', '不发'])
+    }
   })
 
   it('a choice in a row saves all four levels at once; 不发 is sent as null', async () => {
@@ -283,6 +287,8 @@ describe('思考规则', () => {
     const dialog = dialogOf(page, 'model-reasoning-rule')
     expect(isOpen(dialog)).toBe(true)
     expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `新增思考规则 ${level}`).props('modelValue'))).toEqual(['disabled', 'low', 'high', 'max'])
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `新增思考规则 ${level}`).findAllComponents(ElOption).map((option) => option.props('label')).join('/')))
+      .toEqual(['关闭思考/low/high/max/不发', 'low/high/max/不发', 'low/high/max/不发', 'low/high/max/不发'])
     await dialog.find('#reasoning-pattern').setValue('kimi-*-k2')
     await dialog.find('form').trigger('submit')
     await settle()

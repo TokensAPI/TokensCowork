@@ -10,7 +10,7 @@ import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
 import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel,
-  DEFAULT_EFFORTS, DEFAULT_EFFORTS_TEXT, EFFORT_OPTIONS, REASONING_LEVELS, effortChoice, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
+  DEFAULT_EFFORTS, DEFAULT_EFFORTS_TEXT, REASONING_LEVELS, effortChoice, effortOptions, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
@@ -344,7 +344,7 @@ const reasoningActions = (rule: ListedReasoningRule) => [{ label: '删除', dang
               <ElSelect v-if="reasoningEditable(row as ListedReasoningRule)" :model-value="effortChoice(row.efforts[level.key])" size="small" class="reasoning-effort"
                 :aria-label="`${row.pattern} ${level.label}`" :disabled="busy !== null"
                 @update:model-value="(choice: string) => void setEffort(row as ListedReasoningRule, level.key, choice)">
-                <ElOption v-for="option in EFFORT_OPTIONS" :key="option.value" :value="option.value" :label="option.label" />
+                <ElOption v-for="option in effortOptions(level.key)" :key="option.value" :value="option.value" :label="option.label" />
               </ElSelect>
               <span v-else :class="['font-monospace', row.efforts[level.key] === null ? 'text-secondary' : '']">{{ effortText(row.efforts[level.key]) }}</span>
             </template>
@@ -479,7 +479,7 @@ const reasoningActions = (rule: ListedReasoningRule) => [{ label: '删除', dang
           <span class="small text-secondary d-block mb-1">{{ level.label }}</span>
           <ElSelect :model-value="effortChoice(reasoningForm.efforts[level.key])" class="reasoning-effort" :aria-label="`新增思考规则 ${level.label}`"
             @update:model-value="(choice: string) => (reasoningForm.efforts = withEffort(reasoningForm.efforts, level.key, choice))">
-            <ElOption v-for="option in EFFORT_OPTIONS" :key="option.value" :value="option.value" :label="option.label" />
+            <ElOption v-for="option in effortOptions(level.key)" :key="option.value" :value="option.value" :label="option.label" />
           </ElSelect>
         </label>
       </div>

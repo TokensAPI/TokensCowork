@@ -128,11 +128,15 @@ export async function publicModelPolicy(request, env) {
 /* ── Reasoning rules ─────────────────────────────────────────────────── */
 // What the app sends at each of its four reasoning levels (思考规则, contract sections of 2026-12-22,
 // narrowed to the DeepSeek document's OpenAI format): per level `disabled` (thinking: {type:
-// "disabled"}), `low` / `high` / `max` (reasoning_effort), or null for "send nothing". The pattern,
-// the scopes and the matching are the display rules'; a model no rule matches gets the plugin's
-// default (Off disabled, the others their own reasoning_effort).
+// "disabled"}), `low` / `high` / `max` (reasoning_effort), or null for "send nothing". `disabled`
+// is the switch that turns thinking off, so only Off may send it; reasoning_effort only means
+// something while thinking is on, and the model plugin drops a rule with disabled anywhere else.
+// The pattern, the scopes and the matching are the display rules'; a model no rule matches gets
+// the plugin's default (Off disabled, the others their own reasoning_effort).
 export const REASONING_LEVELS = Object.freeze(['off', 'low', 'high', 'max'])
 export const REASONING_EFFORTS = Object.freeze(['disabled', 'low', 'high', 'max'])
+/** What one level may send: Off any effort, Low / High / Max only a reasoning_effort. */
+export const effortsForLevel = level => level === 'off' ? REASONING_EFFORTS : REASONING_EFFORTS.filter(effort => effort !== 'disabled')
 const reasoningView = row => ({
   id: row.id, organizationId: row.organization_id ?? null, pattern: row.pattern,
   efforts: { off: row.effort_off, low: row.effort_low, high: row.effort_high, max: row.effort_max },
@@ -148,8 +152,8 @@ async function scopeReasoningRules(env, organizationId) {
 export function normalizeEfforts(value) {
   const keys = value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value) : null
   if (!keys || keys.length !== REASONING_LEVELS.length || !REASONING_LEVELS.every(level => keys.includes(level))
-    || !REASONING_LEVELS.every(level => value[level] === null || REASONING_EFFORTS.includes(value[level]))) {
-    throw invalid(`efforts 须恰好有 off、low、high、max 四档，每档为 ${REASONING_EFFORTS.join('、')} 之一或 null（不发）`)
+    || !REASONING_LEVELS.every(level => value[level] === null || effortsForLevel(level).includes(value[level]))) {
+    throw invalid(`efforts 须恰好有 off、low、high、max 四档：off 为 ${effortsForLevel('off').join('、')} 之一，low、high、max 为 ${effortsForLevel('low').join('、')} 之一，每档也可为 null（不发）`)
   }
   return Object.fromEntries(REASONING_LEVELS.map(level => [level, value[level]]))
 }

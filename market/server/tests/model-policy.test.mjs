@@ -186,7 +186,7 @@ test('rules are written, refused and recorded like every other console change', 
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('试用'))
 })
 
-test('reasoning rules: four levels, each disabled, low, high, max or null; same patterns, scopes, merge and activity log as the display rules', async t => {
+test('reasoning rules: four levels, Off disabled, low, high, max or null, the others low, high, max or null; same patterns, scopes, merge and activity log as the display rules', async t => {
   const { db, admin, policy, lookups } = fixture(t)
   const efforts = (off, low = 'low', high = 'high', max = 'max') => ({ off, low, high, max })
   const reasoning = async key => (await policy(key)).reasoningRules.map(rule => `${rule.pattern}=${Object.values(rule.efforts).map(value => value ?? '-').join('/')}`)
@@ -202,11 +202,18 @@ test('reasoning rules: four levels, each disabled, low, high, max or null; same 
     [{ pattern: 'kimi-*', efforts: efforts('off') }, 400],
     // Only the DeepSeek document's OpenAI values: none, minimal, medium and xhigh are refused at every level.
     ...['none', 'minimal', 'medium', 'xhigh'].flatMap(value => [[{ pattern: 'kimi-*', efforts: efforts(value) }, 400], [{ pattern: 'kimi-*', efforts: efforts('disabled', 'low', 'high', value) }, 400]]),
+    // disabled turns thinking off, so only Off may send it.
+    [{ pattern: 'kimi-*', efforts: efforts('disabled', 'disabled') }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts('disabled', 'low', 'disabled') }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts('disabled', 'low', 'high', 'disabled') }, 400],
     [{ pattern: 'kimi-*', efforts: efforts(undefined) }, 400],
     [{ pattern: 'kimi-*', efforts: ['disabled', 'low', 'high', 'max'] }, 400],
     [{ pattern: 'kimi-*', efforts: efforts('disabled'), organizationId: 404 }, 404],
     [{ pattern: 'kimi-*', efforts: efforts('disabled'), note: 'x'.repeat(201) }, 400],
   ]) assert.equal((await admin('/model-policy/reasoning-rules', data)).status, status, JSON.stringify(data))
+  // disabled on Low / High / Max gets the same answer as any other value a level does not take.
+  const refusal = async value => (await admin('/model-policy/reasoning-rules', { pattern: 'kimi-*', efforts: efforts('disabled', value) })).json()
+  assert.deepEqual(await refusal('disabled'), await refusal('xhigh'))
   // null sends nothing at that level; the same pattern may stand once globally and once per organization.
   const own = await (await admin('/model-policy/reasoning-rules', { organizationId: 7, pattern: 'glm-5.3*', efforts: efforts(null, 'low', 'high', null) })).json()
   assert.deepEqual(await reasoning(), ['glm-5.3*=low/low/high/max', 'qwen3-*=disabled/high/max/low'])
@@ -226,7 +233,7 @@ test('reasoning rules: four levels, each disabled, low, high, max or null; same 
   assert.deepEqual([changed.rule.efforts, changed.rule.note, changed.rule.pattern], [efforts('disabled', 'low', 'high', null), '千问', 'qwen3-*'])
   assert.ok((await policy()).updatedAt > before)
   assert.equal((await (await admin('/model-policy/reasoning-rules/' + id, { note: '' }, 'PATCH')).json()).rule.note, '')
-  for (const [path, data, status] of [[id, {}, 400], [id, { efforts: { off: 'disabled' } }, 400], [99999, { note: 'x' }, 404], ['abc', { note: 'x' }, 400]])
+  for (const [path, data, status] of [[id, {}, 400], [id, { efforts: { off: 'disabled' } }, 400], [id, { efforts: efforts('disabled', 'low', 'high', 'disabled') }, 400], [99999, { note: 'x' }, 404], ['abc', { note: 'x' }, 400]])
     assert.equal((await admin('/model-policy/reasoning-rules/' + path, data, 'PATCH')).status, status, `${path} ${JSON.stringify(data)}`)
   assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 200)
   assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 404)
@@ -248,6 +255,7 @@ test('reasoning rules: four levels, each disabled, low, high, max or null; same 
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('千问'))
   // The database itself refuses a value outside the four.
   for (const value of ['off', 'none', 'xhigh']) assert.throws(() => db.prepare(`UPDATE model_reasoning_rules SET effort_off='${value}'`).run(), /CHECK/u, value)
+  for (const level of ['low', 'high', 'max']) assert.throws(() => db.prepare(`UPDATE model_reasoning_rules SET effort_${level}='disabled'`).run(), /CHECK/u, level)
 })
 
 test('migration 020 narrows the stored values: the rules, their ids and the scope index stay; a value outside the four becomes null', () => {

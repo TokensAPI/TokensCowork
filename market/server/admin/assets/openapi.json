@@ -5073,7 +5073,7 @@
           "模型管理"
         ],
         "summary": "新增思考规则",
-        "description": "每一档（off / low / high / max）为 `disabled`、`low`、`high`、`max` 之一，或 `null` 表示这一档不发参数。pattern、范围与匹配方式同显示规则：`organizationId` 省略或为 `null` 是全局规则；同一范围内 pattern 不能重复（`409`）。",
+        "description": "`off` 为 `disabled`、`low`、`high`、`max` 之一，`low` / `high` / `max` 为 `low`、`high`、`max` 之一（`disabled` 只用于 off 档，用在其他档同其他非法值一样返回 `400`），每档也可为 `null` 表示不发参数。pattern、范围与匹配方式同显示规则：`organizationId` 省略或为 `null` 是全局规则；同一范围内 pattern 不能重复（`409`）。",
         "requestBody": {
           "required": true,
           "content": {
@@ -8165,7 +8165,7 @@
           "high",
           "max"
         ],
-        "description": "应用里四档思考强度各自实际发出的值（按 DeepSeek 文档的 OpenAI 格式）：`disabled` 发 `thinking: {type: \"disabled\"}`，`low` / `high` / `max` 发 `reasoning_effort`，`null` 表示这一档什么参数都不发。必须恰好这四个键。",
+        "description": "应用里四档思考强度各自实际发出的值（按 DeepSeek 文档的 OpenAI 格式）：`disabled` 发 `thinking: {type: \"disabled\"}`，只能用于 `off`；`low` / `high` / `max` 发 `reasoning_effort`；`null` 表示这一档什么参数都不发。必须恰好这四个键。",
         "properties": {
           "off": {
             "type": [
@@ -8186,7 +8186,6 @@
               "null"
             ],
             "enum": [
-              "disabled",
               "low",
               "high",
               "max",
@@ -8199,7 +8198,6 @@
               "null"
             ],
             "enum": [
-              "disabled",
               "low",
               "high",
               "max",
@@ -8212,7 +8210,6 @@
               "null"
             ],
             "enum": [
-              "disabled",
               "low",
               "high",
               "max",
