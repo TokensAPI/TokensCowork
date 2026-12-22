@@ -854,20 +854,22 @@
                 "A6",
                 "E12"
               ],
-              "upstream": "搜索走 DeepSeek 官方，需要 DeepSeek Key；Desktop 默认关 tool-web。",
-              "ours": "联网搜索插件补丁：关原生 DeepSeek 搜索、重新打开 web_search（网页抓取保持关）、默认搜索交给插件的免 Key 多引擎回退。",
-              "why": "用户没有 DeepSeek Key；单个免费引擎经常失败。",
+              "upstream": "搜索走 DeepSeek 官方，需要 DeepSeek Key；Desktop 默认关 tool-web；「联网搜索与抓取」设置页还有 DeepSeek Search / Fetch API 选项（base cordis.patch.yml:523 的 web-deepseek-api）。",
+              "ours": "联网搜索插件补丁：关原生 DeepSeek 搜索、重新打开 web_search（网页抓取保持关）、默认搜索交给插件的免 Key 多引擎回退。产品 bundle 关掉 web-deepseek-api，设置页不再出现 DeepSeek Search / Fetch API 选项。",
+              "why": "用户没有 DeepSeek Key；单个免费引擎经常失败。DeepSeek Search / Fetch API 调用 DeepSeek 自己的服务，用户 2026-12-22：「不要 我们部署的 没有联网的功能」。",
               "ifUpstream": "上游支持搜索回退链或默认打开 web_search 时去掉对应部分。",
               "refs": [
                 "config.tokens-dsh-web-search.web",
                 "config.tokens-dsh-web-search.web-search-deepseek",
                 "config.tokens-dsh-web-search.tool-web",
+                "config.bundle.web-deepseek-api",
                 "plugin.tokens-dsh-web-search"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "插件补丁 + 插件（同一提交）。",
-                "evidence": "网页冒烟：设置桥 200、经插件 provider 真搜出结果。"
+                "how": "插件补丁 + 插件（同一提交）；DeepSeek Search / Fetch API 由产品 bundle 关闭。",
+                "evidence": "网页冒烟：设置桥 200、经插件 provider 真搜出结果。关 web-deepseek-api 后抓取仍走 http：base 与联网搜索插件都显式写 fetchProvider: http（plugins/tokens_DshWebSearch_code/cordis.patch.yml:23-26）；设置页对这个命名空间按「是否提供」显示（ui-settings-web-search web-search-card-controller.ts:383、:392、:435）。",
+                "gap": "关掉 web-deepseek-api 后尚未在开发版里看设置页。"
               }
             },
             {

@@ -121,3 +121,10 @@
 
 - id: client-ui-creation-recommendations
   disabled: true
+
+# DeepSeek Search / Fetch API providers and their option on the Web search and
+# fetch settings page: they call DeepSeek's own service with a DeepSeek key, and
+# the product does not deploy DeepSeek web search (user 2026-12-22: 「不要 我们部署的
+# 没有联网的功能」). Search stays on the web-search plugin, fetch on http.
+- id: web-deepseek-api
+  disabled: true
