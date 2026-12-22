@@ -37,8 +37,8 @@
       "displayName": "TokensAPI 模型",
       "summary": "统一管理 TokensAPI API Key、主模型与文本视觉桥接，并同步当前会话模型。",
       "repository": "https://github.com/TokensAPI/tokens_DshModelManager_code.git",
-      "version": "0.2.36",
-      "commit": "4f4138541c92067c9581401416d6536cdaa8ebe1",
+      "version": "0.2.37",
+      "commit": "2dc502c7c72184d7cc1d8b31badf7c3bfccc76af",
       "category": "builtin"
     },
     {
