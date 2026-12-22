@@ -553,7 +553,7 @@ TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管
 
 ### 模型思考规则
 
-应用里所有模型统一显示 Off / Low / High / Max 四档思考强度，每一档实际发什么，由同一页「思考规则」表决定（2026-12-22，约定见 `agent-hub/docs/model-policy-contract.md`「思考规则」）。pattern 的写法、匹配（精确名优先，其次前缀越长越优先）、全局与组织两级、组织规则替换同名全局规则，都与显示规则相同；两种规则各管各的，互不影响。每条规则有 `efforts`，必须恰好是 `off`、`low`、`high`、`max` 四个键，每档为 `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` 之一，或 `null`（这一档不发参数）。没有命中的模型按插件内置默认发（Off 发 `none`，其余原样）。初始数据（迁移 `019-model-reasoning-rules.sql`，表 `model_reasoning_rules`）是一条全局规则 `glm-5.3*`：Off 发 `low`，其余原样。
+应用里所有模型统一显示 Off / Low / High / Max 四档思考强度，每一档实际发什么，由同一页「思考规则」表决定（2026-12-22，约定见 `agent-hub/docs/model-policy-contract.md`「思考规则」及「思考规则修订」，取值按 [DeepSeek 文档](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) 的 OpenAI 格式）。pattern 的写法、匹配（精确名优先，其次前缀越长越优先）、全局与组织两级、组织规则替换同名全局规则，都与显示规则相同；两种规则各管各的，互不影响。每条规则有 `efforts`，必须恰好是 `off`、`low`、`high`、`max` 四个键，每档为 `disabled`（发 `thinking: {type: "disabled"}`）、`low` / `high` / `max`（发 `reasoning_effort`）之一，或 `null`（这一档不发参数）。没有命中的模型按插件内置默认发：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max。初始数据（迁移 `019-model-reasoning-rules.sql`，表 `model_reasoning_rules`）是一条全局规则 `glm-5.3*`：Off 发 `low`，其余原样；迁移 `020-model-reasoning-values.sql` 把数据库的取值限制收窄到上面四个值（重建表，规则原样保留）。
 
 **客户端接口**：同一个 `GET /v1/model-policy`，返回多一个字段 `reasoningRules: [{ pattern, efforts }]`（合并方式、排序、缓存头与 `rules` 相同，`schemaVersion` 仍为 1，旧插件忽略它）；`updatedAt` 也算思考规则的变更。只要有组织带了任意一种自己的规则，就按 Key 查组织。
 

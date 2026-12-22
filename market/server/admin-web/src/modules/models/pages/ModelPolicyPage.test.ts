@@ -246,17 +246,18 @@ describe('思考规则', () => {
   const select = (page: VueWrapper, label: string) => selects(page).find((item) => item.attributes('aria-label') === label || item.find(`[aria-label="${label}"]`).exists())!
   const reasoningRows = (page: VueWrapper) => tables(page)[1]!.findAll('tbody tr').map((row) => row.findAll('td').slice(0, 1).map((cell) => cell.text())[0])
 
-  it('lists the rules under the display rules, each level a select of the seven efforts and 不发', async () => {
-    market(() => policy({ reasoningRules: [GLM, thinking({ id: 2, pattern: 'qwen3-max', efforts: { off: 'none', low: 'minimal', high: 'xhigh', max: null }, note: '' })] }))
+  it('lists the rules under the display rules, each level a select of 关闭思考, low, high, max and 不发', async () => {
+    market(() => policy({ reasoningRules: [GLM, thinking({ id: 2, pattern: 'qwen3-max', efforts: { off: 'disabled', low: 'high', high: 'max', max: null }, note: '' })] }))
     const page = mountPage()
     await settle()
     expect(page.findAll('section').map((section) => section.attributes('aria-label')).filter(Boolean)).toEqual(['规则', '思考规则', 'TokensAPI 模型'])
     expect(page.find('section[aria-label="思考规则"] .card-title').text()).toBe('思考规则 · 全局')
+    expect(page.find('.reasoning-hint').text()).toContain('没有命中的模型：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max（按 DeepSeek 文档）。')
     expect(reasoningRows(page)).toEqual(['glm-5.3*前缀', 'qwen3-max精确'])
     expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `glm-5.3* ${level}`).props('modelValue'))).toEqual(['low', 'low', 'high', 'max'])
-    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `qwen3-max ${level}`).props('modelValue'))).toEqual(['none', 'minimal', 'xhigh', 'omit'])
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `qwen3-max ${level}`).props('modelValue'))).toEqual(['disabled', 'high', 'max', 'omit'])
     expect(select(page, 'glm-5.3* Off').findAllComponents(ElOption).map((option) => option.props('label')))
-      .toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', '不发'])
+      .toEqual(['关闭思考', 'low', 'high', 'max', '不发'])
   })
 
   it('a choice in a row saves all four levels at once; 不发 is sent as null', async () => {
@@ -281,7 +282,7 @@ describe('思考规则', () => {
     await settle()
     const dialog = dialogOf(page, 'model-reasoning-rule')
     expect(isOpen(dialog)).toBe(true)
-    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `新增思考规则 ${level}`).props('modelValue'))).toEqual(['none', 'low', 'high', 'max'])
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `新增思考规则 ${level}`).props('modelValue'))).toEqual(['disabled', 'low', 'high', 'max'])
     await dialog.find('#reasoning-pattern').setValue('kimi-*-k2')
     await dialog.find('form').trigger('submit')
     await settle()
@@ -298,6 +299,7 @@ describe('思考规则', () => {
     expect(isOpen(dialog)).toBe(false)
     await page.find('[aria-label="glm-5.3* 删除"]').trigger('click')
     await settle()
+    expect(dialogOf(page, 'confirm').text()).toContain('都不命中则按默认：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max（按 DeepSeek 文档）')
     await answer(page, false)
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
     await page.find('[aria-label="glm-5.3* 删除"]').trigger('click')

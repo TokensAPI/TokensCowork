@@ -126,11 +126,13 @@ export async function publicModelPolicy(request, env) {
 }
 
 /* ── Reasoning rules ─────────────────────────────────────────────────── */
-// What the app sends at each of its four reasoning levels (思考规则, contract section of 2026-12-22):
-// per level an effort actually sent, or null for "send no reasoning parameter". The pattern, the
-// scopes and the matching are the display rules'; a model no rule matches gets the plugin's default.
+// What the app sends at each of its four reasoning levels (思考规则, contract sections of 2026-12-22,
+// narrowed to the DeepSeek document's OpenAI format): per level `disabled` (thinking: {type:
+// "disabled"}), `low` / `high` / `max` (reasoning_effort), or null for "send nothing". The pattern,
+// the scopes and the matching are the display rules'; a model no rule matches gets the plugin's
+// default (Off disabled, the others their own reasoning_effort).
 export const REASONING_LEVELS = Object.freeze(['off', 'low', 'high', 'max'])
-export const REASONING_EFFORTS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+export const REASONING_EFFORTS = Object.freeze(['disabled', 'low', 'high', 'max'])
 const reasoningView = row => ({
   id: row.id, organizationId: row.organization_id ?? null, pattern: row.pattern,
   efforts: { off: row.effort_off, low: row.effort_low, high: row.effort_high, max: row.effort_max },

@@ -295,8 +295,8 @@ async function seedModelPolicy(origin) {
   // 思考规则: beside the seeded glm-5.3*, a global exact rule with one level left unsent, and organization 101's own.
   const reasoning = data => fetch(origin + '/api/v1/model-policy/reasoning-rules', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
   for (const data of [
-    { pattern: 'qwen3-max', efforts: { off: 'none', low: 'minimal', high: 'high', max: null }, note: 'Max 不发（示例）' },
-    { pattern: 'glm-5.3*', efforts: { off: null, low: 'low', high: 'high', max: 'xhigh' }, organizationId: 101, note: '北辰研发（示例）' },
+    { pattern: 'qwen3-max', efforts: { off: 'disabled', low: 'low', high: 'high', max: null }, note: 'Max 不发（示例）' },
+    { pattern: 'glm-5.3*', efforts: { off: null, low: 'low', high: 'high', max: 'max' }, organizationId: 101, note: '北辰研发（示例）' },
   ]) if (!(await reasoning(data)).ok) throw new Error('seeding a reasoning rule failed')
 }
 

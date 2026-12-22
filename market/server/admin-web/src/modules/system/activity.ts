@@ -130,7 +130,7 @@ export function factsText(event: AuditEvent) {
   if (event.action.startsWith('model-rule.')) facts.push(d.visible ? '显示' : '隐藏')
   if (event.action.startsWith('reasoning-rule.') && d.efforts && typeof d.efforts === 'object') {
     const efforts = d.efforts as Record<string, string | null>
-    facts.push((['off', 'low', 'high', 'max'] as const).map((level) => `${level[0]!.toUpperCase()}${level.slice(1)} ${efforts[level] ?? '不发'}`).join(' / '))
+    facts.push((['off', 'low', 'high', 'max'] as const).map((level) => `${level[0]!.toUpperCase()}${level.slice(1)} ${efforts[level] === 'disabled' ? '关闭思考' : efforts[level] ?? '不发'}`).join(' / '))
   }
   if (d.grantCount != null) facts.push(`移除 ${d.grantCount} 项授权`)
   if (typeof d.enabled === 'boolean') facts.push(d.enabled ? '开启' : '关闭')

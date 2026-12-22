@@ -10,7 +10,7 @@ import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
 import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel,
-  DEFAULT_EFFORTS, EFFORT_OPTIONS, REASONING_LEVELS, effortChoice, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
+  DEFAULT_EFFORTS, DEFAULT_EFFORTS_TEXT, EFFORT_OPTIONS, REASONING_LEVELS, effortChoice, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
@@ -203,8 +203,8 @@ async function removeReasoningRule(rule: ListedReasoningRule) {
     title: `删除思考规则「${rule.pattern}」？`,
     ok: '删除规则',
     text: rule.scope === 'organization'
-      ? '删除后本组织回到同名的全局思考规则（没有就由其他规则决定，都不命中则按默认：Off 发 none，其余原样）。'
-      : '删除后命中它的模型改由其他思考规则决定，都不命中则按默认：Off 发 none，其余原样；各组织自己的规则不受影响。',
+      ? `删除后本组织回到同名的全局思考规则（没有就由其他规则决定，都不命中则按默认：${DEFAULT_EFFORTS_TEXT}）。`
+      : `删除后命中它的模型改由其他思考规则决定，都不命中则按默认：${DEFAULT_EFFORTS_TEXT}；各组织自己的规则不受影响。`,
   })
   if (!confirmed) return
   busy.value = `reasoning:${rule.id}`
@@ -321,14 +321,14 @@ const reasoningActions = (rule: ListedReasoningRule) => [{ label: '删除', dang
           :error="policy.error.value?.message"
           :row-class="(rule: ListedReasoningRule) => (busy === `reasoning:${rule.id}` ? 'is-busy' : rule.replaced ? 'text-secondary' : '')"
           empty-title="暂无思考规则"
-          empty-subtitle="没有规则时所有模型按默认发：Off 发 none，Low / High / Max 原样。"
+          :empty-subtitle="`没有规则时所有模型按默认发：${DEFAULT_EFFORTS_TEXT}。`"
           @retry="load"
         >
           <template #toolbar>
             <div class="card-header d-flex flex-wrap align-items-center gap-2">
               <div class="me-auto">
                 <h3 class="card-title">思考规则 · {{ scopeName }}</h3>
-                <div class="text-secondary small reasoning-hint">应用里每个模型都显示 Off / Low / High / Max 四档；这里决定每一档实际发什么，「不发」表示这一档不带思考参数。没有命中的模型：Off 发 none，其余原样。</div>
+                <div class="text-secondary small reasoning-hint">应用里每个模型都显示 Off / Low / High / Max 四档；这里决定每一档实际发什么，「不发」表示这一档不带思考参数。没有命中的模型：{{ DEFAULT_EFFORTS_TEXT }}。</div>
               </div>
               <ElButton class="reasoning-add" :disabled="!data" @click="addReasoningRule()"><AppIcon :paths="ICONS.plus" />新增思考规则</ElButton>
             </div>

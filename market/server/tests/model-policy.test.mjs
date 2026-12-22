@@ -186,30 +186,32 @@ test('rules are written, refused and recorded like every other console change', 
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('试用'))
 })
 
-test('reasoning rules: four levels, each an allowed effort or null; same patterns, scopes, merge and activity log as the display rules', async t => {
+test('reasoning rules: four levels, each disabled, low, high, max or null; same patterns, scopes, merge and activity log as the display rules', async t => {
   const { db, admin, policy, lookups } = fixture(t)
   const efforts = (off, low = 'low', high = 'high', max = 'max') => ({ off, low, high, max })
   const reasoning = async key => (await policy(key)).reasoningRules.map(rule => `${rule.pattern}=${Object.values(rule.efforts).map(value => value ?? '-').join('/')}`)
-  const created = await (await admin('/model-policy/reasoning-rules', { pattern: ' Qwen3-* ', efforts: efforts('none', 'minimal', 'medium', 'xhigh'), note: ' 千问 ' })).json()
+  const created = await (await admin('/model-policy/reasoning-rules', { pattern: ' Qwen3-* ', efforts: efforts('disabled', 'high', 'max', 'low'), note: ' 千问 ' })).json()
   assert.deepEqual([created.ok, created.rule.pattern, created.rule.efforts, created.rule.note, created.rule.organizationId, created.rule.updatedBy],
-    [true, 'qwen3-*', efforts('none', 'minimal', 'medium', 'xhigh'), '千问', null, 'root:token'])
+    [true, 'qwen3-*', efforts('disabled', 'high', 'max', 'low'), '千问', null, 'root:token'])
   for (const [data, status] of [
-    [{ pattern: 'qwen3-*', efforts: efforts('none') }, 409],
-    [{ pattern: 'qwen3-*-max', efforts: efforts('none') }, 400],
+    [{ pattern: 'qwen3-*', efforts: efforts('disabled') }, 409],
+    [{ pattern: 'qwen3-*-max', efforts: efforts('disabled') }, 400],
     [{ pattern: 'kimi-*' }, 400],
-    [{ pattern: 'kimi-*', efforts: { off: 'none', low: 'low', high: 'high' } }, 400],
-    [{ pattern: 'kimi-*', efforts: { ...efforts('none'), extra: 'low' } }, 400],
+    [{ pattern: 'kimi-*', efforts: { off: 'disabled', low: 'low', high: 'high' } }, 400],
+    [{ pattern: 'kimi-*', efforts: { ...efforts('disabled'), extra: 'low' } }, 400],
     [{ pattern: 'kimi-*', efforts: efforts('off') }, 400],
+    // Only the DeepSeek document's OpenAI values: none, minimal, medium and xhigh are refused at every level.
+    ...['none', 'minimal', 'medium', 'xhigh'].flatMap(value => [[{ pattern: 'kimi-*', efforts: efforts(value) }, 400], [{ pattern: 'kimi-*', efforts: efforts('disabled', 'low', 'high', value) }, 400]]),
     [{ pattern: 'kimi-*', efforts: efforts(undefined) }, 400],
-    [{ pattern: 'kimi-*', efforts: ['none', 'low', 'high', 'max'] }, 400],
-    [{ pattern: 'kimi-*', efforts: efforts('none'), organizationId: 404 }, 404],
-    [{ pattern: 'kimi-*', efforts: efforts('none'), note: 'x'.repeat(201) }, 400],
+    [{ pattern: 'kimi-*', efforts: ['disabled', 'low', 'high', 'max'] }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts('disabled'), organizationId: 404 }, 404],
+    [{ pattern: 'kimi-*', efforts: efforts('disabled'), note: 'x'.repeat(201) }, 400],
   ]) assert.equal((await admin('/model-policy/reasoning-rules', data)).status, status, JSON.stringify(data))
   // null sends nothing at that level; the same pattern may stand once globally and once per organization.
   const own = await (await admin('/model-policy/reasoning-rules', { organizationId: 7, pattern: 'glm-5.3*', efforts: efforts(null, 'low', 'high', null) })).json()
-  assert.deepEqual(await reasoning(), ['glm-5.3*=low/low/high/max', 'qwen3-*=none/minimal/medium/xhigh'])
-  assert.deepEqual(await reasoning('sk-seven'), ['glm-5.3*=-/low/high/-', 'qwen3-*=none/minimal/medium/xhigh'])
-  assert.deepEqual(await reasoning('sk-eight'), ['glm-5.3*=low/low/high/max', 'qwen3-*=none/minimal/medium/xhigh'])
+  assert.deepEqual(await reasoning(), ['glm-5.3*=low/low/high/max', 'qwen3-*=disabled/high/max/low'])
+  assert.deepEqual(await reasoning('sk-seven'), ['glm-5.3*=-/low/high/-', 'qwen3-*=disabled/high/max/low'])
+  assert.deepEqual(await reasoning('sk-eight'), ['glm-5.3*=low/low/high/max', 'qwen3-*=disabled/high/max/low'])
   // An organization with reasoning rules only is enough to look the Key up.
   assert.ok(lookups() > 0)
   // The console lists both scopes.
@@ -220,11 +222,11 @@ test('reasoning rules: four levels, each an allowed effort or null; same pattern
   const before = (await policy()).updatedAt
   await new Promise(done => setTimeout(done, 5))
   const id = created.rule.id
-  const changed = await (await admin('/model-policy/reasoning-rules/' + id, { efforts: efforts('none', 'low', 'high', null) }, 'PATCH')).json()
-  assert.deepEqual([changed.rule.efforts, changed.rule.note, changed.rule.pattern], [efforts('none', 'low', 'high', null), '千问', 'qwen3-*'])
+  const changed = await (await admin('/model-policy/reasoning-rules/' + id, { efforts: efforts('disabled', 'low', 'high', null) }, 'PATCH')).json()
+  assert.deepEqual([changed.rule.efforts, changed.rule.note, changed.rule.pattern], [efforts('disabled', 'low', 'high', null), '千问', 'qwen3-*'])
   assert.ok((await policy()).updatedAt > before)
   assert.equal((await (await admin('/model-policy/reasoning-rules/' + id, { note: '' }, 'PATCH')).json()).rule.note, '')
-  for (const [path, data, status] of [[id, {}, 400], [id, { efforts: { off: 'none' } }, 400], [99999, { note: 'x' }, 404], ['abc', { note: 'x' }, 400]])
+  for (const [path, data, status] of [[id, {}, 400], [id, { efforts: { off: 'disabled' } }, 400], [99999, { note: 'x' }, 404], ['abc', { note: 'x' }, 400]])
     assert.equal((await admin('/model-policy/reasoning-rules/' + path, data, 'PATCH')).status, status, `${path} ${JSON.stringify(data)}`)
   assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 200)
   assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 404)
@@ -236,16 +238,36 @@ test('reasoning rules: four levels, each an allowed effort or null; same pattern
   const audit = db.prepare("SELECT action,target,details FROM market_audit_events WHERE action LIKE 'reasoning-rule.%' ORDER BY id").all()
     .map(row => [row.action, row.target, JSON.parse(row.details)])
   assert.deepEqual(audit, [
-    ['reasoning-rule.created', 'global:qwen3-*', { efforts: efforts('none', 'minimal', 'medium', 'xhigh') }],
+    ['reasoning-rule.created', 'global:qwen3-*', { efforts: efforts('disabled', 'high', 'max', 'low') }],
     ['reasoning-rule.created', 'org:7:glm-5.3*', { efforts: efforts(null, 'low', 'high', null) }],
-    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
-    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
-    ['reasoning-rule.deleted', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
+    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('disabled', 'low', 'high', null) }],
+    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('disabled', 'low', 'high', null) }],
+    ['reasoning-rule.deleted', 'global:qwen3-*', { efforts: efforts('disabled', 'low', 'high', null) }],
     ['reasoning-rule.deleted', 'org:7:glm-5.3*', { efforts: efforts(null, 'low', 'high', null) }],
   ])
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('千问'))
-  // The database itself refuses a value outside the seven.
-  assert.throws(() => db.prepare("UPDATE model_reasoning_rules SET effort_off='off'").run(), /CHECK/u)
+  // The database itself refuses a value outside the four.
+  for (const value of ['off', 'none', 'xhigh']) assert.throws(() => db.prepare(`UPDATE model_reasoning_rules SET effort_off='${value}'`).run(), /CHECK/u, value)
+})
+
+test('migration 020 narrows the stored values: the rules, their ids and the scope index stay; a value outside the four becomes null', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('PRAGMA foreign_keys=ON')
+  const migrations = new URL('../database/migrations/', import.meta.url)
+  const files = readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()
+  const run = file => db.exec(readFileSync(new URL(file, migrations), 'utf8'))
+  for (const file of files.filter(name => name < '020')) run(file)
+  db.prepare("INSERT INTO market_organizations(id,name,enabled) VALUES(7,'Seven',1)").run()
+  db.prepare("INSERT INTO model_reasoning_rules(organization_id,pattern,effort_off,effort_low,effort_high,effort_max,note,updated_at,updated_by) VALUES(7,'qwen3-*','none','minimal','high',NULL,'旧值',5,'root:token')").run()
+  run(files.find(name => name.startsWith('020')))
+  assert.deepEqual(db.prepare('SELECT id,organization_id,pattern,effort_off,effort_low,effort_high,effort_max,note,updated_by FROM model_reasoning_rules ORDER BY id').all().map(row => ({ ...row })), [
+    { id: 1, organization_id: null, pattern: 'glm-5.3*', effort_off: 'low', effort_low: 'low', effort_high: 'high', effort_max: 'max', note: 'Off 发 low', updated_by: 'migration' },
+    { id: 2, organization_id: 7, pattern: 'qwen3-*', effort_off: null, effort_low: null, effort_high: 'high', effort_max: null, note: '旧值', updated_by: 'root:token' },
+  ])
+  assert.throws(() => db.prepare("INSERT INTO model_reasoning_rules(organization_id,pattern,updated_at) VALUES(7,'qwen3-*',1)").run(), /UNIQUE/u)
+  db.prepare("DELETE FROM market_organizations WHERE id=7").run()
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_reasoning_rules').get().n, 1)
+  db.close()
 })
 
 test('only the platform administrator manages rules; an organization administrator and strangers are refused', async t => {

@@ -5,7 +5,7 @@ const ORGANIZATION = /^[1-9][0-9]*$/u
 const FINGERPRINT = /^[a-f0-9]{64}$/u
 const SESSION_LOG = /^[A-Za-z0-9._-]{1,128}:[0-9]{1,6}$/u
 const MODEL_RULE = /^(?:global|org:[1-9][0-9]*):(?:[a-z0-9._-]{1,128}|[a-z0-9._-]{0,127}\*)$/u
-const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+const EFFORTS = ['disabled', 'low', 'high', 'max']
 const safeEfforts = value => Object.fromEntries(['off', 'low', 'high', 'max'].map(level => [level, EFFORTS.includes(value?.[level]) ? value[level] : null]))
 const APP_VERSION =/^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u
 // Every action the market records, the target it names, and the only details it may keep.

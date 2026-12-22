@@ -67,8 +67,11 @@ export const REASONING_LEVELS = [
   { key: 'off', label: 'Off' }, { key: 'low', label: 'Low' }, { key: 'high', label: 'High' }, { key: 'max', label: 'Max' },
 ] as const
 export type ReasoningLevel = (typeof REASONING_LEVELS)[number]['key']
-/** The efforts a level may send; null sends no reasoning parameter at that level. */
-export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+/**
+ * What a level may send, as the DeepSeek document's OpenAI format has it: `disabled` sends
+ * thinking: {type: "disabled"}, `low` / `high` / `max` send reasoning_effort; null sends nothing.
+ */
+export const REASONING_EFFORTS = ['disabled', 'low', 'high', 'max'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 export type ReasoningEfforts = Record<ReasoningLevel, ReasoningEffort | null>
 export interface ReasoningRule {
@@ -84,17 +87,20 @@ export interface ListedReasoningRule extends ReasoningRule {
   scope: 'global' | 'organization'
   replaced: boolean
 }
-/** What a model no rule matches is sent (the plugin's default): Off sends none, the others as named. */
-export const DEFAULT_EFFORTS: ReasoningEfforts = { off: 'none', low: 'low', high: 'high', max: 'max' }
+/** A new rule starts from what a model no rule matches is sent (the document's default). */
+export const DEFAULT_EFFORTS: ReasoningEfforts = { off: 'disabled', low: 'low', high: 'high', max: 'max' }
+/** The default, in words, wherever the page explains it. */
+export const DEFAULT_EFFORTS_TEXT = 'Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max（按 DeepSeek 文档）'
 /**
  * A select cannot hold null, so 「不发」 travels as this value on screen and as null to the server.
- * The options, in order: the seven efforts, then 不发.
+ * The options, in order: 关闭思考 (disabled), low, high, max, then 不发.
  */
 export const OMIT = 'omit'
-export const EFFORT_OPTIONS = [...REASONING_EFFORTS.map((value) => ({ value, label: value })), { value: OMIT, label: '不发' }]
+const EFFORT_LABELS: Record<ReasoningEffort, string> = { disabled: '关闭思考', low: 'low', high: 'high', max: 'max' }
+export const EFFORT_OPTIONS = [...REASONING_EFFORTS.map((value) => ({ value, label: EFFORT_LABELS[value] })), { value: OMIT, label: '不发' }]
 export const effortChoice = (value: ReasoningEffort | null): string => value ?? OMIT
 export const effortValue = (choice: string): ReasoningEffort | null => (choice === OMIT ? null : (choice as ReasoningEffort))
-export const effortText = (value: ReasoningEffort | null) => value ?? '不发'
+export const effortText = (value: ReasoningEffort | null) => (value === null ? '不发' : EFFORT_LABELS[value])
 /** The rule with one level set to the choice made on screen; the server takes all four at once. */
 export const withEffort = (efforts: ReasoningEfforts, level: ReasoningLevel, choice: string): ReasoningEfforts => ({ ...efforts, [level]: effortValue(choice) })
 export function listedReasoningRules(policy: ModelPolicy): ListedReasoningRule[] {

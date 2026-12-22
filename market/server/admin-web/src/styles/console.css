@@ -789,7 +789,7 @@ tr[aria-busy="true"] {
 .models-key-input {
   width: min(24rem, 100%);
 }
-/* 思考规则: one select per level, wide enough for "minimal" and "不发". */
+/* 思考规则: one select per level, wide enough for "关闭思考" and "不发". */
 .reasoning-effort {
   width: 7.5rem;
 }
