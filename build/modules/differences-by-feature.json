@@ -45,6 +45,7 @@
       "E12": "由联网搜索插件实现多引擎回退，平台服务按授权使用。",
       "E13": "待验｜旧日志脱敏逻辑已变化，需验证真实错误码与密钥遮盖。",
       "E14": "上游接口与插件桥接已适配，具体插件范围见第 8 章。",
+      "E15": "待发布｜插件请求体已在真实宿主截到，后台思考规则只在本地，未部署。",
       "F1": "原生右键菜单，覆盖会话操作。",
       "F2": "产品提供永久删除及确认，子会话和附件按删除语义处理。",
       "F3": "待验｜本地契约用例有记录，真实组织上传及非组织对照待验收。",
@@ -747,6 +748,27 @@
                 "status": "implemented",
                 "how": "插件。",
                 "evidence": "插件契约 35/35。"
+              }
+            },
+            {
+              "id": "M13",
+              "kind": "product",
+              "title": "思考强度每个模型都是 Off / Low / High / Max 四档，默认 Off",
+              "requirements": [
+                "E15"
+              ],
+              "upstream": "官方只给 DeepSeek 模型 Off / Low / High / Max 四档，默认 High（deepseek-harness/packages/llm/llm-deepseek/src/model-info.ts:11-40、:92-99）；模型和思考强度在同一个菜单里分两行（packages/client/ui-model-selection/src/client/ModelSelect.tsx）。",
+              "ours": "沿用官方菜单和四档，所有 TokensAPI 模型都显示同样四档，默认 Off。按 DeepSeek 文档发送：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max。个别模型的换算（如 GLM 5.3 的 Off 按 low 发）由市场后台「思考规则」管理，模型插件读取。",
+              "why": "用户 2026-12-22：「我们的需要默认off」「我肯定要设计一致呀 不能每个模型都是不同的选型」「默认规则就按照文档来啊」。文档：https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/",
+              "ifUpstream": "上游给所有线路统一四档且允许改默认档时，只保留后台规则。",
+              "refs": [
+                "plugin.tokens-model-manager"
+              ],
+              "implementation": {
+                "status": "implemented",
+                "how": "模型插件写每个模型的 reasoningEfforts；市场后台模型管理新增「思考规则」。",
+                "evidence": "我复跑模型插件 b90aead：vitest 1052 通过 0 失败，功能用例 147 条全过，.build/desktop 宿主契约输出 40 行 PASS、无 FAIL。插件会话报告 HOST-045 截到的请求体：deepseek / qwen / kimi 的 Off 为 {\"thinking\":{\"type\":\"disabled\"}}，Low / High / Max 为 thinking enabled 加 reasoning_effort；glm-5.3 依次发 low、low、low、high、max。",
+                "gap": "未发布：插件 4807a98 和市场后台改动都只在本地；后台未部署。"
               }
             }
           ]
