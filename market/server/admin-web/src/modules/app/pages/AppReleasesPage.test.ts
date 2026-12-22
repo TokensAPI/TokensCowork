@@ -202,11 +202,9 @@ describe('one version', () => {
     await settle()
     expect(page.find('.page-header').text()).toContain('新底座')
     expect(page.find('[data-test="release-feeds"]').text()).toBe('更新源：缺 macOS x64 的更新清单，这些平台的应用收不到这个版本')
-    expect(page.find('[data-test="release-channel"]').text()).toBe('更新通道：预发布：只有更新通道选了 develop 的应用收得到（仍按上面的发布范围）；转为正式版后 stable 通道才收得到')
     await router.push('/app-releases/0.7.24')
     await settle()
     expect(page.find('[data-test="release-feeds"]').exists()).toBe(false)
-    expect(page.find('[data-test="release-channel"]').exists()).toBe(false)
   })
 
   it('adds an organization and a user to a list and saves a draft without asking', async () => {

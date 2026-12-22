@@ -27,16 +27,6 @@ export function feedText(feeds: readonly string[]) {
   return `缺 ${missing.map((target) => target.name).join('、')} 的更新清单，这些平台的应用收不到这个版本`
 }
 export const BASE_BADGE = { text: '新底座', title: '0.8.0 起的官方 DeepSeek Harness 底座，应用从更新源按同一套规则拿到这个版本' }
-/**
- * The channel line of an official release's detail page. The feed offers a GitHub pre-release only
- * to apps whose update channel (通用设置) is develop (or the unlocked nightly); stable takes
- * released versions only. The rollout rules apply on every channel.
- */
-export function channelText(prerelease: boolean) {
-  return prerelease
-    ? '预发布：只有更新通道选了 develop 的应用收得到（仍按上面的发布范围）；转为正式版后 stable 通道才收得到'
-    : '正式版：stable 与 develop 通道都收得到（按上面的发布范围）'
-}
 
 export interface AppRelease {
   version: string
