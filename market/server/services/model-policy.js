@@ -8,7 +8,8 @@ import { sealKey, openKey } from '../security/key-vault.js'
 
 /**
  * Which TokensAPI models TokensCowork shows (T0142; the contract the model plugin shares is
- * agent-hub docs/model-policy-contract.md). A rule is an exact model name or a prefix ending in `*`;
+ * agent-hub docs/model-policy-contract.md), and what it sends at each reasoning level (思考规则, the
+ * reasoning rules further down, same patterns and scopes). A rule is an exact model name or a prefix ending in `*`;
  * a global rule (no organization) applies to everyone, an organization's rule takes the place of the
  * global rule with the same pattern for that organization's Keys. The desktop asks
  * GET /v1/model-policy and receives the merged list; the console edits the rules on
@@ -109,16 +110,46 @@ const touch = (env, organizationId, at) => env.MARKET_DB.prepare(
  * when some organization has rules of its own, so most answers cost no TokensAPI call.
  */
 export async function publicModelPolicy(request, env) {
-  const overridden = await env.MARKET_DB.prepare('SELECT 1 AS hit FROM model_policy_rules WHERE organization_id IS NOT NULL LIMIT 1').first()
+  const overridden = await env.MARKET_DB.prepare(`SELECT 1 AS hit FROM model_policy_rules WHERE organization_id IS NOT NULL
+    UNION ALL SELECT 1 AS hit FROM model_reasoning_rules WHERE organization_id IS NOT NULL LIMIT 1`).first()
   const organizationId = overridden ? await callerOrganization(request, env) : null
-  const [global, overrides, at] = await Promise.all([
-    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [], changedAt(env, organizationId),
+  const [global, overrides, reasoning, reasoningOverrides, at] = await Promise.all([
+    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [],
+    scopeReasoningRules(env, null), organizationId ? scopeReasoningRules(env, organizationId) : [], changedAt(env, organizationId),
   ])
   return {
     schemaVersion: 1,
     updatedAt: new Date(at).toISOString(),
     rules: mergeRules(global, overrides).map(rule => ({ pattern: rule.pattern, visible: rule.visible })),
+    reasoningRules: mergeRules(reasoning, reasoningOverrides).map(rule => ({ pattern: rule.pattern, efforts: rule.efforts })),
   }
+}
+
+/* ── Reasoning rules ─────────────────────────────────────────────────── */
+// What the app sends at each of its four reasoning levels (思考规则, contract section of 2026-12-22):
+// per level an effort actually sent, or null for "send no reasoning parameter". The pattern, the
+// scopes and the matching are the display rules'; a model no rule matches gets the plugin's default.
+export const REASONING_LEVELS = Object.freeze(['off', 'low', 'high', 'max'])
+export const REASONING_EFFORTS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+const reasoningView = row => ({
+  id: row.id, organizationId: row.organization_id ?? null, pattern: row.pattern,
+  efforts: { off: row.effort_off, low: row.effort_low, high: row.effort_high, max: row.effort_max },
+  note: row.note, updatedAt: row.updated_at, updatedBy: row.updated_by,
+})
+async function scopeReasoningRules(env, organizationId) {
+  const { results } = await (organizationId
+    ? env.MARKET_DB.prepare('SELECT * FROM model_reasoning_rules WHERE organization_id=? ORDER BY pattern').bind(organizationId)
+    : env.MARKET_DB.prepare('SELECT * FROM model_reasoning_rules WHERE organization_id IS NULL ORDER BY pattern')).all()
+  return results.map(reasoningView)
+}
+/** The four levels as stored: exactly off, low, high and max, each an allowed effort or null. */
+export function normalizeEfforts(value) {
+  const keys = value && typeof value === 'object' && !Array.isArray(value) ? Object.keys(value) : null
+  if (!keys || keys.length !== REASONING_LEVELS.length || !REASONING_LEVELS.every(level => keys.includes(level))
+    || !REASONING_LEVELS.every(level => value[level] === null || REASONING_EFFORTS.includes(value[level]))) {
+    throw invalid(`efforts 须恰好有 off、low、high、max 四档，每档为 ${REASONING_EFFORTS.join('、')} 之一或 null（不发）`)
+  }
+  return Object.fromEntries(REASONING_LEVELS.map(level => [level, value[level]]))
 }
 
 /* ── The TokensAPI model list, for the console ───────────────────────── */
@@ -234,13 +265,15 @@ export async function modelPolicyView(env, url) {
   const organizationId = organizationParam(url)
   const organization = organizationId ? await organizationRow(env, organizationId) : null
   const current = await modelsKey(env)
-  const [rules, overrides, at, models] = await Promise.all([
-    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [], changedAt(env, organizationId), tokensApiModels(env, current),
+  const [rules, overrides, reasoningRules, reasoningOverrides, at, models] = await Promise.all([
+    scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [],
+    scopeReasoningRules(env, null), organizationId ? scopeReasoningRules(env, organizationId) : [],
+    changedAt(env, organizationId), tokensApiModels(env, current),
   ])
   const merged = mergeRules(rules, overrides)
   return {
     organizationId, organizationName: organization?.name ?? null,
-    updatedAt: at, rules, overrides, key: keyView(env, current),
+    updatedAt: at, rules, overrides, reasoningRules, reasoningOverrides, key: keyView(env, current),
     models: {
       available: models.ids !== null, message: models.message,
       items: (models.ids ?? []).map(id => {
@@ -334,6 +367,63 @@ export async function deleteModelRule(env, segment, actor) {
     env.MARKET_DB.prepare('DELETE FROM model_policy_rules WHERE id=?').bind(rule.id),
     touch(env, rule.organizationId, at),
     ...auditStatements(env, 'model-rule.deleted', auditTarget(rule), { visible: rule.visible }, actor),
+  ])
+  return { ok: true }
+}
+
+/** POST /api/v1/model-policy/reasoning-rules {pattern, efforts, organizationId?, note?}. */
+export async function createReasoningRule(env, data, actor) {
+  const pattern = normalizePattern(data?.pattern)
+  const efforts = normalizeEfforts(data.efforts)
+  const organizationId = data.organizationId ?? null
+  if (organizationId !== null && !validOrganizationId(organizationId)) throw invalid('组织无效')
+  if (organizationId) await organizationRow(env, organizationId)
+  const note = noteOf(data)
+  const existing = await env.MARKET_DB.prepare('SELECT id FROM model_reasoning_rules WHERE ifnull(organization_id,0)=? AND pattern=?')
+    .bind(organizationId ?? 0, pattern).first()
+  if (existing) throw invalid(organizationId ? '该组织已有相同的思考规则' : '已有相同的全局思考规则', 409)
+  const at = Date.now()
+  await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare(`INSERT INTO model_reasoning_rules(organization_id,pattern,effort_off,effort_low,effort_high,effort_max,note,updated_at,updated_by)
+      VALUES(?,?,?,?,?,?,?,?,?)`).bind(organizationId, pattern, efforts.off, efforts.low, efforts.high, efforts.max, note, at, updatedBy(actor)),
+    touch(env, organizationId, at),
+    ...auditStatements(env, 'reasoning-rule.created', auditTarget({ organizationId, pattern }), { efforts }, actor),
+  ])
+  const row = await env.MARKET_DB.prepare('SELECT * FROM model_reasoning_rules WHERE ifnull(organization_id,0)=? AND pattern=?').bind(organizationId ?? 0, pattern).first()
+  return { ok: true, rule: reasoningView(row) }
+}
+
+async function reasoningRow(env, segment) {
+  const row = await env.MARKET_DB.prepare('SELECT * FROM model_reasoning_rules WHERE id=?').bind(ruleId(segment)).first()
+  if (!row) throw invalid('思考规则不存在', 404)
+  return reasoningView(row)
+}
+
+/** PATCH /api/v1/model-policy/reasoning-rules/{ruleId} {efforts?, note?}; the pattern and scope stay. */
+export async function changeReasoningRule(env, segment, data, actor) {
+  const rule = await reasoningRow(env, segment)
+  const hasEfforts = data?.efforts !== undefined, hasNote = data?.note !== undefined
+  if (!hasEfforts && !hasNote) throw invalid('请提供 efforts 或 note')
+  const efforts = hasEfforts ? normalizeEfforts(data.efforts) : rule.efforts
+  const note = hasNote ? noteOf(data) : rule.note
+  const at = Date.now()
+  await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare('UPDATE model_reasoning_rules SET effort_off=?,effort_low=?,effort_high=?,effort_max=?,note=?,updated_at=?,updated_by=? WHERE id=?')
+      .bind(efforts.off, efforts.low, efforts.high, efforts.max, note, at, updatedBy(actor), rule.id),
+    touch(env, rule.organizationId, at),
+    ...auditStatements(env, 'reasoning-rule.updated', auditTarget(rule), { efforts }, actor),
+  ])
+  return { ok: true, rule: await reasoningRow(env, String(rule.id)) }
+}
+
+/** DELETE /api/v1/model-policy/reasoning-rules/{ruleId}. */
+export async function deleteReasoningRule(env, segment, actor) {
+  const rule = await reasoningRow(env, segment)
+  const at = Date.now()
+  await env.MARKET_DB.batch([
+    env.MARKET_DB.prepare('DELETE FROM model_reasoning_rules WHERE id=?').bind(rule.id),
+    touch(env, rule.organizationId, at),
+    ...auditStatements(env, 'reasoning-rule.deleted', auditTarget(rule), { efforts: rule.efforts }, actor),
   ])
   return { ok: true }
 }

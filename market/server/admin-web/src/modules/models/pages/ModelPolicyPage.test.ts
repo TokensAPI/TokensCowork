@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { h } from 'vue'
 import ModelPolicyPage from '@/modules/models/pages/ModelPolicyPage.vue'
-import { filterModels, keyStatus, listedRules, switchPlan, editorText, type ModelPolicy, type ModelsKey, type ModelRule, type PolicyModel } from '@/modules/models/modelPolicy'
+import { filterModels, keyStatus, listedRules, switchPlan, editorText, listedReasoningRules, withEffort, type ModelPolicy, type ModelsKey, type ModelRule, type PolicyModel, type ReasoningRule } from '@/modules/models/modelPolicy'
+import { ElOption, ElSelect } from '@/core/ui'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import ToastMessage from '@/components/ToastMessage.vue'
 import { notify, toast } from '@/core/feedback'
@@ -11,10 +12,12 @@ import { answer, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core
 const rule = (fields: Partial<ModelRule>): ModelRule => ({ id: 1, organizationId: null, pattern: 'claude-*', visible: false, note: '', updatedAt: 1, updatedBy: 'migration', ...fields })
 const model = (fields: Partial<PolicyModel>): PolicyModel => ({ id: 'deepseek-v4', name: 'deepseek-v4', visible: true, rule: null, switchable: true, pluginHidden: null, ...fields })
 const GLOBAL = [rule({ id: 1, pattern: 'claude-*' }), rule({ id: 2, pattern: 'codex*' }), rule({ id: 3, pattern: 'gpt-*' })]
+const thinking = (fields: Partial<ReasoningRule>): ReasoningRule => ({ id: 1, organizationId: null, pattern: 'glm-5.3*', efforts: { off: 'low', low: 'low', high: 'high', max: 'max' }, note: 'Off 发 low', updatedAt: 1, updatedBy: 'migration', ...fields })
+const GLM = thinking({})
 const KEY: ModelsKey = { source: 'console', hint: 'sk-…abcd', updatedAt: 1, updatedBy: 'root:token', encryptionReady: true }
 function policy(fields: Partial<ModelPolicy> = {}): ModelPolicy {
   return {
-    organizationId: null, organizationName: null, updatedAt: 1, rules: GLOBAL, overrides: [], key: KEY,
+    organizationId: null, organizationName: null, updatedAt: 1, rules: GLOBAL, overrides: [], reasoningRules: [GLM], reasoningOverrides: [], key: KEY,
     models: { available: true, message: null, items: [
       model({ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5', visible: false, rule: { id: 1, pattern: 'claude-*', organizationId: null } }),
       model({ id: 'deepseek-v4' }),
@@ -74,7 +77,7 @@ describe('the 模型管理 page', () => {
     await settle()
     expect(page.find('.policy-note').text()).toContain('规则改完，用户刷新模型列表后生效（约 1 分钟内）；只对支持此功能的模型插件版本生效。')
     expect(rows(page, 0)).toEqual([['claude-*前缀', '隐藏', '—'], ['codex*前缀', '隐藏', '—'], ['gpt-*前缀', '隐藏', '—']])
-    expect(rows(page, 1, 4)).toEqual([
+    expect(rows(page, 2, 4)).toEqual([
       ['claude-sonnet-5-5', '隐藏', 'claude-*（全局）', '显示'],
       ['deepseek-v4', '显示', '没有规则命中，默认显示', '隐藏'],
       ['Model:Odd', '显示', '没有规则命中，默认显示', '不能单独切换'],
@@ -87,7 +90,7 @@ describe('the 模型管理 page', () => {
     market(() => policy({ key: { ...KEY, source: null, hint: null, updatedAt: null, updatedBy: null }, models: { available: false, message, items: [] } }))
     const page = mountPage()
     await settle()
-    expect(tables(page)).toHaveLength(1)
+    expect(tables(page)).toHaveLength(2)
     expect(page.find('.models-unavailable').text()).toBe(message)
     expect(page.find('.models-key-status').text()).toBe('未设置')
     expect(page.find('.models-key-clear').exists()).toBe(false)
@@ -227,7 +230,7 @@ describe('the 模型管理 page', () => {
     market(() => policy({ models: { available: true, message: null, items } }))
     const page = mountPage()
     await settle()
-    expect(rows(page, 1, 4)[2]).toEqual(['text-embedding-v4', '隐藏', '不能对话的模型（向量 / 语音 / 生图…），插件始终隐藏', '插件始终隐藏'])
+    expect(rows(page, 2, 4)[2]).toEqual(['text-embedding-v4', '隐藏', '不能对话的模型（向量 / 语音 / 生图…），插件始终隐藏', '插件始终隐藏'])
     expect(button(page, 'text-embedding-v4 显示').exists()).toBe(false)
     expect(page.find('section[aria-label="TokensAPI 模型"] .card-footer').text()).toBe('共 3 个模型，2 个隐藏（其中 1 个不能对话，插件始终隐藏）。切换写入一条精确规则（全局）。')
     expect(filterModels(items, '', 'plugin').map((m) => m.id)).toEqual(['text-embedding-v4'])
@@ -235,5 +238,85 @@ describe('the 模型管理 page', () => {
     expect(filterModels(items, '', 'shown').map((m) => m.id)).toEqual(['deepseek-v4'])
     expect(filterModels(items, 'EMBED', '').map((m) => m.id)).toEqual(['text-embedding-v4'])
     expect(filterModels(items, 'deep', 'hidden')).toEqual([])
+  })
+})
+
+describe('思考规则', () => {
+  const selects = (page: VueWrapper) => page.findAllComponents(ElSelect)
+  const select = (page: VueWrapper, label: string) => selects(page).find((item) => item.attributes('aria-label') === label || item.find(`[aria-label="${label}"]`).exists())!
+  const reasoningRows = (page: VueWrapper) => tables(page)[1]!.findAll('tbody tr').map((row) => row.findAll('td').slice(0, 1).map((cell) => cell.text())[0])
+
+  it('lists the rules under the display rules, each level a select of the seven efforts and 不发', async () => {
+    market(() => policy({ reasoningRules: [GLM, thinking({ id: 2, pattern: 'qwen3-max', efforts: { off: 'none', low: 'minimal', high: 'xhigh', max: null }, note: '' })] }))
+    const page = mountPage()
+    await settle()
+    expect(page.findAll('section').map((section) => section.attributes('aria-label')).filter(Boolean)).toEqual(['规则', '思考规则', 'TokensAPI 模型'])
+    expect(page.find('section[aria-label="思考规则"] .card-title').text()).toBe('思考规则 · 全局')
+    expect(reasoningRows(page)).toEqual(['glm-5.3*前缀', 'qwen3-max精确'])
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `glm-5.3* ${level}`).props('modelValue'))).toEqual(['low', 'low', 'high', 'max'])
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `qwen3-max ${level}`).props('modelValue'))).toEqual(['none', 'minimal', 'xhigh', 'omit'])
+    expect(select(page, 'glm-5.3* Off').findAllComponents(ElOption).map((option) => option.props('label')))
+      .toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', '不发'])
+  })
+
+  it('a choice in a row saves all four levels at once; 不发 is sent as null', async () => {
+    const { calls } = market(() => policy())
+    const page = mountPage()
+    await settle()
+    select(page, 'glm-5.3* Max').vm.$emit('update:modelValue', 'omit')
+    await settle()
+    select(page, 'glm-5.3* Off').vm.$emit('update:modelValue', 'low')
+    await settle()
+    expect(calls.filter((call) => call.method === 'PATCH')).toEqual([
+      { method: 'PATCH', path: '/api/v1/model-policy/reasoning-rules/1', body: { efforts: { off: 'low', low: 'low', high: 'high', max: null } } },
+    ])
+    expect(toast).toMatchObject({ kind: 'success', message: '思考规则 glm-5.3* 的 Max 已改为不发。' })
+  })
+
+  it('adds a rule from the plain defaults, refusing a malformed pattern, and deletes only once confirmed', async () => {
+    const { calls } = market(() => policy())
+    const page = mountPage()
+    await settle()
+    await page.find('.reasoning-add').trigger('click')
+    await settle()
+    const dialog = dialogOf(page, 'model-reasoning-rule')
+    expect(isOpen(dialog)).toBe(true)
+    expect(['Off', 'Low', 'High', 'Max'].map((level) => select(page, `新增思考规则 ${level}`).props('modelValue'))).toEqual(['none', 'low', 'high', 'max'])
+    await dialog.find('#reasoning-pattern').setValue('kimi-*-k2')
+    await dialog.find('form').trigger('submit')
+    await settle()
+    expect(dialog.text()).toContain('只能用小写字母、数字和 . _ -，末尾可带一个 *（前缀），长度 1-128')
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+    await dialog.find('#reasoning-pattern').setValue(' Kimi-K2* ')
+    select(page, '新增思考规则 Off').vm.$emit('update:modelValue', 'omit')
+    await dialog.find('#reasoning-note').setValue('关不掉')
+    await settle()
+    await dialog.find('form').trigger('submit')
+    await settle()
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([{ method: 'POST', path: '/api/v1/model-policy/reasoning-rules',
+      body: { pattern: 'kimi-k2*', efforts: { off: null, low: 'low', high: 'high', max: 'max' }, organizationId: null, note: '关不掉' } }])
+    expect(isOpen(dialog)).toBe(false)
+    await page.find('[aria-label="glm-5.3* 删除"]').trigger('click')
+    await settle()
+    await answer(page, false)
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false)
+    await page.find('[aria-label="glm-5.3* 删除"]').trigger('click')
+    await settle()
+    await answer(page, true)
+    expect(calls.filter((call) => call.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/v1/model-policy/reasoning-rules/1', body: undefined }])
+  })
+
+  it('under an organization, edits its own rules and shows the global ones read-only, marking those it replaced', async () => {
+    const seven = policy({ organizationId: 7, organizationName: 'Seven', reasoningOverrides: [thinking({ id: 8, organizationId: 7, efforts: { off: null, low: 'low', high: 'high', max: null } })] })
+    expect(listedReasoningRules(seven).map((r) => `${r.pattern}:${r.scope}${r.replaced ? ':replaced' : ''}`)).toEqual(['glm-5.3*:organization', 'glm-5.3*:global:replaced'])
+    expect(withEffort(GLM.efforts, 'high', 'omit')).toEqual({ off: 'low', low: 'low', high: null, max: 'max' })
+    market(() => seven)
+    const page = mountPage()
+    await settle()
+    const cells = tables(page)[1]!.findAll('tbody tr').map((row) => row.findAll('td').slice(0, 6).map((cell) => cell.text()))
+    expect(cells[1]).toEqual(['glm-5.3*前缀', 'low', 'low', 'high', 'max', '全局（已被本组织替换）'])
+    expect(cells[0]![5]).toBe('本组织')
+    expect(select(page, 'glm-5.3* Off').props('modelValue')).toBe('omit')
+    expect(selects(page).filter((item) => /^glm-5\.3\* /u.test(item.attributes('aria-label') ?? '') || item.find('[aria-label^="glm-5.3* "]').exists())).toHaveLength(4)
   })
 })

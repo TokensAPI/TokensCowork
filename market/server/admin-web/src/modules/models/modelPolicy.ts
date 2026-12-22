@@ -48,6 +48,9 @@ export interface ModelPolicy {
   updatedAt: number
   rules: ModelRule[]
   overrides: ModelRule[]
+  /** 思考规则: the global ones, and the organization's own (empty without an organization). */
+  reasoningRules: ReasoningRule[]
+  reasoningOverrides: ReasoningRule[]
   key: ModelsKey
   models: { available: boolean; message: string | null; items: PolicyModel[] }
 }
@@ -56,6 +59,55 @@ export interface ListedRule extends ModelRule {
   scope: 'global' | 'organization'
   /** A global rule the chosen organization has a rule of its own for. */
   replaced: boolean
+}
+
+/* ── 思考规则 ─────────────────────────────────────────────────────────── */
+/** The four levels the app shows for every model, in its order. */
+export const REASONING_LEVELS = [
+  { key: 'off', label: 'Off' }, { key: 'low', label: 'Low' }, { key: 'high', label: 'High' }, { key: 'max', label: 'Max' },
+] as const
+export type ReasoningLevel = (typeof REASONING_LEVELS)[number]['key']
+/** The efforts a level may send; null sends no reasoning parameter at that level. */
+export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+export type ReasoningEfforts = Record<ReasoningLevel, ReasoningEffort | null>
+export interface ReasoningRule {
+  id: number
+  organizationId: number | null
+  pattern: string
+  efforts: ReasoningEfforts
+  note: string
+  updatedAt: number
+  updatedBy: string
+}
+export interface ListedReasoningRule extends ReasoningRule {
+  scope: 'global' | 'organization'
+  replaced: boolean
+}
+/** What a model no rule matches is sent (the plugin's default): Off sends none, the others as named. */
+export const DEFAULT_EFFORTS: ReasoningEfforts = { off: 'none', low: 'low', high: 'high', max: 'max' }
+/**
+ * A select cannot hold null, so 「不发」 travels as this value on screen and as null to the server.
+ * The options, in order: the seven efforts, then 不发.
+ */
+export const OMIT = 'omit'
+export const EFFORT_OPTIONS = [...REASONING_EFFORTS.map((value) => ({ value, label: value })), { value: OMIT, label: '不发' }]
+export const effortChoice = (value: ReasoningEffort | null): string => value ?? OMIT
+export const effortValue = (choice: string): ReasoningEffort | null => (choice === OMIT ? null : (choice as ReasoningEffort))
+export const effortText = (value: ReasoningEffort | null) => value ?? '不发'
+/** The rule with one level set to the choice made on screen; the server takes all four at once. */
+export const withEffort = (efforts: ReasoningEfforts, level: ReasoningLevel, choice: string): ReasoningEfforts => ({ ...efforts, [level]: effortValue(choice) })
+export function listedReasoningRules(policy: ModelPolicy): ListedReasoningRule[] {
+  return listed(policy.reasoningOverrides, policy.reasoningRules, policy.organizationId)
+}
+
+// The organization's own rules first, then the global ones (those it replaced marked).
+function listed<T extends { pattern: string }>(own: T[], global: T[], organizationId: number | null) {
+  const replaced = new Set(own.map((rule) => rule.pattern))
+  return [
+    ...own.map((rule) => ({ ...rule, scope: 'organization' as const, replaced: false })),
+    ...global.map((rule) => ({ ...rule, scope: 'global' as const, replaced: organizationId !== null && replaced.has(rule.pattern) })),
+  ]
 }
 
 /** The patterns the market accepts: lower case, digits and . _ -, one trailing * for a prefix, 1-128 long. */
@@ -67,11 +119,7 @@ export const isPrefix = (pattern: string) => pattern.endsWith('*')
  * ones beneath them (those it replaced marked), each group by pattern.
  */
 export function listedRules(policy: ModelPolicy): ListedRule[] {
-  const own = new Set(policy.overrides.map((rule) => rule.pattern))
-  return [
-    ...policy.overrides.map((rule) => ({ ...rule, scope: 'organization' as const, replaced: false })),
-    ...policy.rules.map((rule) => ({ ...rule, scope: 'global' as const, replaced: policy.organizationId !== null && own.has(rule.pattern) })),
-  ]
+  return listed(policy.overrides, policy.rules, policy.organizationId)
 }
 
 /**

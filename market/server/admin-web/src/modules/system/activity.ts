@@ -60,6 +60,9 @@ export const ACTIONS: Record<string, string> = {
   'model-rule.created': '新增模型规则',
   'model-rule.updated': '修改模型规则',
   'model-rule.deleted': '删除模型规则',
+  'reasoning-rule.created': '新增思考规则',
+  'reasoning-rule.updated': '修改思考规则',
+  'reasoning-rule.deleted': '删除思考规则',
 }
 
 export function actorText(actor: AuditEvent['actor']) {
@@ -85,7 +88,7 @@ export function targetText(event: AuditEvent, names: Names) {
   if (event.action.startsWith('app-release.')) return `版本 ${event.target}`
   if (event.action === 'plugin-release.updated') return `${names.plugin(event.target.split(':')[0] ?? '')} · v${event.target.split(':')[1]}`
   // global:claude-* or org:7:gpt-5
-  if (event.action.startsWith('model-rule.')) {
+  if (event.action.startsWith('model-rule.') || event.action.startsWith('reasoning-rule.')) {
     const [scope = '', ...rest] = event.target.split(':')
     return scope === 'org' ? `${names.organization(Number(rest[0]))} · ${rest.slice(1).join(':')}` : `全局 · ${rest.join(':')}`
   }
@@ -125,6 +128,10 @@ export function factsText(event: AuditEvent) {
     if (d.earlyUserCount != null || d.holdUserCount != null) facts.push(`先发 ${d.earlyUserCount ?? 0} 个用户`, `暂缓 ${d.holdUserCount ?? 0} 个用户`)
   }
   if (event.action.startsWith('model-rule.')) facts.push(d.visible ? '显示' : '隐藏')
+  if (event.action.startsWith('reasoning-rule.') && d.efforts && typeof d.efforts === 'object') {
+    const efforts = d.efforts as Record<string, string | null>
+    facts.push((['off', 'low', 'high', 'max'] as const).map((level) => `${level[0]!.toUpperCase()}${level.slice(1)} ${efforts[level] ?? '不发'}`).join(' / '))
+  }
   if (d.grantCount != null) facts.push(`移除 ${d.grantCount} 项授权`)
   if (typeof d.enabled === 'boolean') facts.push(d.enabled ? '开启' : '关闭')
   if (d.memberCount != null) facts.push(d.memberCount ? `指定 ${d.memberCount} 位成员可见` : '全员可见')

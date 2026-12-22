@@ -551,6 +551,20 @@ TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管
 
 后台页面上的「一键切换」就是在当前查看的范围（全局或所选组织）写一条该模型的精确规则：已有同名精确规则则 PATCH，没有则 POST。
 
+### 模型思考规则
+
+应用里所有模型统一显示 Off / Low / High / Max 四档思考强度，每一档实际发什么，由同一页「思考规则」表决定（2026-12-22，约定见 `agent-hub/docs/model-policy-contract.md`「思考规则」）。pattern 的写法、匹配（精确名优先，其次前缀越长越优先）、全局与组织两级、组织规则替换同名全局规则，都与显示规则相同；两种规则各管各的，互不影响。每条规则有 `efforts`，必须恰好是 `off`、`low`、`high`、`max` 四个键，每档为 `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` 之一，或 `null`（这一档不发参数）。没有命中的模型按插件内置默认发（Off 发 `none`，其余原样）。初始数据（迁移 `019-model-reasoning-rules.sql`，表 `model_reasoning_rules`）是一条全局规则 `glm-5.3*`：Off 发 `low`，其余原样。
+
+**客户端接口**：同一个 `GET /v1/model-policy`，返回多一个字段 `reasoningRules: [{ pattern, efforts }]`（合并方式、排序、缓存头与 `rules` 相同，`schemaVersion` 仍为 1，旧插件忽略它）；`updatedAt` 也算思考规则的变更。只要有组织带了任意一种自己的规则，就按 Key 查组织。
+
+**后台接口**（平台管理员专用；`GET /model-policy` 另返回 `reasoningRules`（全局）与 `reasoningOverrides`（该组织的，不带 `organization` 时为空），每条 `{ id, organizationId, pattern, efforts, note, updatedAt, updatedBy }`）。每次写入记操作记录 `reasoning-rule.created` / `reasoning-rule.updated` / `reasoning-rule.deleted`，目标同显示规则（`global:<pattern>` 或 `org:<组织号>:<pattern>`），细节只有保存后（删除时为删除前）的 `efforts`，备注不进操作记录：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/model-policy/reasoning-rules` | `{ pattern, efforts, organizationId?, note? }` → `{ ok, rule }`。pattern 同显示规则先去空格、转小写再校验；`efforts` 不是恰好四档或有不允许的值 `400`；同一范围内 pattern 重复 `409`；组织未登记 `404`；备注最多 200 字 |
+| PATCH | `/model-policy/reasoning-rules/:ruleId` | `{ efforts?, note? }` → `{ ok, rule }`，至少给一个；`efforts` 给全四档；pattern 和范围不能改（删掉重建） |
+| DELETE | `/model-policy/reasoning-rules/:ruleId` | `{ ok }` |
+
 ### 灰度汇总与按人看（只读）
 
 后台「插件 → 版本发布」与「组织 / 用户详情」读的三个只读接口，平台管理员专用。不改任何规则与现有接口：名单取自上面的表，「现在能拿到的版本」由应用检查更新、插件目录与 Registry 回答时用的同一套规则（`services/rollouts.js` 的 `pickVersion`，经 `app-releases.js` / `plugin-releases.js`）算出，不另写判断。

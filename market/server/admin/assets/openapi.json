@@ -5067,6 +5067,215 @@
         }
       }
     },
+    "/model-policy/reasoning-rules": {
+      "post": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "新增思考规则",
+        "description": "每一档（off / low / high / max）实际发出的思考强度，或 `null` 表示这一档不发参数。pattern、范围与匹配方式同显示规则：`organizationId` 省略或为 `null` 是全局规则；同一范围内 pattern 不能重复（`409`）。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "pattern",
+                  "efforts"
+                ],
+                "properties": {
+                  "pattern": {
+                    "$ref": "#/components/schemas/ModelRulePattern"
+                  },
+                  "efforts": {
+                    "$ref": "#/components/schemas/ReasoningEfforts"
+                  },
+                  "organizationId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "最多 200 字。"
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "pattern": "glm-5.3*",
+                    "efforts": {
+                      "off": "low",
+                      "low": "low",
+                      "high": "high",
+                      "max": "max"
+                    },
+                    "organizationId": null,
+                    "note": "Off 发 low"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "rule"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "rule": {
+                      "$ref": "#/components/schemas/ReasoningRule"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/model-policy/reasoning-rules/{ruleId}": {
+      "parameters": [
+        {
+          "name": "ruleId",
+          "in": "path",
+          "required": true,
+          "description": "思考规则 ID。",
+          "schema": {
+            "type": "integer"
+          },
+          "example": 1
+        }
+      ],
+      "patch": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "改思考规则的四档或备注",
+        "description": "`efforts` 给全四档。pattern 和范围不能改，要改就删掉重建。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "efforts": {
+                    "$ref": "#/components/schemas/ReasoningEfforts"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              },
+              "examples": {
+                "示例": {
+                  "value": {
+                    "efforts": {
+                      "off": "low",
+                      "low": "low",
+                      "high": "high",
+                      "max": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "rule"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "rule": {
+                      "$ref": "#/components/schemas/ReasoningRule"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "模型管理"
+        ],
+        "summary": "删除思考规则",
+        "responses": {
+          "200": {
+            "description": "已删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/model-policy/key": {
       "put": {
         "tags": [
@@ -7948,6 +8157,134 @@
           }
         }
       },
+      "ReasoningEfforts": {
+        "type": "object",
+        "required": [
+          "off",
+          "low",
+          "high",
+          "max"
+        ],
+        "description": "应用里四档思考强度各自实际发出的值；`null` 表示这一档什么参数都不发。必须恰好这四个键。",
+        "properties": {
+          "off": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              null
+            ]
+          },
+          "low": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              null
+            ]
+          },
+          "high": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              null
+            ]
+          },
+          "max": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max",
+              null
+            ]
+          }
+        },
+        "examples": [
+          {
+            "off": "low",
+            "low": "low",
+            "high": "high",
+            "max": "max"
+          }
+        ]
+      },
+      "ReasoningRule": {
+        "type": "object",
+        "required": [
+          "id",
+          "organizationId",
+          "pattern",
+          "efforts",
+          "note",
+          "updatedAt",
+          "updatedBy"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "organizationId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "`null` 为全局规则。"
+          },
+          "pattern": {
+            "$ref": "#/components/schemas/ModelRulePattern"
+          },
+          "efforts": {
+            "$ref": "#/components/schemas/ReasoningEfforts"
+          },
+          "note": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "integer",
+            "description": "毫秒时间戳。"
+          },
+          "updatedBy": {
+            "type": "string",
+            "description": "`root:<id>`、`tenant:<用户号>`，初始规则为 `migration`。",
+            "examples": [
+              "root:token"
+            ]
+          }
+        }
+      },
       "ModelPolicy": {
         "type": "object",
         "required": [
@@ -7956,6 +8293,8 @@
           "updatedAt",
           "rules",
           "overrides",
+          "reasoningRules",
+          "reasoningOverrides",
           "models",
           "key"
         ],
@@ -7989,6 +8328,20 @@
               "$ref": "#/components/schemas/ModelRule"
             },
             "description": "该组织自己的规则；未指定组织时为空。"
+          },
+          "reasoningRules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningRule"
+            },
+            "description": "全局思考规则。"
+          },
+          "reasoningOverrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningRule"
+            },
+            "description": "该组织自己的思考规则；未指定组织时为空。"
           },
           "models": {
             "type": "object",

@@ -89,10 +89,12 @@ test('GET /v1/model-policy: the seeded global rules, private for a minute per Ke
   assert.equal(response.headers.get('cache-control'), 'private, max-age=60')
   assert.equal(response.headers.get('vary'), 'Authorization')
   const body = await policy()
-  assert.deepEqual(Object.keys(body), ['schemaVersion', 'updatedAt', 'rules'])
+  assert.deepEqual(Object.keys(body), ['schemaVersion', 'updatedAt', 'rules', 'reasoningRules'])
   assert.equal(body.schemaVersion, 1)
   assert.match(body.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u)
   assert.deepEqual(await rules(), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
+  // The seeded reasoning rule (2026-12-22): GLM 5.3's Off sends low, the other levels as named.
+  assert.deepEqual(body.reasoningRules, [{ pattern: 'glm-5.3*', efforts: { off: 'low', low: 'low', high: 'high', max: 'max' } }])
   // With no organization rules at all, nobody's Key is looked up.
   assert.deepEqual(await rules('sk-seven'), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
   assert.equal(lookups(), 0)
@@ -184,6 +186,68 @@ test('rules are written, refused and recorded like every other console change', 
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('试用'))
 })
 
+test('reasoning rules: four levels, each an allowed effort or null; same patterns, scopes, merge and activity log as the display rules', async t => {
+  const { db, admin, policy, lookups } = fixture(t)
+  const efforts = (off, low = 'low', high = 'high', max = 'max') => ({ off, low, high, max })
+  const reasoning = async key => (await policy(key)).reasoningRules.map(rule => `${rule.pattern}=${Object.values(rule.efforts).map(value => value ?? '-').join('/')}`)
+  const created = await (await admin('/model-policy/reasoning-rules', { pattern: ' Qwen3-* ', efforts: efforts('none', 'minimal', 'medium', 'xhigh'), note: ' 千问 ' })).json()
+  assert.deepEqual([created.ok, created.rule.pattern, created.rule.efforts, created.rule.note, created.rule.organizationId, created.rule.updatedBy],
+    [true, 'qwen3-*', efforts('none', 'minimal', 'medium', 'xhigh'), '千问', null, 'root:token'])
+  for (const [data, status] of [
+    [{ pattern: 'qwen3-*', efforts: efforts('none') }, 409],
+    [{ pattern: 'qwen3-*-max', efforts: efforts('none') }, 400],
+    [{ pattern: 'kimi-*' }, 400],
+    [{ pattern: 'kimi-*', efforts: { off: 'none', low: 'low', high: 'high' } }, 400],
+    [{ pattern: 'kimi-*', efforts: { ...efforts('none'), extra: 'low' } }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts('off') }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts(undefined) }, 400],
+    [{ pattern: 'kimi-*', efforts: ['none', 'low', 'high', 'max'] }, 400],
+    [{ pattern: 'kimi-*', efforts: efforts('none'), organizationId: 404 }, 404],
+    [{ pattern: 'kimi-*', efforts: efforts('none'), note: 'x'.repeat(201) }, 400],
+  ]) assert.equal((await admin('/model-policy/reasoning-rules', data)).status, status, JSON.stringify(data))
+  // null sends nothing at that level; the same pattern may stand once globally and once per organization.
+  const own = await (await admin('/model-policy/reasoning-rules', { organizationId: 7, pattern: 'glm-5.3*', efforts: efforts(null, 'low', 'high', null) })).json()
+  assert.deepEqual(await reasoning(), ['glm-5.3*=low/low/high/max', 'qwen3-*=none/minimal/medium/xhigh'])
+  assert.deepEqual(await reasoning('sk-seven'), ['glm-5.3*=-/low/high/-', 'qwen3-*=none/minimal/medium/xhigh'])
+  assert.deepEqual(await reasoning('sk-eight'), ['glm-5.3*=low/low/high/max', 'qwen3-*=none/minimal/medium/xhigh'])
+  // An organization with reasoning rules only is enough to look the Key up.
+  assert.ok(lookups() > 0)
+  // The console lists both scopes.
+  const seven = await (await admin('/model-policy?organization=7')).json()
+  assert.deepEqual([seven.reasoningRules.map(rule => rule.pattern), seven.reasoningOverrides.map(rule => rule.pattern)], [['glm-5.3*', 'qwen3-*'], ['glm-5.3*']])
+  assert.deepEqual((await (await admin('/model-policy')).json()).reasoningOverrides, [])
+  // A change gives all four levels (or the note alone); the pattern and scope stay; updatedAt moves.
+  const before = (await policy()).updatedAt
+  await new Promise(done => setTimeout(done, 5))
+  const id = created.rule.id
+  const changed = await (await admin('/model-policy/reasoning-rules/' + id, { efforts: efforts('none', 'low', 'high', null) }, 'PATCH')).json()
+  assert.deepEqual([changed.rule.efforts, changed.rule.note, changed.rule.pattern], [efforts('none', 'low', 'high', null), '千问', 'qwen3-*'])
+  assert.ok((await policy()).updatedAt > before)
+  assert.equal((await (await admin('/model-policy/reasoning-rules/' + id, { note: '' }, 'PATCH')).json()).rule.note, '')
+  for (const [path, data, status] of [[id, {}, 400], [id, { efforts: { off: 'none' } }, 400], [99999, { note: 'x' }, 404], ['abc', { note: 'x' }, 400]])
+    assert.equal((await admin('/model-policy/reasoning-rules/' + path, data, 'PATCH')).status, status, `${path} ${JSON.stringify(data)}`)
+  assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 200)
+  assert.equal((await admin('/model-policy/reasoning-rules/' + id, undefined, 'DELETE')).status, 404)
+  assert.equal((await admin('/model-policy/reasoning-rules/' + own.rule.id, undefined, 'DELETE')).status, 200)
+  assert.deepEqual(await reasoning('sk-seven'), ['glm-5.3*=low/low/high/max'])
+  assert.equal((await admin('/model-policy/reasoning-rules', undefined, 'GET')).status, 405)
+  // The display rules are untouched by any of it.
+  assert.deepEqual((await policy()).rules.map(rule => rule.pattern), ['claude-*', 'codex*', 'gpt-*'])
+  const audit = db.prepare("SELECT action,target,details FROM market_audit_events WHERE action LIKE 'reasoning-rule.%' ORDER BY id").all()
+    .map(row => [row.action, row.target, JSON.parse(row.details)])
+  assert.deepEqual(audit, [
+    ['reasoning-rule.created', 'global:qwen3-*', { efforts: efforts('none', 'minimal', 'medium', 'xhigh') }],
+    ['reasoning-rule.created', 'org:7:glm-5.3*', { efforts: efforts(null, 'low', 'high', null) }],
+    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
+    ['reasoning-rule.updated', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
+    ['reasoning-rule.deleted', 'global:qwen3-*', { efforts: efforts('none', 'low', 'high', null) }],
+    ['reasoning-rule.deleted', 'org:7:glm-5.3*', { efforts: efforts(null, 'low', 'high', null) }],
+  ])
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM market_audit_events').all()).includes('千问'))
+  // The database itself refuses a value outside the seven.
+  assert.throws(() => db.prepare("UPDATE model_reasoning_rules SET effort_off='off'").run(), /CHECK/u)
+})
+
 test('only the platform administrator manages rules; an organization administrator and strangers are refused', async t => {
   const { db, call } = fixture(t)
   const login = await call('/api/v1/session', { data: { tokensapi: true, accessToken: 'owner', userId: 501 }, method: 'PUT' })
@@ -200,6 +264,20 @@ test('only the platform administrator manages rules; an organization administrat
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_rules').get().n, before)
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'model-%'").get().n, 0)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_policy_key').get().n, 0)
+})
+
+// Its own fixture: refused Keys count towards the console's sign-in limit, which one test would reach.
+test('only the platform administrator manages reasoning rules', async t => {
+  const { db, call } = fixture(t)
+  const cookie = (await call('/api/v1/session', { data: { tokensapi: true, accessToken: 'owner', userId: 501 }, method: 'PUT' })).headers.get('set-cookie').split(';')[0]
+  for (const [path, method, data] of [['/model-policy/reasoning-rules', 'POST', { organizationId: 7, pattern: 'qwen3-*', efforts: { off: null, low: 'low', high: 'high', max: 'max' } }],
+    ['/model-policy/reasoning-rules/1', 'PATCH', { note: 'x' }], ['/model-policy/reasoning-rules/1', 'DELETE']]) {
+    assert.equal((await call('/api/v1' + path, { cookie, method, data })).status, 403, `${method} ${path}`)
+    assert.equal((await call('/api/v1' + path, { method, data })).status, 401, `${method} ${path}`)
+    assert.equal((await call('/api/v1' + path, { key: 'sk-seven', method, data })).status, 401, `${method} ${path}`)
+  }
+  assert.deepEqual(db.prepare('SELECT pattern,effort_off,note FROM model_reasoning_rules').all().map(row => ({ ...row })), [{ pattern: 'glm-5.3*', effort_off: 'low', note: 'Off 发 low' }])
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'reasoning-%'").get().n, 0)
 })
 
 test('the model-list Key: saved sealed from the console once TokensAPI accepts it, never shown again; .env comes first', async t => {

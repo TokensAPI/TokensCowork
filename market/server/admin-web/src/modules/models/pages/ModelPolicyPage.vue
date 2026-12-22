@@ -9,7 +9,8 @@ import { ElButton, ElInput, ElOption, ElRadio, ElRadioGroup, ElSelect, ElTableCo
 import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
 import { NAV } from '../module'
-import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel } from '../modelPolicy'
+import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel,
+  DEFAULT_EFFORTS, EFFORT_OPTIONS, REASONING_LEVELS, effortChoice, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
 import AppIcon from '@/components/AppIcon.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ListCard from '@/components/ListCard.vue'
@@ -162,6 +163,58 @@ async function removeRule(rule: ListedRule) {
   }
 }
 const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run: () => void removeRule(rule) }]
+
+// ── 思考规则 ─────────────────────────────────────────────────────────────
+// What the app sends at each of its four levels: per level one of seven efforts, or 不发. A choice in
+// a row saves at once (all four levels, as the server takes them); same scopes as the rules above.
+const reasoningRules = computed(() => (data.value ? listedReasoningRules(data.value) : []))
+const reasoningEditable = (rule: ListedReasoningRule) => (rule.scope === 'organization') === (scoped.value !== null)
+const reasoningForm = reactive({ open: false, pattern: '', efforts: { ...DEFAULT_EFFORTS }, note: '', pending: false, error: '' })
+const reasoningDirty = computed(() => reasoningForm.open && (reasoningForm.pattern.trim() !== '' || reasoningForm.note.trim() !== ''))
+function addReasoningRule() {
+  Object.assign(reasoningForm, { open: true, pattern: '', efforts: { ...DEFAULT_EFFORTS }, note: '', pending: false, error: '' })
+}
+async function saveReasoningRule() {
+  reasoningForm.pending = true
+  reasoningForm.error = ''
+  const pattern = reasoningForm.pattern.trim().toLowerCase()
+  const ok = await runAction(
+    () => request('/api/v1/model-policy/reasoning-rules', { pattern, efforts: { ...reasoningForm.efforts }, organizationId: scoped.value, note: reasoningForm.note.trim() }, 'POST'),
+    { onError: (message, cause) => { if (!(cause instanceof ApiError && cause.status === 401)) reasoningForm.error = message } },
+  )
+  reasoningForm.pending = false
+  if (!ok) return
+  reasoningForm.open = false
+  await reload(`思考规则 ${pattern} 已添加。`)
+}
+async function setEffort(rule: ListedReasoningRule, level: ReasoningLevel, choice: string) {
+  if (busy.value || effortChoice(rule.efforts[level]) === choice) return
+  busy.value = `reasoning:${rule.id}`
+  try {
+    const label = REASONING_LEVELS.find((item) => item.key === level)!.label
+    if (await runAction(() => request(`/api/v1/model-policy/reasoning-rules/${rule.id}`, { efforts: withEffort(rule.efforts, level, choice) }, 'PATCH')))
+      await reload(`思考规则 ${rule.pattern} 的 ${label} 已改为${effortText(effortValue(choice))}。`)
+  } finally {
+    busy.value = null
+  }
+}
+async function removeReasoningRule(rule: ListedReasoningRule) {
+  const confirmed = await confirmAction({
+    title: `删除思考规则「${rule.pattern}」？`,
+    ok: '删除规则',
+    text: rule.scope === 'organization'
+      ? '删除后本组织回到同名的全局思考规则（没有就由其他规则决定，都不命中则按默认：Off 发 none，其余原样）。'
+      : '删除后命中它的模型改由其他思考规则决定，都不命中则按默认：Off 发 none，其余原样；各组织自己的规则不受影响。',
+  })
+  if (!confirmed) return
+  busy.value = `reasoning:${rule.id}`
+  try {
+    if (await runAction(() => request(`/api/v1/model-policy/reasoning-rules/${rule.id}`, undefined, 'DELETE'))) await reload(`思考规则 ${rule.pattern} 已删除。`)
+  } finally {
+    busy.value = null
+  }
+}
+const reasoningActions = (rule: ListedReasoningRule) => [{ label: '删除', danger: true, run: () => void removeReasoningRule(rule) }]
 </script>
 
 <template>
@@ -258,6 +311,65 @@ const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run:
         </ListCard>
       </section>
 
+      <section aria-label="思考规则">
+        <ListCard
+          :rows="reasoningRules"
+          :row-key="(rule: ListedReasoningRule) => `${rule.scope}:${rule.id}`"
+          unit="条思考规则"
+          :loading="policy.loading.value"
+          :ready="!!data"
+          :error="policy.error.value?.message"
+          :row-class="(rule: ListedReasoningRule) => (busy === `reasoning:${rule.id}` ? 'is-busy' : rule.replaced ? 'text-secondary' : '')"
+          empty-title="暂无思考规则"
+          empty-subtitle="没有规则时所有模型按默认发：Off 发 none，Low / High / Max 原样。"
+          @retry="load"
+        >
+          <template #toolbar>
+            <div class="card-header d-flex flex-wrap align-items-center gap-2">
+              <div class="me-auto">
+                <h3 class="card-title">思考规则 · {{ scopeName }}</h3>
+                <div class="text-secondary small reasoning-hint">应用里每个模型都显示 Off / Low / High / Max 四档；这里决定每一档实际发什么，「不发」表示这一档不带思考参数。没有命中的模型：Off 发 none，其余原样。</div>
+              </div>
+              <ElButton class="reasoning-add" :disabled="!data" @click="addReasoningRule()"><AppIcon :paths="ICONS.plus" />新增思考规则</ElButton>
+            </div>
+          </template>
+          <ElTableColumn label="规则" min-width="180">
+            <template #default="{ row }">
+              <span class="font-monospace text-break">{{ row.pattern }}</span>
+              <span class="badge bg-secondary-lt ms-2">{{ isPrefix(row.pattern) ? '前缀' : '精确' }}</span>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn v-for="level in REASONING_LEVELS" :key="level.key" :label="level.label" min-width="120">
+            <template #default="{ row }">
+              <ElSelect v-if="reasoningEditable(row as ListedReasoningRule)" :model-value="effortChoice(row.efforts[level.key])" size="small" class="reasoning-effort"
+                :aria-label="`${row.pattern} ${level.label}`" :disabled="busy !== null"
+                @update:model-value="(choice: string) => void setEffort(row as ListedReasoningRule, level.key, choice)">
+                <ElOption v-for="option in EFFORT_OPTIONS" :key="option.value" :value="option.value" :label="option.label" />
+              </ElSelect>
+              <span v-else :class="['font-monospace', row.efforts[level.key] === null ? 'text-secondary' : '']">{{ effortText(row.efforts[level.key]) }}</span>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn v-if="scoped !== null" label="范围" min-width="140">
+            <template #default="{ row }">{{ row.scope === 'organization' ? '本组织' : '全局' }}<span v-if="row.replaced" class="small">（已被本组织替换）</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="备注" min-width="120">
+            <template #default="{ row }"><span :class="row.note ? '' : 'text-secondary'">{{ row.note || '—' }}</span></template>
+          </ElTableColumn>
+          <ElTableColumn label="更新" min-width="170">
+            <template #default="{ row }">
+              <div class="small">{{ formatTime(row.updatedAt) }}</div>
+              <div class="small text-secondary">{{ editorText(row.updatedBy) }}</div>
+            </template>
+          </ElTableColumn>
+          <ElTableColumn label="操作" align="right" min-width="110">
+            <template #default="{ row }">
+              <RowActions v-if="reasoningEditable(row as ListedReasoningRule)" :name="row.pattern" :more="reasoningActions(row as ListedReasoningRule)" :busy="busy === `reasoning:${row.id}`" />
+              <span v-else class="text-secondary text-nowrap">全局规则</span>
+            </template>
+          </ElTableColumn>
+        </ListCard>
+      </section>
+
       <section aria-label="TokensAPI 模型">
         <div v-if="data && !data.models.available" class="alert alert-warning mb-0 models-unavailable" role="status">{{ data.models.message }}</div>
         <ListCard
@@ -342,6 +454,38 @@ const ruleActions = (rule: ListedRule) => [{ label: '删除', danger: true, run:
     </FormField>
     <FormField label="备注" for="rule-note" :value="form.note" :max="200">
       <ElInput id="rule-note" v-model="form.note" maxlength="200" placeholder="例如 开放试用" />
+    </FormField>
+  </FormDialog>
+
+  <FormDialog
+    :open="reasoningForm.open"
+    id="model-reasoning-rule"
+    kicker="新增思考规则"
+    :title="scopeName"
+    close-label="关闭新增思考规则"
+    :pending="reasoningForm.pending"
+    :error="reasoningForm.error"
+    :dirty="reasoningDirty"
+    @submit="saveReasoningRule"
+    @close="reasoningForm.open = false"
+  >
+    <FormField label="模型名或前缀" for="reasoning-pattern" :value="reasoningForm.pattern" required :max="128" :check="checkPattern"
+      hint="写法与显示规则相同：精确名如 glm-5.3，前缀以 * 结尾，如 glm-5.3*。">
+      <ElInput id="reasoning-pattern" v-model="reasoningForm.pattern" autocomplete="off" spellcheck="false" maxlength="128" placeholder="例如 glm-5.3*" />
+    </FormField>
+    <FormField label="每一档实际发出">
+      <div class="d-flex flex-wrap gap-2">
+        <label v-for="level in REASONING_LEVELS" :key="level.key" class="reasoning-level">
+          <span class="small text-secondary d-block mb-1">{{ level.label }}</span>
+          <ElSelect :model-value="effortChoice(reasoningForm.efforts[level.key])" class="reasoning-effort" :aria-label="`新增思考规则 ${level.label}`"
+            @update:model-value="(choice: string) => (reasoningForm.efforts = withEffort(reasoningForm.efforts, level.key, choice))">
+            <ElOption v-for="option in EFFORT_OPTIONS" :key="option.value" :value="option.value" :label="option.label" />
+          </ElSelect>
+        </label>
+      </div>
+    </FormField>
+    <FormField label="备注" for="reasoning-note" :value="reasoningForm.note" :max="200">
+      <ElInput id="reasoning-note" v-model="reasoningForm.note" maxlength="200" placeholder="例如 Off 发 low" />
     </FormField>
   </FormDialog>
 </template>

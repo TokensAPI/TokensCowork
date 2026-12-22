@@ -187,6 +187,7 @@ function pages(origin, docs, rollout, lists) {
       for (let i = 0; i < 40 && !options().length; i++) await new Promise(done => setTimeout(done, 100))
       options()[0].click(); await new Promise(done => setTimeout(done, 800)) })()` },
     { name: 'model-policy-dialog', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: clickFirst('.page-header .page-primary') },
+    { name: 'model-reasoning-dialog', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: clickFirst('.reasoning-add') },
     { name: 'models-key-refused', url: `${admin}#model-policy`, ready: rowsReady('模型管理'), action: `(async () => {
       const input = document.querySelector('#models-key'); input.value = 'sk-wrong-key-0000'; input.dispatchEvent(new Event('input', { bubbles: true }))
       await new Promise(done => setTimeout(done, 200)); document.querySelector('.models-key-save').click(); await new Promise(done => setTimeout(done, 800)) })()` },
@@ -291,6 +292,12 @@ async function seedModelPolicy(origin) {
     { pattern: 'claude-*', visible: true, organizationId: 101, note: '北辰研发可用 Claude（示例）' },
     { pattern: 'deepseek-v4-flash', visible: false, organizationId: 101 },
   ]) if (!(await api(data)).ok) throw new Error('seeding a model rule failed')
+  // 思考规则: beside the seeded glm-5.3*, a global exact rule with one level left unsent, and organization 101's own.
+  const reasoning = data => fetch(origin + '/api/v1/model-policy/reasoning-rules', { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  for (const data of [
+    { pattern: 'qwen3-max', efforts: { off: 'none', low: 'minimal', high: 'high', max: null }, note: 'Max 不发（示例）' },
+    { pattern: 'glm-5.3*', efforts: { off: null, low: 'low', high: 'high', max: 'xhigh' }, organizationId: 101, note: '北辰研发（示例）' },
+  ]) if (!(await reasoning(data)).ok) throw new Error('seeding a reasoning rule failed')
 }
 
 async function seedDocs(origin) {
