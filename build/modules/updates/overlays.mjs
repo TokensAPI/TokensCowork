@@ -1,100 +1,210 @@
 /* ====================================================================
- * updates 覆盖登记表
- * 关闭官方 DSH Desktop 更新，更新入口交给内置的产品更新插件。
+ * updates：官方 electron-updater 接我们的更新源（市场 /dsh-desk/feeds，T0127）
+ * - yml 请求（只有它）带 Authorization: Bearer <TokensAPI Key>（账号 / 组织灰度）与
+ *   x-client-locale（更新说明语言）；安装包 / blockmap 下载不带——它们去 GitHub / CDN。
+ *   Key 每次检查从 Harness 凭据（登录插件写的 refs.TOKENSAPI_API_KEY）现读，取不到就不带；
+ *   只发往 https 或本机地址。绝不放进 autoUpdater.requestHeaders（会随下载发出去）。
+ * - 差分下载用单段 Range：GitHub Release 存储对多段 Range 回 501，官方写死的多段模式
+ *   在 GitHub 上必然退回全量。单段模式下更新器复用第一次 302 后的签名地址（约 1 小时有效），
+ *   极慢网络超过时效时差分失败，electron-updater 自动退回全量下载（仍能更新，只是不省流量）。
+ * - 更新对话框显示 yml 的 releaseNotes（纯文本）；有说明时，状态角标点进来也先给确认框。
+ * - Windows 未签名构建也带更新源（app-update.yml + stable.yml）：证书（T0128）到位前 0.8.x 照样能
+ *   自动更新；未签名时安装包不做发布者校验，签名后更新器自动按证书发布者校验。
  * ==================================================================== */
-import { desktopFiles as d, pluginEnabled, productPlugin } from '../../pipeline/stage-targets.mjs'
-import { attachReleaseNotesToResult, showReleaseNotesInManualCheck } from './release-notes-dialog-overlay.mjs'
-import {
-  alignProductUpdateCommand,
-  configureProductUpdates,
-  disableUpstreamUpdates,
-  verifyDisabledUpdateMenu,
-  verifyProductUpdateMenu,
-} from './updates-overlay.mjs'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { insertAfter, replaceOnce } from '../../pipeline/anchors.mjs'
 
-const hasUpdatePlugin = product => pluginEnabled(product, 'tokens-version-updates')
+const assets = resolve(import.meta.dirname, 'assets')
+const asset = name => readFileSync(resolve(assets, name), 'utf8')
+const desktop = 'apps/desktop'
+const updates = `${desktop}/src/updates/electron-updater`
+
+export function providerIdentity(source) {
+  let text = insertAfter(source, "import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'\n",
+    "import { tokensCoworkFeedHeaders } from './tokenscowork-feed.ts'\n", 'import')
+  text = replaceOnce(text, '    return super.httpRequest(url, { ...headers, ...feedHeaders }, cancellationToken)\n',
+    '    // TokensCowork: TokensAPI Key (account rollout) and UI language (release notes), on feed YAML requests only.\n'
+    + '    return super.httpRequest(url, { ...headers, ...feedHeaders, ...tokensCoworkFeedHeaders(url) }, cancellationToken)\n',
+    'feed request headers')
+  return replaceOnce(text, '      owner.createProviderRuntimeOptions(),\n',
+    '      // TokensCowork: GitHub release storage answers multi-range requests with 501; single ranges keep the\n'
+    + '      // differential download working (each range re-requests the first redirect\'s signed URL).\n'
+    + '      { ...owner.createProviderRuntimeOptions(), isUseMultipleRangeRequest: false },\n',
+    'runtime options')
+}
+
+export function stateNotes(source) {
+  return replaceOnce(source, '  readonly version?: string\n  readonly message?: string\n',
+    '  readonly version?: string\n'
+    + '  /** TokensCowork: plain-text release notes of an available version, from the feed (main process only). */\n'
+    + '  readonly releaseNotes?: string\n'
+    + '  readonly message?: string\n',
+    'DesktopUpdateState')
+}
+
+export function coordinatorNotes(source) {
+  let text = insertAfter(source, "import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'\n",
+    "import { releaseNotesText } from './updates/electron-updater/tokenscowork-feed.ts'\n", 'import')
+  return replaceOnce(text,
+    "      return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })\n",
+    '      // TokensCowork: the feed\'s release notes travel with the available state for the update dialog.\n'
+    + '      const releaseNotes = releaseNotesText(result.updateInfo.releaseNotes)\n'
+    + "      return this.setState(this.candidate === undefined ? { phase: 'idle' }\n"
+    + "        : { phase: 'available', version, ...(releaseNotes === undefined ? {} : { releaseNotes }) })\n",
+    'available state')
+}
+
+export function mainNotes(source) {
+  let text = insertAfter(source, "import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'\n",
+    "import { setTokensCoworkFeedLocale } from './updates/electron-updater/tokenscowork-feed.ts'\n", 'import')
+  text = insertAfter(text,
+    'function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {\n'
+    + '  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())\n'
+    + '}\n',
+    '// TokensCowork: feed requests name the current UI language, which selects the release-notes language.\n'
+    + 'setTokensCoworkFeedLocale(() => currentDesktopLocale().id)\n',
+    'locale for feed')
+  return replaceOnce(text,
+    '        if (manual) {\n'
+    + '          const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,\n'
+    + "            message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version ?? '' }),\n"
+    + '            detail: locale.messages.updateDetail,\n',
+    '        // TokensCowork: with release notes, the status indicator also confirms before downloading, so the notes are seen.\n'
+    + "        const releaseNotes = state.phase === 'available' ? state.releaseNotes : undefined\n"
+    + '        if (manual || releaseNotes !== undefined) {\n'
+    + '          const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,\n'
+    + "            message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version ?? '' }),\n"
+    + '            detail: releaseNotes === undefined ? locale.messages.updateDetail : `${releaseNotes}\\n\\n${locale.messages.updateDetail}`,\n',
+    'update available dialog')
+}
+
+export function unsignedWindowsFeed(source) {
+  return replaceOnce(source,
+    '  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)\n',
+    '  // TokensCowork: unsigned Windows builds (until the code-signing certificate, T0128) still ship the update feed,\n'
+    + '  // so 0.8.x installs update themselves; without a publisher name the updater skips the signature check.\n'
+    + '  const update = unsigned && !packagesWindows ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)\n',
+    'update config')
+}
+
+/**
+ * 0.7.x 的更新提醒规则：后台检查发现大版本（第一或第二位变化）时每个版本弹一次确认框（「稍后」不再弹，重启后也不弹），
+ * 其余只改状态角标；确认框多一个「查看完整说明」打开该版本的发布页。须在 updates.release-notes 之后执行。
+ */
+export function majorPrompt(source) {
+  let text = insertAfter(source, "import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'\n",
+    "import { releasePageUrl, TokensCoworkUpdatePrompts, viewNotesLabel } from './tokenscowork-update-prompt.ts'\n", 'import')
+  text = replaceOnce(text, '  const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {\n'
+    + '    updateJournal?.state(state)\n    updateState = state\n',
+    '  // TokensCowork: sees every update state; wired below once the update prompt exists (big-update reminder).\n'
+    + '  let tokensCoworkUpdateObserver: ((state: DesktopUpdateState) => void) | undefined\n'
+    + '  const publishUpdate = (state: DesktopUpdateState): DesktopUpdateState => {\n'
+    + '    updateJournal?.state(state)\n    updateState = state\n'
+    + '    tokensCoworkUpdateObserver?.(state)\n',
+    'publishUpdate')
+  text = replaceOnce(text, '  const openUpdatePrompt = (manual = false): Promise<void> => {\n',
+    '  // TokensCowork: `confirm` asks before downloading even without release notes (the big-update reminder).\n'
+    + '  const openUpdatePrompt = (manual = false, confirm = false): Promise<void> => {\n',
+    'openUpdatePrompt signature')
+  text = replaceOnce(text, '        if (manual || releaseNotes !== undefined) {\n',
+    '        if (manual || confirm || releaseNotes !== undefined) {\n', 'confirm condition')
+  text = replaceOnce(text, '            buttons: [locale.messages.updateDownload], cancelId: 1 })\n',
+    '            // TokensCowork: "View full notes" opens this version\'s release page and keeps the confirmation open.\n'
+    + '            buttons: [locale.messages.updateDownload, viewNotesLabel(currentDesktopLocale().id)], cancelId: 2,\n'
+    + "            keepOpenAction: { index: 1, run: () => { void shell.openExternal(releasePageUrl(state.version ?? '')) } } })\n",
+    'available dialog buttons')
+  return replaceOnce(text, '  let authenticationOperation: Promise<DesktopPolicyState | undefined> | undefined\n',
+    '  // TokensCowork: a background check that finds a big update (0.8.x → 0.9.0) confirms once for that version;\n'
+    + '  // other versions stay on the status indicator, as with the 0.7.x update plugin.\n'
+    + "  const tokensCoworkPrompts = new TokensCoworkUpdatePrompts(join(app.getPath('userData'), 'tokenscowork-update-prompts.json'))\n"
+    + '  tokensCoworkUpdateObserver = (state) => {\n'
+    + "    if (state.phase !== 'available' || state.version === undefined || isMandatory()) return\n"
+    + '    if (!tokensCoworkPrompts.shouldPrompt(app.getVersion(), state.version)) return\n'
+    + '    tokensCoworkPrompts.remember(state.version)\n'
+    + '    setImmediate(() => { void openUpdatePrompt(false, true) })\n'
+    + '  }\n'
+    + '  let authenticationOperation: Promise<DesktopPolicyState | undefined> | undefined\n',
+    'authenticationOperation')
+}
+
+export function packagedUpdaterLogger(source) {
+  return insertAfter(source, '    if (updater === autoUpdater) {\n',
+    '      // A launcher can close its stdout/stderr while background polling continues.\n'
+    + '      // Use electron-updater’s no-op logger without changing update events or custom loggers.\n'
+    + '      if (app.isPackaged && updater.logger === console) updater.logger = null\n',
+    'packaged updater logger')
+}
 
 export default [
   {
-    id: 'updates.disable-official',
+    id: 'updates.packaged-logger',
     phase: 'prepare',
-    upstream: ['desktop'],
-    kind: 'customization',
-    files: { patch: d.desktopPatchSource },
-    apply: ({ patch }) => ({ patch: disableUpstreamUpdates(patch) }),
-    changes: 'cordis.patch.yml 中停用上游 desktop-updates（官方 DSH Desktop 更新源）。',
-    requirements: ['H1', 'A8'],
-    why: '上游 desktop-updates 指向官方 DSH Desktop 发布，与本产品无关，始终停用。',
-    retireWhen: '上游可配置产品 Release 来源时，改为配置并删除停用条目。',
-  },
-  {
-    id: 'updates.profile-menu-check',
-    phase: 'prepare',
-    upstream: ['desktop', 'plugin:tokens-version-updates'],
-    kind: 'customization',
-    files: { verifier: d.profileBootVerifier },
-    apply: ({ verifier }, { product }) => ({
-      verifier: hasUpdatePlugin(product) ? verifyProductUpdateMenu(verifier) : verifyDisabledUpdateMenu(verifier),
-    }),
-    changes: 'Profile 启动验收的更新菜单断言改为按产品更新插件是否启用来判定。',
-    requirements: ['B9'],
-    why: '停用官方更新后，Profile 启动验收改为：有更新插件时必须出现产品菜单，没有时更新菜单必须全部隐藏。',
-    retireWhen: '随 updates.disable-official 一起移除。',
-  },
-  {
-    id: 'updates.tray-command-id',
-    phase: 'plugins',
-    upstream: ['desktop', 'plugin:tokens-version-updates'],
-    kind: 'compatibility',
-    when: ({ product }) => hasUpdatePlugin(product),
-    files: { entry: productPlugin('tokens-version-updates', 'index.js') },
-    apply: ({ entry }) => ({ entry: alignProductUpdateCommand(entry) }),
-    changes: '产品更新插件的托盘「检查更新」项补上 check-for-updates 命令 ID。',
-    requirements: ['H5'],
-    why: '新版顶部菜单按 check-for-updates ID 查找命令；给产品更新插件的托盘项补齐 ID，复用原有手动检查。',
-    retireWhen: '更新插件原生注册相同 ID，或 Desktop 改用新的更新命令 API 时移除；不能只按菜单文案验收。',
-  },
-  {
-    id: 'updates.manual-check-notes-source',
-    phase: 'plugins',
-    upstream: ['plugin:tokens-version-updates'],
+    upstream: ['harness'],
     kind: 'workaround',
-    when: ({ product }) => hasUpdatePlugin(product),
-    files: { entry: productPlugin('tokens-version-updates', 'index.js') },
-    apply: ({ entry }) => ({ entry: attachReleaseNotesToResult(entry) }),
-    changes: '更新插件把手动检查结果回退给宿主显示前，把发布说明正文挂到结果上。',
-    requirements: ['H3'],
-    why: '插件跑在宿主进程里拿不到 Electron 对话框，回退给宿主显示时会丢掉它查到的发布说明；回退前把插件自己渲染好的正文挂到结果上。',
-    retireWhen: '插件自己在回退路径带上正文，或宿主给插件开放通用弹窗入口时移除；与 updates.manual-check-notes 同进退。',
+    files: { coordinator: `${desktop}/src/update-coordinator.ts` },
+    apply: ({ coordinator }) => ({ coordinator: packagedUpdaterLogger(coordinator) }),
+    why: '启动器退出后，默认更新日志写入已关闭的管道会触发 EPIPE 并反复弹窗。打包版只关闭更新器的默认控制台日志，保留更新事件和自定义日志。',
+    retireWhen: '上游或 electron-updater 不再默认向控制台写日志时移除。复查时关闭启动器的输出管道，确认连续两次轮询和手动检查均无异常弹窗。',
   },
   {
-    id: 'updates.manual-check-notes',
+    id: 'updates.feed-identity',
     phase: 'prepare',
-    upstream: ['desktop'],
-    kind: 'workaround',
-    when: ({ product }) => hasUpdatePlugin(product),
-    files: { runtime: d.electronRuntime },
-    apply: ({ runtime }) => ({ runtime: showReleaseNotesInManualCheck(runtime) }),
-    changes: '宿主手动检查更新的结果弹窗显示插件带来的发布说明。',
-    requirements: ['H3'],
-    why: '宿主手动检查结果的弹窗只有版本号；用户要求看到这一版改了什么，显示更新插件随结果带来的发布说明。',
-    retireWhen: '上游弹窗自己显示发布说明，或宿主给插件开放通用弹窗入口时移除；与 updates.manual-check-notes-source 同进退。',
-  },
-  {
-    id: 'updates.release-source',
-    phase: 'configure',
-    upstream: ['product', 'plugin:tokens-version-updates'],
+    upstream: ['harness', 'market-server'],
     kind: 'customization',
-    when: ({ product }) => hasUpdatePlugin(product),
-    files: { patch: d.desktopPatch },
-    apply: ({ patch }, { product }) => {
-      const match = /^(?<owner>[^/]+)\/(?<repo>[^/]+)$/u.exec(product.product.repository ?? '')
-      if (match?.groups === undefined) throw new Error('product repository must use owner/repository format')
-      return { patch: configureProductUpdates(patch, product.product, match.groups.owner, match.groups.repo) }
+    files: {
+      source: { path: `${updates}/tokenscowork-feed.ts`, optional: true },
+      spec: { path: `${desktop}/tests/tokenscowork-update-feed.spec.ts`, optional: true },
+      provider: `${updates}/provider.ts`,
     },
-    changes: 'cordis.patch.yml 中给更新插件配置产品名与产品发布仓库。',
-    requirements: ['H1'],
-    why: '让更新插件跟随当前产品名与发布仓库，不修改只读插件子模块。',
-    retireWhen: '插件自身读取产品配置后移除。',
+    apply: ({ provider }) => ({
+      source: asset('tokenscowork-feed.ts'),
+      spec: asset('tokenscowork-update-feed.spec.ts'),
+      provider: providerIdentity(provider),
+    }),
+    why: '市场更新源按账号 / 组织灰度要 Key、按语言给更新说明要 locale，两者只随 yml 请求发出；GitHub 不支持多段 Range（501），单段才有差分（端到端验证中，多段退回全量，单段下载 3.5%）。',
+    retireWhen: '不删除：产品更新源的身份约定。安装包改放支持多段 Range 的存储（COS + CDN）后可去掉单段设置。',
+  },
+  {
+    id: 'updates.release-notes',
+    phase: 'prepare',
+    upstream: ['harness', 'market-server'],
+    kind: 'customization',
+    files: {
+      ipc: `${desktop}/src/ipc.ts`,
+      coordinator: `${desktop}/src/update-coordinator.ts`,
+      main: `${desktop}/src/main.ts`,
+    },
+    apply: ({ ipc, coordinator, main }) => ({ ipc: stateNotes(ipc), coordinator: coordinatorNotes(coordinator), main: mainNotes(main) }),
+    why: '官方更新对话框不显示 releaseNotes；0.7.x 的更新插件下载前显示更新说明（updates.manual-check-notes），0.8 保持。',
+    retireWhen: '上游更新对话框显示 releaseNotes 后删除。',
+  },
+  {
+    id: 'updates.unsigned-windows-feed',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { config: `${desktop}/scripts/electron-builder-config.mjs` },
+    apply: ({ config }) => ({ config: unsignedWindowsFeed(config) }),
+    why: '上游未签名构建不带更新源（无 app-update.yml，更新检查直接报「没有更新源」）；Windows 证书未到，0.8.x Windows 用户仍要能自动更新。',
+    retireWhen: 'Windows 代码签名接入后删除。',
+  },
+  {
+    id: 'updates.major-prompt',
+    phase: 'prepare',
+    upstream: ['harness', 'product'],
+    kind: 'customization',
+    files: {
+      source: { path: `${desktop}/src/tokenscowork-update-prompt.ts`, optional: true },
+      spec: { path: `${desktop}/tests/tokenscowork-update-prompt.spec.ts`, optional: true },
+      main: `${desktop}/src/main.ts`,
+    },
+    apply: ({ main }, { product }) => ({
+      source: asset('tokenscowork-update-prompt.ts').replace('__TOKENSCOWORK_REPOSITORY__', product.product.repository),
+      spec: asset('tokenscowork-update-prompt.spec.ts'),
+      main: majorPrompt(main),
+    }),
+    why: '大版本（第二位数字变化）后台检查弹一次、「稍后」不再弹，其余只在状态角标；官方更新器任何版本都只改角标。确认框加「查看完整说明」打开该版本发布页（H3 / H4）。',
+    retireWhen: '不删除：产品的更新提醒规则。上游提供同类策略配置后改用配置。',
   },
 ]

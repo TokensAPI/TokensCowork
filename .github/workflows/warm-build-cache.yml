@@ -3,6 +3,8 @@ name: 维护 · 预热构建缓存
 # GitHub 会回收 7 天没被访问的 Actions 缓存。发版间隔常常超过一周，
 # 每次发版都从零下载依赖与 Electron，三个平台各多花 5–8 分钟。
 # 这里每周把三份缓存各读一次，只刷新访问时间，不构建任何东西。
+# 0.8（master）的发布流水线不用这份缓存；它只服务 release/0.7 上的 0.7.x 构建：定时任务只在默认分支
+# 运行，而 release/0.7 的构建能读到 master 作用域里的缓存，所以锁文件取自 release/0.7。
 on:
   schedule:
     - cron: '23 3 * * 1,4'
@@ -24,11 +26,12 @@ jobs:
       - name: 准备 · 获取锁文件
         uses: actions/checkout@v7
         with:
+          ref: release/0.7
           sparse-checkout: build/pipeline/product.yarn.lock
           sparse-checkout-cone-mode: false
 
-      # 路径与 key 必须与 release-desktop.yml 的「准备 · 恢复构建缓存」一致，
-      # 否则刷新的不是发版用的那份；scripts/test-product-plugins.test.mjs 会比对两处。
+      # 路径与 key 必须与 release/0.7 上 release-desktop.yml 的「准备 · 恢复构建缓存」一致，
+      # 否则刷新的不是发版用的那份（该分支的 scripts/test-product-plugins.test.mjs 会比对两处）。
       - name: 预热 · 读取构建缓存
         uses: actions/cache/restore@v5
         with:
