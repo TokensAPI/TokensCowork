@@ -115,10 +115,15 @@ export function routeModelRequests({ host, client }) {
   const catalog = `  const models = await validateManagedCredential(apiKey, request, undefined, () =>
     policy.then(() => catalogFilter(runtime)),
   )`
-  change(catalog + '\n  runtime.modelsFetchedAt = Date.now()', `  const models = await validateManagedCredential(
+  // 刷新目录的那处调用（文件里的第一处）：后面紧跟的代码随插件版本变化（思考规则版本先 await policy
+  // 再记时间），所以只按调用本身定位；第二处（后接 previousModels）下面另有锚点。
+  const refresh = host.indexOf(catalog)
+  if (refresh < 0 || refresh === host.indexOf(catalog + '\n  const previousModels')) {
+    throw new Error(`上游内容：找不到刷新目录的调用："${catalog.split('\n')[0]}"`)
+  }
+  host = host.slice(0, refresh) + `  const models = await validateManagedCredential(
     apiKey, request, undefined, () => policy.then(() => catalogFilter(runtime)), runtime.baseURL,
-  )
-  runtime.modelsFetchedAt = Date.now()`)
+  )` + host.slice(refresh + catalog.length)
   // 登录站点仅验证 Key。使用自定义模型接口时不得用登录站点的模型替换现有目录。
   const persistKey = `  await ctx.credentials.set(TOKENSAPI.credentialRef, apiKey)
   await ctx.credentials.set(TOKENSAPI.verificationRef, managedCredentialFingerprint(apiKey))
@@ -145,12 +150,16 @@ export function routeModelRequests({ host, client }) {
   change('    void handleClaudeProxyRequest(runtime, req, res, request)', '    void handleClaudeProxyRequest(proxyRoute, req, res, request)')
   change('  const server = createServer((req, res) => {\n    void handleClaudeProxyRequest',
     '  const proxyRoute = { baseURL: runtime.baseURL }\n  const server = createServer((req, res) => {\n    void handleClaudeProxyRequest')
-  // 模型策略仍向市场请求，不能携带独立接口的凭据。
-  change(`  const apiKey = resolvedCredentialValue(await ctx.credentials.resolve(TOKENSAPI.credentialRef))
-  const policy = refreshModelPolicy(runtime, apiKey, request)`,
+  // 模型策略仍向市场请求，不能携带独立接口的凭据。两行之间可能隔着别的语句（思考规则版本插了
+  // reasoningRulesBefore），所以分两步改：先改读 Key 的那行，再改紧随其后的第一个 policy 行。
+  change('  const apiKey = resolvedCredentialValue(await ctx.credentials.resolve(TOKENSAPI.credentialRef))\n',
     `  const loginKey = resolvedCredentialValue(await ctx.credentials.resolve(TOKENSAPI.credentialRef))
-  const { key: apiKey } = await modelCredential(ctx, runtime.baseURL)
-  const policy = refreshModelPolicy(runtime, loginKey, request)`)
+  const { key: apiKey } = await modelCredential(ctx, runtime.baseURL)\n`)
+  const policyLine = '  const policy = refreshModelPolicy(runtime, apiKey, request)'
+  const keyLine = host.indexOf('  const { key: apiKey } = await modelCredential(ctx, runtime.baseURL)\n')
+  const policyAt = host.indexOf(policyLine, keyLine)
+  if (policyAt < 0 || policyAt - keyLine > 300) throw new Error(`上游内容：读 Key 后找不到 "${policyLine.trim()}"`)
+  host = host.slice(0, policyAt) + '  const policy = refreshModelPolicy(runtime, loginKey, request)' + host.slice(policyAt + policyLine.length)
   change('    baseURL: runtime.baseURL,\n    official: {',
     `    baseURL: runtime.baseURL,
     endpointKeyConfigured: (await ctx.credentials.describe(endpointRef(runtime.baseURL))).configured === true,
