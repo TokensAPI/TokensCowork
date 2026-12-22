@@ -87,9 +87,9 @@
       "description": "用自己的浏览器登录 TokensAPI 账户，并自动配置账户下的 API Key 供模型插件共用。",
       "path": "plugins/tokens_DshLogin_code",
       "repository": "https://github.com/TokensAPI/tokens_DshLogin_code.git",
-      "commit": "3978410d732b461fa10a6328e8dc3bc9013f1053",
+      "commit": "9936bb743fdfabba6f6a59c5cfadf73f0e9b8f6c",
       "package": "@tokensapi/dsh-login",
-      "version": "0.1.14",
+      "version": "0.1.15",
       "enabledByDefault": true,
       "patch": "cordis.patch.yml",
       "officialBase": "builtin"

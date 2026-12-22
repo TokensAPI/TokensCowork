@@ -27,8 +27,8 @@
       "displayName": "TokensAPI 账户",
       "summary": "用自己的浏览器登录 TokensAPI 账户，并自动配置账户下的 API Key 供模型插件共用。",
       "repository": "https://github.com/TokensAPI/tokens_DshLogin_code.git",
-      "version": "0.1.14",
-      "commit": "3978410d732b461fa10a6328e8dc3bc9013f1053",
+      "version": "0.1.15",
+      "commit": "9936bb743fdfabba6f6a59c5cfadf73f0e9b8f6c",
       "category": "builtin"
     },
     {
