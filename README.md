@@ -41,13 +41,13 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1
 
 | 开关 | 作用 |
 | --- | --- |
-| （默认，真实数据） | Harness 目录 `~/.tokenscowork`（与 0.8 安装包相同）；首次启动前从 0.7.x 的 `~/.dsh` 迁入会话、登录、工作区（`~/.dsh` 只读不改，0.7.x 照常可用）。浏览器数据在 `.build/dev-official/` |
-| `-Sandbox` | 数据都在 `.build/dev-sandbox-official/`，不迁移，全新用户；删目录即重置 |
+| （默认，真实数据） | Harness 目录 `~/.dsh`（与官方桌面端、0.8 安装包相同，官方会就地升级旧会话格式）。浏览器数据在 `.build/dev-official/` |
+| `-Sandbox` | 数据都在 `.build/dev-sandbox-official/`，全新用户；删目录即重置 |
 | `-Prepare` | 强制重新装配（改了 `product.json` / 覆盖 / 市场包时会按内容指纹自动重新装配，一般不用加） |
 | `-Build` | 只重新构建（在 staging 里直接试改源码时；`stage` 会清掉这些改动，最终要落回覆盖） |
 | `-NoLaunch` | 只装配 / 构建，不启动 |
-| `-WhatIf` | 只打印将要做的事（装配、构建、迁移、启动都不执行） |
-| `-Force` | 已安装的 0.8 TokensCowork 正在运行（与真实数据模式共用 `~/.tokenscowork`）时由脚本关闭它；0.7.x 不冲突 |
+| `-WhatIf` | 只打印将要做的事（装配、构建、启动都不执行） |
+| `-Force` | 已安装的 0.8 TokensCowork 正在运行（与真实数据模式共用 `~/.dsh`）时由脚本关闭它 |
 | `-DevTools` | 打开开发者工具 |
 | `-StageName official-xxx` | 另用一个 staging（`.build/official-xxx`），并行验证时用 |
 | `-CheckPlugins` | 启动前：内置插件 + 市场插件在这个 staging 的真实宿主上跑契约用例（`check:host`） |

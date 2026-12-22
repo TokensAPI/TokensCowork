@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { fingerprint, home, stamp, status, stampPath, syncMarket } from './dev-desktop.mjs'
+import { fingerprint, stamp, status, stampPath, syncMarket } from './dev-desktop.mjs'
 import { readProduct } from './paths.mjs'
 
 function file(path, text = 'x') {
@@ -55,29 +55,6 @@ test('status asks for a stage without staging or after inputs change, and the st
   assert.ok(!stamped.reasons.some(reason => /变化|装配记录/u.test(reason)), stamped.reasons.join('; '))
   file(join(base, 'build/pipeline/stage.mjs'), '// changed')
   assert.ok(status({ stage, product, base }).reasons.some(reason => /已变化/u.test(reason)))
-})
-
-test('the home dry run reports a migration into a directory holding only 0.7 plugin data and writes nothing', async t => {
-  const base = mkdtempSync(join(tmpdir(), 'tcw-dev-home-'))
-  t.after(() => rmSync(base, { recursive: true, force: true }))
-  const user = join(base, 'user')
-  file(join(user, '.dsh/.credentials.yaml'), 'version: 1\n')
-  file(join(user, '.dsh/sessions/s/session.v3.jsonl.zstd'), 'v3')
-  file(join(user, '.tokenscowork/runzhou-report/r.json'), '{}')
-  const appData = join(base, 'appdata', 'TokensCowork')
-  mkdirSync(appData, { recursive: true })
-  const environment = {}
-  const product = readProduct()
-  const target = join(user, '.tokenscowork')
-  const legacyOptions = { ...product, officialBase: { ...product.officialBase, home: { ...product.officialBase.home, legacyDirectoryName: join(user, '.dsh') } } }
-  const plan = await home({ home: target, appData, dryRun: true, product: legacyOptions, environment })
-  assert.equal(plan.status, 'would-migrate')
-  assert.deepEqual(plan.existingEntriesKept, ['runzhou-report'])
-
-  const done = await home({ home: target, appData, product: legacyOptions, environment })
-  assert.equal(done.status, 'migrated')
-  assert.equal(readFileSync(join(target, '.credentials.yaml'), 'utf8'), 'version: 1\n')
-  assert.equal((await home({ home: target, appData, dryRun: true, product: legacyOptions, environment })).reason, 'home-exists')
 })
 
 test('the JSON handed to Windows PowerShell is ASCII-only and parses back to the same value', async () => {

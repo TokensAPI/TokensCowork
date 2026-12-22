@@ -151,7 +151,7 @@ export function verifyPackage({ output, target, version, product = readProduct()
   }
   const main = asar.read('lib/main.js').toString('utf8')
   check('main bundles the built-in list', builtinPackages(product).every(pkg => main.includes(pkg)))
-  check('main defaults to the product Harness home', main.includes(product.officialBase.home.directoryName))
+  check('main keeps the official Harness home (~/.dsh)', !main.includes('tokensCoworkDefaultHome') && !main.includes('migrateLegacyHome'))
   check('updater: Key and UI language on feed requests, single-range downloads, release notes',
     ['x-client-locale', 'TOKENSAPI_API_KEY', 'releaseNotes'].every(marker => main.includes(marker))
     && /isUseMultipleRangeRequest:\s*(?:false|!1)/u.test(main))

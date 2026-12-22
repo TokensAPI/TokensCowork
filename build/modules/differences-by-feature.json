@@ -23,11 +23,11 @@
       "B8": "待验｜沿用上游进程实现，需在 Windows 检查黑窗和初始化错误。",
       "B9": "平台打包及验收脚本按架构执行，历史改动见附录 B。",
       "B10": "产品随包运行时与 Office 转换有构建检查，超时策略见 T7。",
-      "C1": "旧数据只读复制，已存在的新目录不会自动合并，回退后看不到新增会话。",
-      "C2": "部分｜只迁移允许的设置并校验格式，无法保证全部第三方插件偏好自动恢复。",
-      "C3": "部分｜记录旧插件清单并提供重装，无法直接沿用全部旧包。核对 PL8、PL11、PL12。",
+      "C1": "直接使用 ~/.dsh，不再复制副本；官方会就地升级会话格式，升级后不能回退 0.7（用户 2026-12-22 决定与官方一致）。",
+      "C2": "待验｜改回 ~/.dsh 后旧 profile 留在原处，由官方宿主决定是否沿用，需确认第三方插件设置是否保留。",
+      "C3": "待验｜不再写迁移记录，市场的旧插件重装提示不会出现；旧插件能否在新底座直接加载需核对。",
       "C4": "缺口｜老客户端跳过必要过渡版本的保护规则仍在独立分支，旧索引需单独验证。",
-      "C5": "产品使用独立数据目录，和上游分别管理。",
+      "C5": "与官方桌面端相同，直接用 ~/.dsh，不再单独隔离（用户 2026-12-22）。",
       "D1": "产品网关支持填入密钥登录。",
       "D2": "默认浏览器登录及回跳有旧版开发实测，沿用桌面外部浏览器桥接。",
       "D3": "侧栏显示账号有开发版截图记录。",
@@ -2009,8 +2009,8 @@
       "id": "install",
       "prefix": "IN",
       "title": "安装与升级",
-      "summary": "覆盖安装、卸载保留数据、安装包更小，老用户数据迁移到 ~/.tokenscowork，内置插件在线更新",
-      "intro": "采用 electron-builder，保持产品标识稳定，独立管理用户数据，具体升级路径见 [[IN7]]、[[IN8]]。",
+      "summary": "覆盖安装、卸载保留数据、安装包更小，直接使用官方目录 ~/.dsh，内置插件在线更新",
+      "intro": "采用 electron-builder，保持产品标识稳定，Harness 数据目录与官方桌面端相同（~/.dsh），具体升级路径见 [[IN7]]、[[IN8]]。",
       "sections": [
         {
           "id": "install-package",
@@ -2137,17 +2137,17 @@
                 "C5"
               ],
               "upstream": "官方 DeepSeek Harness 用 ~/.dsh 并注册 dsh://。",
-              "ours": "产品用独立目录 ~/.tokenscowork（[[IN8]]），不抢注 dsh://。",
-              "why": "有用户两个都装。",
+              "ours": "不抢注 dsh://。Harness 数据目录与官方相同（~/.dsh，[[IN8]]）：用户 2026-12-22 决定不另建目录，「改成和官方一样直接用 ~/.dsh」。",
+              "why": "用户要求与官方桌面端一致。",
               "ifUpstream": "无。",
               "refs": [
-                "product.no-protocol-claim",
-                "migration.product-home"
+                "product.no-protocol-claim"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "产品使用独立的数据与运行时目录。",
-                "evidence": "CI 演练核对 ~/.dsh 未被改动。"
+                "how": "与官方相同的 ~/.dsh，不抢注协议。",
+                "evidence": "2026-12-22 去掉产品目录与迁移覆盖，0.8 沿用官方默认目录（DSH_HOME 仍优先）。",
+                "gap": "与官方 DeepSeek Harness 同机时共用 ~/.dsh，不再隔离。"
               }
             },
             {
@@ -2209,25 +2209,23 @@
             {
               "id": "IN8",
               "kind": "product",
-              "title": "首次启动时迁移旧数据到 ~/.tokenscowork",
+              "title": "直接使用官方的 ~/.dsh 数据目录，不另建目录、不迁移",
               "requirements": [
                 "C1",
                 "C2",
                 "C3"
               ],
-              "upstream": "官方 DeepSeek Harness 用 ~/.dsh，并会就地把 0.2.1 的会话升级成新格式。",
-              "ours": "首次启动把会话、登录、工作区、附件、技能从 ~/.dsh 复制到 ~/.tokenscowork（旧目录只读，可回退 0.7）；插件个人设置按白名单导入；市场插件在「发现」提示一键重装。",
-              "why": "与 0.7 共用 ~/.dsh 会让回退版本读不了新格式。",
-              "ifUpstream": "上游改会话格式或设置导入时重跑迁移夹具。",
-              "refs": [
-                "migration.legacy-home-source",
-                "migration.product-home"
-              ],
+              "upstream": "官方 DeepSeek Harness 用 ~/.dsh（DSH_HOME 优先），并会就地把旧会话升级成新格式。",
+              "ours": "0.8 与官方一样直接使用 ~/.dsh，去掉产品目录 ~/.tokenscowork 和首次启动复制；旧会话由官方宿主就地升级。用户 2026-12-22：「改成和官方一样直接用 ~/.dsh」。",
+              "why": "原来自建 ~/.tokenscowork 并为回退 0.7 保留副本，用户认为官方没有这样做，不应当自定。",
+              "ifUpstream": "不删除：沿用官方目录。",
+              "refs": [],
               "implementation": {
-                "status": "pending",
-                "how": "首次启动执行一次性复制，保留原目录供回退。",
-                "evidence": "迁移夹具用例；CI 演练三平台首次启动迁移；~/.tokenscowork/tokenscowork-migration.json（用户本机 2026-12-10 的真实迁移记录）。",
-                "gap": "第三方插件设置仅按白名单迁移，需重装并验证个人配置。"
+                "status": "upstream",
+                "how": "删掉 migration.product-home 和 migration.legacy-home-source 两个覆盖，0.8 沿用官方默认目录；开发脚本真实数据模式也改用 ~/.dsh。",
+                "evidence": "2026-12-22 去掉覆盖后 build 用例与 dev-desktop 用例通过；未在安装包里实测。",
+                "gap": "官方升级旧会话格式后无法回退 0.7；不再写迁移记录，市场的「旧插件一键重装」提示不会出现。",
+                "elsewhere": "官方桌面端：~/.dsh（DSH_HOME 可覆盖）。"
               }
             }
           ]

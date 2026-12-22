@@ -33,11 +33,6 @@
       "source": "packages/dsh-market"
     },
     "publisher": "TokensAPI",
-    "home": {
-      "directoryName": ".tokenscowork",
-      "legacyDirectoryName": ".dsh",
-      "legacyProfile": "desktop"
-    },
     "updates": {
       "origin": "https://market.tokensapi.ai",
       "channel": "stable"

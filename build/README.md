@@ -27,7 +27,6 @@ build/
    │              不出 DeepSeek 欢迎页、不抢 dsh://、产品 bundle（patch 关掉 DeepSeek 服务）、产品包进工作区与包集
    ├─ brand/      用户可见文案与图标（assets/ 预生成，generate-artwork.mjs 重新生成）
    ├─ builtins/   内置插件在线更新：resolveBundleDir profile 优先 + 启动对账
-   ├─ migration/  产品 Harness 目录 ~/.tokenscowork 与 0.7.x 数据迁移
    ├─ runtime/    模型请求运行时：输出上限（pi-ai patch 上叠加 hunk）
    ├─ session/    永久删除会话：产品 bundle 的宿主路由 + 右键菜单；dsh-agent 保留 AgentHandle
    ├─ market/     产品市场 packages/dsh-market（@tokensapi/dsh-market）进 staging；插件页只留一个「插件」；Desktop 重启服务

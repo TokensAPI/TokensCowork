@@ -1,7 +1,7 @@
 # 覆盖模块（官方底座）
 
 每个模块的 `overlays.mjs` 是该模块全部覆盖的唯一登记处（字段：id、phase、upstream、kind、files + apply / copy / run、why、retireWhen），
-由 `pipeline/overlay-engine.mjs` 在 staging 上按 `platform → product → brand → builtins → migration → runtime → session → market → updates → plugins` 执行。
+由 `pipeline/overlay-engine.mjs` 在 staging 上按 `platform → product → brand → builtins → runtime → session → market → updates → plugins` 执行。
 转换函数只用 `pipeline/anchors.mjs` 的锚点工具；锚点数量不对立即报 `[覆盖 id] 文件：原因`。`node build/build.mjs doctor` 体检全部覆盖。
 
 ## 0.7.x（anywhere-labs 2.0.18 底座）的 113 条覆盖去向（T0124，2026-12-10，对照 dsh-v0.2.3-alpha.4）

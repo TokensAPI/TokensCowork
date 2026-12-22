@@ -1,25 +1,16 @@
 #!/usr/bin/env node
 /* ====================================================================
- * scripts/dev-desktop.ps1 的辅助：判断 staging 要不要重新装配 / 构建，记录本次装配的输入指纹，
- * 以及真实数据模式启动前把 0.7.x 数据迁入产品目录。不启动应用。
+ * scripts/dev-desktop.ps1 的辅助：判断 staging 要不要重新装配 / 构建，记录本次装配的输入指纹，同步市场包源码。不启动应用。
  *
  *   node build/pipeline/dev-desktop.mjs status                     JSON：staging 状态、是否需要装配 / 构建
  *   node build/pipeline/dev-desktop.mjs stamp                      装配 + 构建成功后记录输入指纹
- *   node build/pipeline/dev-desktop.mjs sync-market                只把市场包源码同步进 staging（只改了市场时用，不重新装配）
- *   node build/pipeline/dev-desktop.mjs home --home <dir> --app-data <dir> [--dry-run]
- *                                                                  迁移 0.7.x 数据（与安装包首次启动同一份代码）
- *
- * 为什么迁移放在启动前：官方开发启动器（apps/desktop/scripts/dev.ts）总是显式设置 DSH_HOME，
- * 没设时取官方默认 ~/.dsh——那是 0.7.x 的真实数据，DSH 0.2.3 会就地升级会话格式。所以开发脚本
- * 必须自己把 DSH_HOME 指向 ~/.tokenscowork；而显式 DSH_HOME 时应用内的迁移不运行（尊重用户选择），
- * 迁移就由这里按安装包首次启动的同一份代码先做一次。旧目录只读。
+ *   node build/pipeline/dev-desktop.mjs sync-market                只把市场包源码同步进 staging（只改了市场时，不重新装配）
  * ==================================================================== */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { pathToFileURL } from 'node:url'
 import { PRODUCT_PACKAGES, readProduct, root, stageDir } from './paths.mjs'
 
 /** 指纹记录放在 staging 旁边：stage 会 git clean 整个 staging。 */
@@ -141,26 +132,6 @@ export function stamp({ stage = stageDir(), base = root, product = readProduct()
   return value
 }
 
-/** 真实数据模式的产品目录：首次（或只有 0.7 插件数据时）从 0.7.x 目录迁入；--dry-run 只报告。 */
-export async function home({ home: target, appData, dryRun = false, product = readProduct(), environment = process.env }) {
-  const migration = await import(pathToFileURL(resolve(root, 'build/modules/migration/assets/legacy-home-migration.ts')).href)
-  const options = {
-    home: resolve(target),
-    userData: resolve(appData),
-    legacyDirectoryName: product.officialBase.home.legacyDirectoryName,
-    legacyProfile: product.officialBase.home.legacyProfile,
-    environment,
-  }
-  if (!dryRun) return migration.migrateLegacyHome(options)
-  const productHome = existsSync(join(options.home, migration.MIGRATION_RECORD)) || migration.looksLikeHarnessHome(options.home)
-  if (existsSync(options.home) && productHome) return { status: 'skipped', reason: 'home-exists', dryRun: true }
-  if (environment.TOKENSCOWORK_SKIP_LEGACY_MIGRATION === '1') return { status: 'skipped', reason: 'disabled', dryRun: true }
-  const legacy = migration.resolveLegacyHome(options)
-  if (!migration.looksLikeHarnessHome(legacy)) return { status: 'skipped', reason: 'no-legacy-home', from: legacy, dryRun: true }
-  const existing = existsSync(options.home) ? readdirSync(options.home) : []
-  return { status: 'would-migrate', from: legacy, into: options.home, existingEntriesKept: existing, dryRun: true }
-}
-
 /**
  * 把市场包源码同步进 staging（与覆盖 market.* 的 copy 同一目标），跳过依赖与构建产物；
  * 先删目标里的同名条目，源码里删掉的文件不会留在 staging。
@@ -184,18 +155,13 @@ export const asciiJson = value => JSON.stringify(value)
   .replace(/[\u007f-￿]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    home: { type: 'string' }, 'app-data': { type: 'string' }, 'dry-run': { type: 'boolean', default: false },
-  } })
+  const { positionals } = parseArgs({ allowPositionals: true })
   const [command] = positionals
   let result
   if (command === 'status') result = status()
   else if (command === 'stamp') result = stamp()
   else if (command === 'sync-market') result = syncMarket()
-  else if (command === 'home') {
-    if (!values.home || !values['app-data']) throw new Error('home needs --home and --app-data')
-    result = await home({ home: values.home, appData: values['app-data'], dryRun: values['dry-run'] })
-  } else throw new Error('usage: dev-desktop.mjs status | stamp | sync-market | home --home <dir> --app-data <dir> [--dry-run]')
+  else throw new Error('usage: dev-desktop.mjs status | stamp | sync-market')
   // Windows PowerShell 5.1 decodes native output with the console code page (GBK on Chinese Windows), which mangles
   // UTF-8 text and breaks ConvertFrom-Json; ASCII-only JSON reads the same under any code page.
   process.stdout.write(`${asciiJson(result)}\n`)

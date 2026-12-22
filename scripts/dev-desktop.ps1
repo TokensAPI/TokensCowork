@@ -2,11 +2,11 @@
 #
 # 用法（在仓库根目录）：
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1            # 需要时装配 / 构建，然后启动（真实数据）
-#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Sandbox   # 隔离沙箱数据，不碰 ~/.tokenscowork 与 ~/.dsh
+#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Sandbox   # 隔离沙箱数据，不碰 ~/.dsh
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Prepare   # 强制全量重新装配 staging（清掉编译缓存，stage + 安装 + 构建）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Build     # 不重新装配，只重新构建（在 staging 里直接改了源码时）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -NoLaunch  # 只装配 / 构建，不启动
-#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -WhatIf    # 只打印将要做的事：不装配、不构建、不迁移、不启动
+#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -WhatIf    # 只打印将要做的事：不装配、不构建、不启动
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Force     # 已装的 0.8 TokensCowork 正在运行时，由脚本关闭它
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -DevTools  # 打开开发者工具（官方启动器默认打开，这里默认关）
 #
@@ -19,13 +19,10 @@
 # 启动：pnpm run start:desktop（官方开发启动器 apps\desktop\scripts\dev.ts --skip-build），关闭应用即退出脚本。
 #
 # 数据模式：
-# - 真实数据（默认）：Harness 目录 = ~/.tokenscowork（与 0.8 安装包相同）。首次启动前按安装包首次启动的同一份代码
-#   从 0.7.x 的 ~/.dsh（或 0.7 恢复界面记录的目录）复制会话、登录、工作区、技能等；~/.dsh 只读、不改动，
-#   0.7.x 照常可用。目录里只有 0.7 插件自己的数据（如 runzhou-report）时照常迁入并保留这些数据。
-#   Electron 浏览器数据在 .build\dev-official\electron-user-data，不用已装应用的 %APPDATA%\TokensCowork，
-#   所以已装的 0.7.x 可以同时开着（首次迁移时建议先退出它，避免复制到写了一半的会话）。
-#   已装的是 0.8 时两者共用 ~/.tokenscowork，必须先退出它，或加 -Force 由脚本关闭。
-# - -Sandbox：数据都在 .build\dev-sandbox-official\（删掉即重置），不迁移，首启是全新用户。
+# - 真实数据（默认）：Harness 目录 = ~/.dsh（与官方桌面端、0.8 安装包相同），官方会就地升级旧会话格式。
+#   与已安装的 TokensCowork（0.7 或 0.8）共用 ~/.dsh，必须先退出它，或加 -Force 由脚本关闭。
+#   Electron 浏览器数据在 .build\dev-official\electron-user-data，不用已装应用的 %APPDATA%\TokensCowork。
+# - -Sandbox：数据都在 .build\dev-sandbox-official\（删掉即重置），首启是全新用户。
 #
 # 插件回归（与 0.7.x 同名开关，在装配 / 构建之后、启动之前跑；任何一个插件红就停下不启动）：
 #   -CheckPlugins       内置插件 + 市场插件在这个 staging 的真实宿主上跑契约用例（npm run check:host）
@@ -87,8 +84,7 @@ if (-not (Test-Path (Join-Path $harness 'package.json'))) {
 
 function Invoke-Node {
   param([string[]]$Arguments)
-  # legacy-home-migration.ts 按 ES 模块直接加载（Node 自带的类型剥离），关掉随之而来的模块类型提示。
-  $output = & node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON @Arguments
+  $output = & node @Arguments
   if ($LASTEXITCODE -ne 0) { throw "dev-desktop: node $($Arguments -join ' ') 失败（退出码 $LASTEXITCODE）" }
   return ($output -join "`n")
 }
@@ -117,7 +113,7 @@ function Get-StageAppProcess {
   )
 }
 
-# 已安装且正在运行的 0.8+ TokensCowork：它与真实数据模式共用 ~/.tokenscowork。0.7.x 用 ~/.dsh，不冲突。
+# 已安装且正在运行的 0.8+ TokensCowork：它与真实数据模式共用 ~/.dsh。
 function Get-InstalledProductProcess {
   return @(
     Get-Process $productName -ErrorAction SilentlyContinue | Where-Object {
@@ -172,7 +168,7 @@ function Clear-ConflictingApp {
     }
     return $true
   }
-  Write-Host "dev-desktop: 已安装的 $productName 0.8 正在运行（PID $($installed.Id -join ', ')），它与真实数据模式共用 ~/.tokenscowork。" -ForegroundColor Red
+  Write-Host "dev-desktop: 已安装的 $productName 0.8 正在运行（PID $($installed.Id -join ', ')），它与真实数据模式共用 ~/.dsh。" -ForegroundColor Red
   Write-Host '            请先完全退出它（含托盘）；让脚本代为关闭：-Force；只验功能：-Sandbox' -ForegroundColor Yellow
   return $false
 }
@@ -242,7 +238,7 @@ if ($Sandbox) {
   $userData = Join-Path $dataRoot 'electron-user-data'
 } else {
   $dataRoot = Join-Path (Join-Path $root '.build') $(if ($StageName -eq 'official') { 'dev-official' } else { "dev-$StageName" })
-  $dshHome = Join-Path $HOME $product.officialBase.home.directoryName
+  $dshHome = Join-Path $HOME '.dsh'
   $userData = Join-Path $dataRoot 'electron-user-data'
 }
 
@@ -256,19 +252,7 @@ if (-not (Clear-ConflictingApp)) { exit 1 }
 if ($Sandbox) {
   Write-Host "==> 沙箱模式：数据在 $dataRoot（删掉该目录即彻底重置）" -ForegroundColor Cyan
 } else {
-  Write-Host '==> 真实数据模式' -ForegroundColor Yellow
-  $homeArgs = @((Join-Path $root 'build\pipeline\dev-desktop.mjs'), 'home', '--home', $dshHome, '--app-data', (Join-Path $realAppData $productName))
-  if ($dryRun) { $homeArgs += '--dry-run' }
-  $migration = Invoke-Node $homeArgs | ConvertFrom-Json
-  switch ($migration.status) {
-    'migrated' { Write-Host "    已从 $($migration.from) 迁入：$($migration.copied -join ', ')（旧目录未改动）" -ForegroundColor Green }
-    'would-migrate' { Write-Host "    将从 $($migration.from) 迁入 $($migration.into)（保留已有：$($migration.existingEntriesKept -join ', ')）" -ForegroundColor Yellow }
-    'failed' {
-      Write-Host "dev-desktop: 0.7.x 数据迁移失败：$($migration.error)（旧目录未改动，下次启动重试）" -ForegroundColor Red
-      exit 1
-    }
-    default { Write-Host "    迁移：$($migration.reason)" -ForegroundColor DarkGray }
-  }
+  Write-Host '==> 真实数据模式（~/.dsh，与官方桌面端相同）' -ForegroundColor Yellow
 }
 Write-Host "    DSH home  = $dshHome" -ForegroundColor DarkGray
 Write-Host "    userData  = $userData" -ForegroundColor DarkGray
@@ -277,7 +261,7 @@ Write-Host "    userData  = $userData" -ForegroundColor DarkGray
 if ($PSCmdlet.ShouldProcess("$stage> pnpm run start:desktop", "启动 $productName 开发版")) {
   New-Item -ItemType Directory -Force $userData | Out-Null
   if ($Sandbox) { New-Item -ItemType Directory -Force $dshHome | Out-Null }
-  # 官方启动器不设 DSH_HOME 时会用 ~/.dsh（0.7.x 的数据），所以这里总是显式指定。
+  # 官方启动器不设 DSH_HOME 时用 ~/.dsh；沙箱模式要显式指向沙箱目录。
   $env:DSH_HOME = $dshHome
   $env:DSH_DESKTOP_USER_DATA_DIR = $userData
   $env:DSH_DESKTOP_OPEN_DEVTOOLS = $(if ($DevTools) { '1' } else { '0' })
