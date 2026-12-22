@@ -1895,6 +1895,27 @@
               }
             },
             {
+              "id": "UP5",
+              "kind": "product",
+              "title": "没有「更新通道」选择，谁收到哪个版本只看后台「版本发布」页",
+              "requirements": [
+                "H2"
+              ],
+              "upstream": "通用设置有「更新通道」（stable / develop，「当前版本」连点五次解锁 nightly），更新器按通道请求 stable.yml / develop.yml（packages/client/ui-settings-general/src/client/index.ts:125-139；apps/desktop/src/main.ts:1005-1056）。",
+              "ours": "通用设置不显示「更新通道」，也没有连点解锁 nightly；市场更新源不看通道，所有通道都按「版本发布」页的范围、比例、先发与暂缓名单给版本。",
+              "why": "发布范围已由市场「版本发布」页决定，通道选择与之重复，而且选 stable 的人会收不到 0.8 预发布。用户 2026-12-22：「我觉得这个更新通道 我们这边tokenscowork需要吗」→「Remove the channel」。",
+              "ifUpstream": "不删除：产品不提供通道选择。",
+              "refs": [
+                "product.no-update-channel"
+              ],
+              "implementation": {
+                "status": "implemented",
+                "how": "覆盖让通用设置拿不到通道桥（与网页端相同的上游路径）；市场撤回按通道筛预发布的改动（撤回 93ba0b3）。",
+                "evidence": "我在 staging 跑 ui-settings-general 全部用例 133/133（替换后的用例确认不出现通道行、切换提示和解锁），tsc-compat -b tsconfig.client.json 无错误；市场 test:market 通过、后台 admin-web 141/141。",
+                "gap": "未在开发版里看通用设置；已选过 develop 的安装仍按 develop.yml 请求，回答与 stable 相同。"
+              }
+            },
+            {
               "id": "UP2",
               "kind": "workaround",
               "title": "菜单、托盘和版本按钮都能「检查更新」",

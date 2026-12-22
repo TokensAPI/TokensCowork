@@ -10,7 +10,7 @@
  * ==================================================================== */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { insertAfter, replaceOnce, requireText } from '../../pipeline/anchors.mjs'
+import { AnchorError, insertAfter, replaceOnce, requireOnce, requireText } from '../../pipeline/anchors.mjs'
 import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES } from '../../pipeline/paths.mjs'
 
 const desktop = 'apps/desktop'
@@ -174,6 +174,48 @@ const ARTIFACT_NAME_FILES = [
 
 const bundleDir = product => `${PRODUCT_PACKAGES}/${product.officialBase.productBundle.directory}`
 
+/**
+ * 通用设置不提供更新通道：主页面拿不到通道桥，「更新通道」一行、切换提示和「当前版本」连点五次
+ * 解锁 nightly 都不注册（上游在没有桌面通道桥时本来就这样，例如网页端）。谁收到哪个版本只由市场
+ * 「版本发布」页决定。上游用例里验证通道行的那一条换成验证它不出现。
+ */
+export function noUpdateChannel(index, spec) {
+  const text = replaceOnce(index,
+    '  const channelBridge = carrier?.protocolVersion === 1 ? carrier.updates?.channels : undefined\n',
+    `  // TokensCowork: no update channel choice; the market rollout page decides who gets which version.
+  const channelBridge: NonNullable<NonNullable<typeof carrier>['updates']>['channels'] | undefined = undefined
+`, 'update channel bridge')
+  const start = "  it('removes the Desktop channel row and shell subscription when its plugin unloads'"
+  const end = "  it('the nav label thunk follows the active locale without re-registration'"
+  requireOnce(spec, start, 'channel row test')
+  requireOnce(spec, end, 'next test')
+  const from = spec.indexOf(start)
+  const to = spec.indexOf(end)
+  if (to < from) throw new AnchorError('channel row test：后一条用例出现在前面')
+  const test = `  it('offers no update channel even when the Desktop bridge has one', async ({ mock, start }) => {
+    const channels = { get: vi.fn(), set: vi.fn(), unlockNightly: vi.fn(), subscribe: vi.fn(() => () => {}) }
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates: { channels,
+      status: async () => ({ phase: 'idle' }), open: vi.fn(async () => {}), subscribe: () => () => {} } })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const { c } = await client(mock, start)
+    const items = c.ctx.slots.entries('settings.general.group.updates.item')
+    expect(items.some(row => row.options.id === 'desktop-update-channel')).toBe(false)
+    expect(c.ctx.slots.entries('shell.overlay').some(entry => entry.options.id === 'desktop-channel-toast')).toBe(false)
+    expect(items.find(row => row.options.id === 'current-version')!.inject!().unlock).toBeUndefined()
+    expect(channels.subscribe).not.toHaveBeenCalled()
+  })
+
+`
+  return { index: text, spec: removeImports(spec.slice(0, from) + test + spec.slice(to)) }
+}
+
+// 换掉的那条用例是这三个类型导入的唯一使用者。
+const removeImports = spec => [
+  "import type { CurrentVersionRowInjected } from '../src/client/CurrentVersionRow.tsx'\n",
+  "import type { DesktopChannelRowInjected, DesktopChannelToastInjected } from '../src/client/DesktopChannelRow.tsx'\n",
+  "import type { DesktopChannelBridge } from '../src/types.ts'\n",
+].reduce((text, line) => replaceOnce(text, line, '', 'channel test imports'), spec)
+
 export default [
   {
     id: 'product.package-identity',
@@ -293,6 +335,19 @@ it('exposes the installed app version including the build suffix', async () => {
     }),
     why: '通用设置原先显示 DSH 基座版本。桌面主窗口传入与关于窗口相同的 app.getVersion()，保留完整预发布后缀，网页继续显示客户端构建版本。',
     retireWhen: '上游通用设置支持独立的桌面产品版本后删除。复查正式版与演练版、网页回退及连续五次点击解锁更新渠道。',
+  },
+  {
+    id: 'product.no-update-channel',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      index: 'packages/client/ui-settings-general/src/client/index.ts',
+      spec: 'packages/client/ui-settings-general/tests/apply.client.spec.ts',
+    },
+    apply: ({ index, spec }) => noUpdateChannel(index, spec),
+    why: '谁收到哪个版本由市场「版本发布」页（范围、比例、先发与暂缓名单）决定，应用里的更新通道选择与之重复；用户 2026-12-22 定为去掉（「我觉得这个更新通道 我们这边tokenscowork需要吗」→「Remove the channel」）。',
+    retireWhen: '不删除：产品不提供更新通道选择。',
   },
   {
     id: 'product.version-line',
