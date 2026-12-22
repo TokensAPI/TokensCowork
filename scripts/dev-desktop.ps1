@@ -282,6 +282,24 @@ if ($PSCmdlet.ShouldProcess("$stage> pnpm run start:desktop", "启动 $productNa
   $env:DSH_DESKTOP_USER_DATA_DIR = $userData
   $env:DSH_DESKTOP_OPEN_DEVTOOLS = $(if ($DevTools) { '1' } else { '0' })
   Remove-Item Env:CI -ErrorAction SilentlyContinue
+  # 官方启动器的调试端口固定为 9229 / 9222 / 9230（apps\desktop\scripts\dev.ts:65-67，可用环境变量覆盖）。
+  # 端口被别的程序占用时（例如开着远程调试的 Chrome 占 9222），Electron 会报 bind() / devtools 错误，
+  # 所以启动前逐个检查，被占就改用后面第一个空闲端口。用户自己设置的环境变量保持不变。
+  $usedPorts = @()
+  foreach ($debug in @(@('DSH_DESKTOP_MAIN_INSPECT_PORT', 9229), @('DSH_DESKTOP_RENDERER_DEBUG_PORT', 9222), @('DSH_DESKTOP_HOST_INSPECT_PORT', 9230))) {
+    $name, $preferred = $debug
+    $configured = [Environment]::GetEnvironmentVariable($name)
+    if ($configured) { $usedPorts += [int]$configured; continue }
+    $port = $preferred
+    for ($candidate = $preferred; $candidate -lt $preferred + 200; $candidate++) {
+      if (($usedPorts -contains $candidate) -or (@(9229, 9222, 9230) -contains $candidate -and $candidate -ne $preferred)) { continue }
+      $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $candidate)
+      try { $listener.Start(); $port = $candidate; break } catch { } finally { try { $listener.Stop() } catch { } }
+    }
+    if ($port -ne $preferred) { Write-Host "    调试端口 $preferred 已被占用，改用 $port（$name）" -ForegroundColor DarkGray }
+    Set-Item -Path "Env:$name" -Value ([string]$port)
+    $usedPorts += $port
+  }
   Write-Host "==> 启动 $productName 开发版（关闭应用即退出脚本）" -ForegroundColor Cyan
   Push-Location $stage
   pnpm run start:desktop
