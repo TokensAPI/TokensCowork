@@ -1912,7 +1912,7 @@
                 "status": "implemented",
                 "how": "覆盖让通用设置拿不到通道桥（与网页端相同的上游路径）；市场撤回按通道筛预发布的改动（撤回 93ba0b3）。",
                 "evidence": "我在 staging 跑 ui-settings-general 全部用例 133/133（替换后的用例确认不出现通道行、切换提示和解锁），tsc-compat -b tsconfig.client.json 无错误；市场 test:market 通过、后台 admin-web 141/141。",
-                "gap": "未在开发版里看通用设置；已选过 develop 的安装仍按 develop.yml 请求，回答与 stable 相同。"
+                "gap": "未在开发版里看通用设置。部署（运行 51022387601）后我在线用同一账号请求：0.8.2 和 0.8.5 在 stable.yml 与 develop.yml 上都拿到 0.8.6，回答相同。"
               }
             },
             {
