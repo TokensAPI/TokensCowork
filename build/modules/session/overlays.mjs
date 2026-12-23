@@ -1,8 +1,8 @@
 /* ====================================================================
- * session：永久删除会话（0.7.x T0069 的功能，在官方底座上重做）
+ * session：永久删除会话与切换时的侧栏引用生命周期
  * - 功能代码在产品 bundle（@tokenscowork/desktop-product 的 lib/）：宿主私有路由
  *   POST /tokens/session/delete + 会话右键菜单「删除」与确认框，不改上游源码；
- * - 唯一的上游源码改动：dsh-agent 记下 create / resume 返回的 AgentHandle，按会话释放
+ * - dsh-agent 记下 create / resume 返回的 AgentHandle，按会话释放
  *   （上游 session-controller 只留 .agent、把 handle 丢了，打开过的会话写句柄与 lease 一直留到退出）。
  * 删除步骤与顺序见 assets/lib/session-delete.js 文件头。
  * ==================================================================== */
@@ -91,7 +91,33 @@ export function patchWithSessionDelete(patch) {
   return `${patch.trimEnd()}\n${SESSION_DELETE_ROW}`
 }
 
+export function handleSidebarRelease(source) {
+  return replaceOnce(source,
+    "    void this.reference.ready.catch((error: unknown) => { console.error('Sidebar Session opening failed:', error) })",
+    `    void this.reference.ready.catch((error: unknown) => {
+      // release() rejects pending readiness when this view retires before opening.
+      if (this.disposed && error instanceof Error && error.message === \`Session reference "\${this.sessionId}" is released\`) return
+      console.error('Sidebar Session opening failed:', error)
+    })`, 'SidebarSessionView.ready')
+}
+
 export default [
+  {
+    id: 'session.sidebar-reference',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: {
+      view: 'packages/client/ui-sidebar-right/src/client/session-view.ts',
+      spec: { path: 'packages/client/ui-sidebar-right/tests/tokenscowork-sidebar.client.spec.ts', optional: true },
+    },
+    apply: ({ view }) => ({
+      view: handleSidebarRelease(view),
+      spec: readFileSync(resolve(assets, 'tokenscowork-sidebar.client.spec.ts'), 'utf8'),
+    }),
+    why: '快速切换或删除会话会释放仍在打开的侧栏引用，只忽略当前视图主动释放引起的取消。',
+    retireWhen: '上游区分主动释放和打开失败后移除。',
+  },
   {
     id: 'session.agent-handles',
     phase: 'prepare',

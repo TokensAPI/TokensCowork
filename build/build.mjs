@@ -37,6 +37,7 @@ const PRODUCT_SPECS = [
   'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts',
   'packages/util/http-proxy/tests/tokenscowork-system-proxy.spec.ts',
   'packages/session/session-persistence-jsonl/tests/tokenscowork-session-delete.spec.ts',
+  'packages/client/ui-sidebar-right/tests/tokenscowork-sidebar.client.spec.ts',
   'apps/desktop/tests/tokenscowork-restart.spec.ts',
   'apps/desktop/tests/tokenscowork-update-feed.spec.ts',
   'apps/desktop/tests/tokenscowork-open-external.spec.ts',
