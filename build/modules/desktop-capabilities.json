@@ -113,11 +113,11 @@
       "kind": "rows",
       "status": "partial",
       "title": "定时任务与技能",
-      "note": "调度测试覆盖重启保留目标、恢复、投递到来源会话。技能测试覆盖文件发现。没有启动用户旧任务，历史任务到点实际执行仍需独立验收。",
+      "note": "四种主题已分别打开技能库并查看两项内置精选。调度测试覆盖重启保留目标、恢复与来源会话投递。没有启动用户旧任务，历史任务到点实际执行仍需独立验收。",
       "links": ["UI9", "UI13"],
       "items": ["schedule", "ui-schedule", "tool-schedule", "skill", "skill-filesystem", "tool-skill", "upstream-skills", "ui-skill"],
-      "result": "任务恢复、投递、技能发现通过组件测试",
-      "evidence": "schedule/tests/target-restart.spec.ts、recovery.spec.ts、source-delivery.spec.ts，skill-filesystem.spec.ts"
+      "result": "技能库四主题验收通过，历史任务待实测",
+      "evidence": "schedule/tests/target-restart.spec.ts、recovery.spec.ts、source-delivery.spec.ts，skill-filesystem.spec.ts，dsh-market/tests/browser-plugin.spec.ts，隔离宿主四主题点击及技能接口验证"
     },
     {
       "kind": "packages",

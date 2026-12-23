@@ -117,6 +117,39 @@ afterEach(() => {
 })
 
 describe('community market browser plugin', () => {
+  it('links the existing skills panel only when the theme has no top navigation', async () => {
+    const b = bench()
+    const root = document.documentElement
+    const skills = () => b.entries('sidebar.panellist').filter(row => row.options.id === 'tokens-capability:skills')
+    try {
+      root.dataset.theme = 'clean'
+      const stop = b.declare('sidebar.panellist')
+      b.apply()
+      expect(skills()).toHaveLength(0)
+      b.provide('tokensWorkspace', {})
+      for (const theme of ['clean', 'unififi', 'electrox', 'runzhou']) {
+        root.dataset.theme = theme
+        await Promise.resolve()
+        expect(skills()).toHaveLength(theme === 'electrox' ? 0 : 1)
+        expect(b.entries('sidebar.panellist').filter(row => row.options.id === MARKET_PANEL_ID)).toHaveLength(1)
+      }
+      const label = skills()[0]?.options.label as () => string
+      expect(label()).toBe('技能库')
+      b.setLocale('en')
+      expect(label()).toBe('Skills')
+      stop()
+      root.dataset.theme = 'clean'
+      await Promise.resolve()
+      expect(skills()).toHaveLength(0)
+      b.declare('sidebar.panellist')
+      expect(skills()).toHaveLength(1)
+    } finally {
+      b.dispose()
+      delete root.dataset.theme
+    }
+    expect(skills()).toHaveLength(0)
+  })
+
   it('installs the market surface and modal size contract', () => {
     const b = bench()
 
