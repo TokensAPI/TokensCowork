@@ -42,7 +42,14 @@ export interface ModelsKey {
   updatedBy: string | null
   encryptionReady: boolean
 }
+export interface ModelPreference {
+  id: string
+  priority: number
+  defaultEffort: ReasoningLevel | null
+}
 export interface ModelPolicy {
+  preferences?: { defaultModel: string | null; models: ModelPreference[] }
+  inheritsPreferences?: boolean
   organizationId: number | null
   organizationName: string | null
   updatedAt: number

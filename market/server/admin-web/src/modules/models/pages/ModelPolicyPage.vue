@@ -8,6 +8,7 @@ import { useRequest } from '@/core/useRequest'
 import { ElButton, ElInput, ElOption, ElRadio, ElRadioGroup, ElSelect, ElTableColumn } from '@/core/ui'
 import { searchOrganizations, type PickerItem } from '@/shared/picker'
 import { ICONS } from '@/components/icons'
+import ModelPreferences from './ModelPreferences.vue'
 import { NAV } from '../module'
 import { editorText, filterModels, isPrefix, keyStatus, listedRules, PATTERN, PLUGIN_HIDDEN_TEXT, switchPlan, type ModelFilter, type ListedRule, type ModelPolicy, type PolicyModel,
   DEFAULT_EFFORTS, DEFAULT_EFFORTS_TEXT, REASONING_LEVELS, effortChoice, effortOptions, effortText, effortValue, listedReasoningRules, withEffort, type ListedReasoningRule, type ReasoningLevel } from '../modelPolicy'
@@ -256,6 +257,8 @@ const reasoningActions = (rule: ListedReasoningRule) => [{ label: '删除', dang
           :search="searchOrganizations" :selected="organization" empty="暂无组织" @change="chooseOrganization" />
         <span v-if="data" class="text-secondary small">{{ scoped === null ? '新增和切换写入全局规则。' : `新增和切换写入 ${scopeName} 的规则；全局规则在这里只读。` }}</span>
       </div>
+
+      <ModelPreferences v-if="data && (data.organizationId ?? '') === organizationId" :key="scoped ?? 'global'" :policy="data" @saved="reload" />
 
       <section aria-label="规则">
         <ListCard
