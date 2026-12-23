@@ -108,6 +108,17 @@ describe('product manual npm updates', () => {
       return { status: res.statusCode, body: JSON.parse(response) }
     }
     try {
+      for (const candidate of [bundle({ name: '@tokensapi/dsh-login' }), bundle({ removable: false }),
+        bundle({ installed: false }), bundle({ version: '1.9.0-rc.1' })]) {
+        f.setInstalled(candidate)
+        const skipped = await request(`${marketRoutes.installations}?updates=1`)
+        expect(skipped.status).toBe(200)
+        expect(skipped.body.installations).toHaveLength(candidate.name === packageName ? 1 : 0)
+        expect(skipped.body.installations[0]?.updateStatus).toBeUndefined()
+      }
+      expect(scan).not.toHaveBeenCalled()
+      expect(f.verify).not.toHaveBeenCalled()
+      f.setInstalled(bundle())
       const inventory = await request(`${marketRoutes.installations}?updates=1`)
       expect(inventory.body.installations[0]).toMatchObject({ version: '1.9.0', updateVersion: '1.10.0', updateStatus: 'available' })
       expect(scan).toHaveBeenLastCalledWith(expect.any(AbortSignal), { force: true })
@@ -126,9 +137,11 @@ describe('product manual npm updates', () => {
       expect(f.manager.removeBundle).not.toHaveBeenCalled()
       expect(f.manager.installBundle).not.toHaveBeenCalled()
       scan.mockRejectedValue(new Error('catalog offline'))
+      vi.mocked(f.manager.listBundles).mockResolvedValueOnce([bundle(), bundle({ name: 'locked', removable: false })])
       const offline = await request(`${marketRoutes.installations}?updates=1`)
       expect(offline.status).toBe(200)
       expect(offline.body.installations[0].updateStatus).toBe('failed')
+      expect(offline.body.installations[1]).not.toHaveProperty('updateStatus')
     } finally { dispose() }
   })
 
@@ -142,7 +155,8 @@ describe('product manual npm updates', () => {
       new Set([packageName]), signal(),
     )
     expect(checked[0]).toMatchObject({ version: '1.9.0', updateVersion: '1.10.0', updateStatus: 'available' })
-    expect(checked[1]).toMatchObject({ packageName: locked.name, updateStatus: 'unavailable' })
+    expect(checked[1]).toMatchObject({ packageName: locked.name })
+    expect(checked[1]).not.toHaveProperty('updateStatus')
     expect(f.verify).toHaveBeenCalledTimes(1)
   })
 
@@ -174,7 +188,8 @@ describe('product manual npm updates', () => {
     delete unreported.version
     f.setInstalled(unreported)
     const views = await f.service.listInstallations(signal())
-    expect((await f.service.checkUpdates(views, new Set([packageName]), signal()))[0]?.updateStatus).toBe('unavailable')
+    expect((await f.service.checkUpdates(views, new Set([packageName]), signal()))[0]?.updateStatus).toBeUndefined()
+    expect(f.verify).not.toHaveBeenCalled()
     await expect(f.service.previewUpdate(packageName, signal(), f.authorize)).rejects.toMatchObject({ code: 'not-available' })
   })
 

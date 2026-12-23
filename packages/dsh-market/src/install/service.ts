@@ -88,8 +88,7 @@ const DESKTOP_BUILT_IN_BUNDLES = new Set([
 ])
 /**
  * TokensCowork: the plugins the product ships built in (product.json builtinPackages, without the market itself).
- * The Installed view keeps listing them so their online updates still show, but never offers to switch one off or
- * remove it: without them there is no sign-in, no TokensAPI model, no product layer (0.7.x listed them read-only too).
+ * These ship with the app. Exclude them from both the Installed inventory and standalone package operations.
  * build/modules/market/product-builtins.test.mjs keeps this list equal to product.json.
  */
 export const PRODUCT_BUILTIN_BUNDLES: ReadonlySet<string> = new Set([
@@ -360,7 +359,17 @@ function safePackageName(value: unknown): value is string {
 }
 
 function marketManagedPackage(value: string): boolean {
-  return !BLOCKED_PRODUCT_PACKAGES.has(value)
+  return !BLOCKED_PRODUCT_PACKAGES.has(value) && !PRODUCT_BUILTIN_BUNDLES.has(value)
+}
+
+function communityPackage(name: string): boolean {
+  return !name.startsWith(OFFICIAL_SCOPE) && !DESKTOP_BUILT_IN_BUNDLES.has(name) && !PRODUCT_BUILTIN_BUNDLES.has(name)
+}
+
+/** Local eligibility only. An authorized catalog entry is still required before looking up a version. */
+export function canCheckUpdate(item: MarketInstallationView): item is MarketInstallationView & { readonly version: string } {
+  return item.installed && item.removable && stableExactVersion(item.version)
+    && safePackageName(item.packageName) && communityPackage(item.packageName)
 }
 
 function candidateKey(sourceRecordId: string, itemId: string): string {
@@ -472,8 +481,7 @@ function bundleKnown(bundle: BundleInfo): boolean {
 function marketListedBundle(bundle: BundleInfo): boolean {
   return !bundle.official
     && bundle.availability !== 'installation'
-    && !bundle.name.startsWith(OFFICIAL_SCOPE)
-    && !DESKTOP_BUILT_IN_BUNDLES.has(bundle.name)
+    && communityPackage(bundle.name)
     && (bundle.installed || bundle.enabled)
 }
 
@@ -484,7 +492,7 @@ function marketListedBundle(bundle: BundleInfo): boolean {
  */
 export function marketInstallationView(bundle: BundleInfo): MarketInstallationView | undefined {
   if (!marketListedBundle(bundle)) return undefined
-  const editable = bundle.readOnlyReason === undefined && !PRODUCT_BUILTIN_BUNDLES.has(bundle.name)
+  const editable = bundle.readOnlyReason === undefined
   return {
     kind: 'profile',
     packageName: bundle.name,
@@ -844,9 +852,7 @@ export class MarketInstallService {
     for (let offset = 0; offset < installations.length; offset += 4) {
       operationSignal.throwIfAborted()
       result.push(...await Promise.all(installations.slice(offset, offset + 4).map(async item => {
-        let current
-        try { current = this.updatableBundle(installations, item.packageName) }
-        catch { return { ...item, updateStatus: 'unavailable' as const } }
+        if (!canCheckUpdate(item)) return item
         const target = allowedPackages instanceof Map ? allowedPackages.get(item.packageName) : undefined
         if (target === undefined && !allowedPackages.has(item.packageName)) return { ...item, updateStatus: 'unavailable' as const }
         try {
@@ -854,7 +860,7 @@ export class MarketInstallService {
             ? { version: target.latestVersion }
             : await this.verifier.verify({ packageName: item.packageName, ...(target ?? {}) }, operationSignal)
           if (!stableExactVersion(latest.version)) throw new Error('invalid latest')
-          if (!gt(latest.version, current.version)) return { ...item, updateVersion: latest.version, updateStatus: 'current' as const }
+          if (!gt(latest.version, item.version)) return { ...item, updateVersion: latest.version, updateStatus: 'current' as const }
           // A newer version this Host refuses is not offered as an update; unknown stays available, the update re-checks.
           const issue = await this.lookupCompatibility({ packageName: item.packageName, packageRegistry: target?.packageRegistry ?? 'npm',
             ...(target?.itemId === undefined ? {} : { itemId: target.itemId }), latestVersion: latest.version }, profile)
@@ -1122,7 +1128,7 @@ export class MarketInstallService {
     catch { return undefined }
     const bundles = Array.isArray(manifest.dsh?.profile?.bundles) ? manifest.dsh.profile.bundles.filter(name => typeof name === 'string') : []
     const names = new Set([...Object.keys(manifest.dependencies ?? {}), ...bundles as string[]])
-    return [...names].filter(name => !name.startsWith(OFFICIAL_SCOPE) && !DESKTOP_BUILT_IN_BUNDLES.has(name)).sort()
+    return [...names].filter(communityPackage).sort()
   }
 
   private async readBundles(names?: readonly string[]): Promise<readonly BundleInfo[]> {

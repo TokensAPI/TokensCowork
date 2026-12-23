@@ -167,12 +167,33 @@ describe('official inventory projection', () => {
     }))).toMatchObject({ toggleable: true, error: 'incompatible-version' })
   })
 
-  it('keeps the product built-in plugins listed but never offers to switch them off or remove them (2026-12-14)', () => {
+  it('excludes product components even when the manager reports them as ordinary removable dependencies', () => {
     for (const name of PRODUCT_BUILTIN_BUNDLES) {
-      expect(marketInstallationView(bundle(name))).toMatchObject({ packageName: name, toggleable: false, removable: false })
+      expect(marketInstallationView(bundle(name))).toBeUndefined()
     }
     // A market-installed plugin keeps its actions.
     expect(marketInstallationView(bundle('@tokensapi/dsh-runzhou-report'))).toMatchObject({ toggleable: true, removable: true })
+  })
+
+  it('only asks the host for community plugins and protects the hidden components', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'market-builtins-'))
+    try {
+      const userPlugin = '@tokensapi/dsh-meeting-transcription'
+      const names = [...PRODUCT_BUILTIN_BUNDLES, userPlugin]
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({
+        dependencies: Object.fromEntries(names.map(name => [name, '1.0.0'])),
+        dsh: { profile: { bundles: names } },
+      }))
+      const official = manager(names.map(name => bundle(name)))
+      const service = new MarketInstallService(() => ({ name: 'desktop', dir }), official, { verify: vi.fn() })
+      const signal = new AbortController().signal
+      expect(await service.listInstallations(signal)).toMatchObject([{ packageName: userPlugin }])
+      expect(official.listNamedBundles).toHaveBeenCalledWith([userPlugin])
+      await expect(service.setEnabled('@tokensapi/dsh-login', false, signal)).rejects.toMatchObject({ code: 'invalid-request' })
+      await expect(service.previewUninstallPackage('@tokensapi/dsh-login', signal)).rejects.toMatchObject({ code: 'invalid-request' })
+      expect(official.setBundleEnabled).not.toHaveBeenCalled()
+      expect(official.removeBundle).not.toHaveBeenCalled()
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 
   it('lists neither official plugins nor Desktop built-in bundles', () => {
@@ -729,7 +750,7 @@ describe('cold Host: the market never lists every bundle (T0138)', () => {
         { packageName: '@tokensapi/dsh-connect' },
         { packageName: '@tokensapi/report' },
       ])
-      expect(profileManager.listNamedBundles.mock.calls.at(-1)?.[0]).toEqual(['@tokensapi/dsh-connect', '@tokensapi/report', 'tokens-dsh-web-search'])
+      expect(profileManager.listNamedBundles.mock.calls.at(-1)?.[0]).toEqual(['@tokensapi/dsh-connect', '@tokensapi/report'])
       // Every listing the market makes names its packages: the full listing is never used.
       expect(profileManager.listBundles).not.toHaveBeenCalled()
     } finally {

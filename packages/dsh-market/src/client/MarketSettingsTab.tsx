@@ -322,6 +322,11 @@ function mergeInstallablePages(
   }
 }
 
+// The Host also checks the exact version and catalog permissions before contacting a registry.
+function hasUpdateTargets(items: readonly MarketInstallationView[]): boolean {
+  return items.some(item => item.installed && item.removable && !!item.version)
+}
+
 export function MarketSurface({
   initialView = 'discover', readLocale, t, showHeader = true, onOpenPackage, onOpenPluginSettings,
 }: MarketSurfaceProps) {
@@ -534,13 +539,17 @@ export function MarketSurface({
       if (request.signal.aborted || installationsRequest.current !== request) return
       setInstallations(current => response.installations.map(item => {
         const known = current.find(old => old.packageName === item.packageName && old.version === item.version)
-        if (known?.updateStatus === undefined) return item
+        if (!item.installed || !item.removable || known?.updateStatus === undefined) return item
         return { ...item, updateStatus: known.updateStatus, ...(known.updateVersion === undefined ? {} : { updateVersion: known.updateVersion }),
           ...(known.updateIncompatible === undefined ? {} : { updateIncompatible: known.updateIncompatible }) }
       }))
       setInstallationsLoaded(true)
       setInstallationsUnavailable(false)
       if (!checkUpdates) return { installations: response.installations }
+      if (!hasUpdateTargets(response.installations)) {
+        updatesChecked.current = true
+        return { installations: response.installations }
+      }
       try {
         const updates = await readMarketInstallations(request.signal, true)
         if (request.signal.aborted || installationsRequest.current !== request) return
@@ -1727,7 +1736,8 @@ function InstalledView(props: {
           <Button
             variant="outline"
             size="sm"
-            disabled={props.loading || props.operationPending}
+            disabled={props.loading || props.operationPending ||
+              (!props.error && !props.toggleError && !hasUpdateTargets(props.installations))}
             icon={<IconRefreshOutlineRegular />}
             onClick={props.onRetry}
           >{props.loading ? props.t('checkingUpdates') : props.t('checkUpdates')}</Button>

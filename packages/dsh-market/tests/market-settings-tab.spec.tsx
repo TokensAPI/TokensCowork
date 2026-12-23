@@ -8,7 +8,7 @@ import type {
   MarketStateResponse,
 } from '../src/api-types.js'
 import type { CatalogSnapshot } from '../src/contracts/generated/catalog-snapshot.js'
-import { MarketSettingsTab, type MarketSettingsTabProps } from '../src/client/MarketSettingsTab.js'
+import { MarketSettingsTab, MarketSurface, type MarketSettingsTabProps } from '../src/client/MarketSettingsTab.js'
 import { MarketPage, type MarketPageProps } from '../src/client/MarketPage.js'
 
 /** The page as the sidebar row opens it: its first activation. */
@@ -652,7 +652,9 @@ describe('MarketSettingsTab', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => {
       expect(readMarketInstallable).not.toHaveBeenCalled()
-      expect(readMarketInstallations).toHaveBeenCalledTimes(4)
+      // The manager still reports an empty list pending restart. Only read local inventory on open and refresh.
+      expect(readMarketInstallations).toHaveBeenCalledTimes(2)
+      expect(readMarketInstallations).not.toHaveBeenCalledWith(expect.any(AbortSignal), true)
       expect(readMarketState).toHaveBeenCalledTimes(1)
       expect(readMarketCatalog).toHaveBeenCalledTimes(1)
     })
@@ -807,6 +809,7 @@ describe('MarketSettingsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: en.checkUpdates }))
     await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
     expect(screen.queryByRole('alert')).toBeNull()
+    expect(readMarketInstallations).not.toHaveBeenCalledWith(expect.any(AbortSignal), true)
   })
 
   it('shows detailed output and a terminal handoff after installation fails', async () => {
@@ -1604,7 +1607,7 @@ describe('product market update UI', () => {
     vi.mocked(readMarketState).mockResolvedValue(emptyState)
     vi.mocked(readMarketInstallations).mockResolvedValue({ installations: [
       { ...managed, updateStatus: 'failed' },
-      { ...managed, packageName: '@tokensapi/other', removable: false, updateStatus: 'unavailable' },
+      { ...managed, packageName: '@tokensapi/other', updateStatus: 'unavailable' },
     ] })
     render(<MarketSettingsTab {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: en.installed }))
@@ -2133,12 +2136,17 @@ describe('product Discover home and installed details', () => {
     vi.mocked(readMarketState).mockResolvedValue(enabledState)
     vi.mocked(readMarketCatalog).mockResolvedValue(catalogForSource(firstSource, []))
     vi.mocked(readMarketInstallations).mockResolvedValue({ installations: [] })
-    render(<MarketSettingsTab {...homeProps} />)
+    const openSettings = vi.fn()
+    render(<MarketSurface {...homeProps} onOpenPluginSettings={openSettings} />)
     expect(await screen.findByRole('heading', { name: en.noResults })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: en.noInstalled })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en.installed }))
     expect(await screen.findByRole('heading', { name: en.noInstalled })).toBeTruthy()
     expect(screen.getByText(en.noInstalledBody)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.checkUpdates })).toHaveProperty('disabled', true)
+    expect(readMarketInstallations).not.toHaveBeenCalledWith(expect.any(AbortSignal), true)
+    fireEvent.click(screen.getByRole('button', { name: en.builtinPluginSettings }))
+    expect(openSettings).toHaveBeenCalledOnce()
   })
 
   it('retains the local Installed list when catalog and update checks fail', async () => {

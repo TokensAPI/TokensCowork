@@ -44,7 +44,7 @@ import { MARKET_MEDIA_ASSET_REF_PATTERN } from '../media/ref.js'
 import { createRestrictedImageFetcher } from '../media/restricted-image.js'
 import { createMarketMediaService } from '../media/service.js'
 import { MarketInstallError, type MarketInstallService, type UpdateTarget } from '../install/service.js'
-import { describeUpdateCheckFailure } from '../install/service.js'
+import { canCheckUpdate, describeUpdateCheckFailure } from '../install/service.js'
 import { manualInstallHints } from '../install/manual.js'
 import type { MarketPluginNote } from '../api-types.js'
 
@@ -1258,7 +1258,8 @@ export function registerMarketRoutes(
         const stopWatching = abortOnDisconnect(req, res, controller)
         try {
           let installations = await install.listInstallations(signal)
-          if (new URL(req.url ?? '/', 'http://localhost').searchParams.get('updates') === '1') {
+          if (new URL(req.url ?? '/', 'http://localhost').searchParams.get('updates') === '1'
+            && installations.some(canCheckUpdate)) {
             // One bounded scan: a slow catalog degrades the badges, never the list.
             const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)])
             let phase: 'catalog scan' | 'version check' = 'catalog scan'
@@ -1267,8 +1268,8 @@ export function registerMarketRoutes(
               phase = 'version check'
               installations = await install.checkUpdates(installations, allowed, scanSignal)
             } catch (cause) {
-              try { ctx.logger.error(describeUpdateCheckFailure(installations.length + ' installed plugins', phase, cause)) } catch {}
-              installations = installations.map(item => ({ ...item, updateStatus: 'failed' as const }))
+              try { ctx.logger.error(describeUpdateCheckFailure(installations.filter(canCheckUpdate).length + ' installed plugins', phase, cause)) } catch {}
+              installations = installations.map(item => canCheckUpdate(item) ? { ...item, updateStatus: 'failed' as const } : item)
             }
           }
           if (!signal.aborted && !res.destroyed) sendJson(res, 200, { installations })
