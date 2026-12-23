@@ -250,7 +250,7 @@ describe('思考规则', () => {
     market(() => policy({ reasoningRules: [GLM, thinking({ id: 2, pattern: 'qwen3-max', efforts: { off: 'disabled', low: 'high', high: 'max', max: null }, note: '' })] }))
     const page = mountPage()
     await settle()
-    expect(page.findAll('section').map((section) => section.attributes('aria-label')).filter(Boolean)).toEqual(['规则', '思考规则', 'TokensAPI 模型'])
+    expect(page.findAll('section').map((section) => section.attributes('aria-label')).filter(Boolean)).toEqual(['模型偏好', '规则', '思考规则', 'TokensAPI 模型'])
     expect(page.find('section[aria-label="思考规则"] .card-title').text()).toBe('思考规则 · 全局')
     expect(page.find('.reasoning-hint').text()).toContain('没有命中的模型：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max（按 DeepSeek 文档）。')
     expect(reasoningRows(page)).toEqual(['glm-5.3*前缀', 'qwen3-max精确'])
@@ -326,5 +326,21 @@ describe('思考规则', () => {
     expect(cells[0]![5]).toBe('本组织')
     expect(select(page, 'glm-5.3* Off').props('modelValue')).toBe('omit')
     expect(selects(page).filter((item) => /^glm-5\.3\* /u.test(item.attributes('aria-label') ?? '') || item.find('[aria-label^="glm-5.3* "]').exists())).toHaveLength(4)
+  })
+})
+
+it('saves the default, ordering and initial effort together and excludes hidden models', async () => {
+  const { calls } = market(() => policy())
+  const page = mountPage()
+  await settle()
+  expect(page.find('#preferred-model').text()).not.toContain('claude-sonnet')
+  await page.find('#preferred-model').setValue('deepseek-v4')
+  await page.find('[aria-label="deepseek-v4 排序权重"]').setValue(80)
+  await page.find('[aria-label="deepseek-v4 默认思考强度"]').setValue('high')
+  await page.find('.save-preferences').trigger('click')
+  await settle()
+  expect(calls.find(call => call.method === 'PUT')).toEqual({
+    method: 'PUT', path: '/api/v1/model-policy/preferences', body: { organizationId: null,
+      preferences: { defaultModel: 'deepseek-v4', models: [{ id: 'deepseek-v4', priority: 80, defaultEffort: 'high' }] } },
   })
 })

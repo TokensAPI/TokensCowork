@@ -58,6 +58,7 @@ export const ACTIONS: Record<string, string> = {
   'plugin-release.disabled': '关闭插件灰度发布',
   'plugin-release.updated': '修改插件灰度版本',
   'model-rule.created': '新增模型规则',
+  'model-preferences.updated': '修改模型偏好',
   'model-rule.updated': '修改模型规则',
   'model-rule.deleted': '删除模型规则',
   'reasoning-rule.created': '新增思考规则',
