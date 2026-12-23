@@ -27,7 +27,7 @@ const resolve = (spec, node) => (node?.$ref ? node.$ref.slice(2).split('/').redu
 // A validator for exactly the JSON Schema subset this document uses. Zero dependencies is a rule
 // here, and a hand-rolled checker that refuses unknown keywords is safer than one that ignores them.
 const KNOWN = ['type', 'required', 'properties', 'items', 'enum', 'const', 'allOf', 'oneOf', 'description',
-  'examples', 'example', 'format', 'pattern', 'minimum', '$ref']
+  'examples', 'example', 'format', 'pattern', 'minimum', 'maximum', 'minLength', 'maxLength', 'maxItems', '$ref']
 
 function check(spec, schema, value, where, problems, strict = true) {
   const node = resolve(spec, schema)
@@ -60,6 +60,10 @@ function check(spec, schema, value, where, problems, strict = true) {
   if (types.length && !types.includes(actual) && !(types.includes('number') && actual === 'integer')) {
     problems.push(`${where}: documented as ${types.join('|')}, got ${actual}`)
   }
+  if (typeof value === 'string' && (value.length < node.minLength || value.length > node.maxLength ||
+      (node.pattern && !new RegExp(node.pattern, 'u').test(value)))) problems.push(where + ': invalid string')
+  if (typeof value === 'number' && (value < node.minimum || value > node.maximum)) problems.push(where + ': invalid range')
+  if (Array.isArray(value) && value.length > node.maxItems) problems.push(where + ': too many items')
   if (node.const !== undefined && value !== node.const) problems.push(`${where}: documented as const ${node.const}, got ${value}`)
   if (node.enum && !node.enum.includes(value)) problems.push(`${where}: '${value}' is outside the documented enum`)
   if (actual === 'array' && node.items) value.forEach((item, index) => check(spec, node.items, item, `${where}[${index}]`, problems))
@@ -155,7 +159,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 62)
+  assert.equal(paths.length, 63)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -169,7 +173,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 81)
+  assert.equal(checked, 82)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -367,6 +371,10 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['DELETE', '/app-releases/0.8.0', '/app-releases/{version}', 200],
     ['DELETE', '/app-releases/0.8.0', '/app-releases/{version}', 404],
     ['GET', '/model-policy', '/model-policy', 200],
+    ['PUT', '/model-policy/preferences', '/model-policy/preferences', 200, { organizationId: null, preferences: { defaultModel: 'auto', models: [{id: 'auto', priority: 8, defaultEffort: 'high'}] } }],
+    ['PUT', '/model-policy/preferences', '/model-policy/preferences', 403, { organizationId: 7, preferences: null }, tenant],
+    ['PUT', '/model-policy/preferences', '/model-policy/preferences', 400, { organizationId: null, preferences: {} }],
+    ['PUT', '/model-policy/preferences', '/model-policy/preferences', 404, { organizationId: 404, preferences: null }],
     ['GET', '/model-policy?organization=7', '/model-policy', 200],
     ['GET', '/model-policy?organization=404', '/model-policy', 404],
     ['GET', '/model-policy', '/model-policy', 403, undefined, tenant],

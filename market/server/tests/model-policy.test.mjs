@@ -89,7 +89,7 @@ test('GET /v1/model-policy: the seeded global rules, private for a minute per Ke
   assert.equal(response.headers.get('cache-control'), 'private, max-age=60')
   assert.equal(response.headers.get('vary'), 'Authorization')
   const body = await policy()
-  assert.deepEqual(Object.keys(body), ['schemaVersion', 'updatedAt', 'rules', 'reasoningRules'])
+  assert.deepEqual(Object.keys(body), ['schemaVersion', 'preferences', 'updatedAt', 'rules', 'reasoningRules'])
   assert.equal(body.schemaVersion, 1)
   assert.match(body.updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u)
   assert.deepEqual(await rules(), ['claude-*=hide', 'codex*=hide', 'gpt-*=hide'])
@@ -386,4 +386,31 @@ test('the TokensAPI model list: the Key it is handed, only to a TokensAPI site, 
   await assert.rejects(failing.listModels('sk-models'), error => error.code === 'HTTP_401')
   for (const bad of [null, {}, { data: {} }, { data: [{ id: '' }] }, { data: [{ name: 'x' }] }])
     assert.throws(() => parseModels(bad), error => error.code === 'INVALID_RESPONSE', JSON.stringify(bad))
+})
+
+test('model preferences use exact ids, scoped inheritance, reset and audited writes', async t => {
+  const { admin, policy, db, call } = fixture(t)
+  const path = '/model-policy/preferences'
+  const global = { defaultModel: 'auto', models: [{ id: 'auto', priority: 10, defaultEffort: 'high' }] }
+  const local = { defaultModel: 'qwen3-max', models: [{ id: 'qwen3-max', priority: 2, defaultEffort: 'off' }] }
+  const save = (organizationId, preferences) => admin(path, { organizationId, preferences }, 'PUT')
+  assert.equal((await call('/api/v1' + path, { method: 'PUT', data: { organizationId: null, preferences: global } })).status, 401)
+  assert.equal((await save(null, global)).status, 200)
+  assert.deepEqual((await policy('sk-seven')).preferences, global)
+  assert.equal((await save(7, local)).status, 200)
+  assert.deepEqual((await policy('sk-seven')).preferences, local)
+  assert.deepEqual((await policy('sk-eight')).preferences, global)
+  assert.equal((await (await admin('/model-policy?organization=7')).json()).inheritsPreferences, false)
+  assert.equal((await save(7, null)).status, 200)
+  assert.deepEqual((await policy('sk-seven')).preferences, global)
+  assert.equal((await save(99, local)).status, 404)
+  assert.equal((await save(null, { ...global, defaultModel: 'claude-hidden' })).status, 400)
+  for (const patch of [{ priority: -1 }, { priority: 0.5 }, { defaultEffort: 'xhigh' }, { id: 'a*' }, { id: 'text-embedding-v4' }]) {
+    assert.equal((await save(null, { ...global, models: [{ ...global.models[0], ...patch }] })).status, 400)
+  }
+  assert.equal((await save(null, { ...global, models: global.models.concat(global.models) })).status, 400)
+  assert.deepEqual((await policy()).preferences, global)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM model_preferences').get().n, 1)
+  assert.equal((await save(null, null)).status, 200)
+  assert.deepEqual((await policy()).preferences, { defaultModel: null, models: [] })
 })

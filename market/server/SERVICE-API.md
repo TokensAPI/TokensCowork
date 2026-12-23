@@ -534,6 +534,22 @@ releaseNotes: "<摘要>\n\n### ✨ 新功能\n- …"
 
 数据在迁移 016：`plugin_rollout_settings`（开关与基线）、`plugin_release_rollouts` / `plugin_release_rollout_orgs` / `plugin_release_rollout_users`（与应用的三张表同结构，多一列插件号）、`plugin_release_offers`。删除插件时一并删除。
 
+### 默认模型、排序与思考强度
+
+平台管理员在「模型 → 模型管理」编辑。管理接口 GET /api/v1/model-policy 返回 preferences 和 inheritsPreferences。PUT /api/v1/model-policy/preferences 按范围整体保存并记录审计。下例仅用于说明。
+
+```json
+{ "organizationId": null, "preferences": {
+  "defaultModel": "auto",
+  "models": [{ "id": "auto", "priority": 100, "defaultEffort": "high" }]
+} }
+```
+
+- organizationId 为空值时写全局。组织保存后独立使用整套偏好。preferences 传 null 则重置该范围，组织重新继承全局。
+- GET /v1/model-policy 在原有 schemaVersion 1 上增加合并后的 preferences。旧客户端忽略新字段。先应用 021 数据库迁移，再升级后台和客户端。
+- 按接口返回的完整模型 ID 匹配。priority 是 0–9999 的整数，降序，同权重维持原顺序。defaultEffort 取 off、low、high、max 或 null，未设时沿用客户端默认。已有手动档位优先。思考规则继续负责发送参数的换算。
+- 用户手动选定的可用模型优先。跟随时依次选后台默认、内置默认、首个可用对话模型。刷新失败保留原选择。
+
 ### 模型显示规则
 
 TokensCowork 里显示哪些 TokensAPI 模型，由后台「模型 → 模型管理」统一决定（T0142；与模型插件共用的约定见 `agent-hub/docs/model-policy-contract.md`）。

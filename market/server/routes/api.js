@@ -21,7 +21,7 @@ import { NOTES_BODY_LIMIT, listPluginNotes, getPluginNote, savePluginNote } from
 import { listPluginReleases, getPluginRelease, setPluginRollout, changePluginRelease, summarizePluginReleases } from '../services/plugin-releases.js'
 import { organizationRollouts, userRollouts } from '../services/subject-rollouts.js'
 import { modelPolicyView, createModelRule, changeModelRule, deleteModelRule, setModelsKey, clearModelsKey,
-  createReasoningRule, changeReasoningRule, deleteReasoningRule } from '../services/model-policy.js'
+  createReasoningRule, changeReasoningRule, deleteReasoningRule, saveModelPreferences } from '../services/model-policy.js'
 import { listAppReleases,getAppRelease, createAppRelease, changeAppRelease, deleteAppRelease, availableAppReleases, appReleaseInfos, appReleaseInfo } from '../services/app-releases.js'
 
 // The market's one management API, /api/v1. The console and TokensAPI's backend call the same
@@ -409,6 +409,10 @@ async function dispatch(request, env, url, principal) {
     if (!second) {
       methods(method, ['GET'])
       return modelPolicyView(env, url)
+    }
+    if (second === 'preferences' && !third) {
+      methods(method, ['PUT'])
+      return saveModelPreferences(env, await payload(request), actor)
     }
     // The Key the model list is read with (the console's; .env's MARKET_MODELS_API_KEY comes first).
     if (second === 'key' && !third) {

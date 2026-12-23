@@ -80,6 +80,7 @@ const ACTIONS = {
   // A model display rule (T0142), addressed by its scope and pattern: global:claude-* or org:7:gpt-5.
   // The note's text stays out; only whether the rule shows or hides.
   'model-rule.created': [MODEL_RULE, d => ({ visible: d.visible === true })],
+  'model-preferences.updated': [/^(?:global|org:[1-9][0-9]*)$/u, d => ({ reset: d.reset === true, count: Number.isInteger(d.count) ? d.count : 0 })],
   'model-rule.updated': [MODEL_RULE, d => ({ visible: d.visible === true })],
   'model-rule.deleted': [MODEL_RULE, d => ({ visible: d.visible === true })],
   // A reasoning rule (思考规则), addressed as a display rule is; the details are the four levels as
