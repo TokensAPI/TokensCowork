@@ -286,8 +286,15 @@ if ($PSCmdlet.ShouldProcess("$stage> pnpm run start:desktop", "启动 $productNa
   }
   Write-Host "==> 启动 $productName 开发版（关闭应用即退出脚本）" -ForegroundColor Cyan
   Push-Location $stage
-  pnpm run start:desktop
-  $code = $LASTEXITCODE
-  Pop-Location
+  # Node 和 Electron 输出 UTF-8，Windows PowerShell 5.1 的控制台可能仍是 GBK。
+  $previousEncoding = [Console]::OutputEncoding
+  try {
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    pnpm run start:desktop
+    $code = $LASTEXITCODE
+  } finally {
+    [Console]::OutputEncoding = $previousEncoding
+    Pop-Location
+  }
   exit $code
 }
