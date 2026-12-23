@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { root } from '../../pipeline/paths.mjs'
+import { restoredModelChoice } from './model-preferences.mjs'
 import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
 
 test('model and login overlays produce identical output for LF, CRLF and mixed checkouts', () => {
@@ -278,4 +279,59 @@ test('a concurrent catalog refresh cannot reject the login when an endpoint swit
   assert.deepEqual(catalogs, [[TOKENSAPI.baseURL + '/models', 'Bearer fixture']])
   assert.equal(state.baseURL, TOKENSAPI.baseURL)
   assert.equal((await api.modelManagerStatus(ctx, undefined, { refreshModels: false })).authenticated, true)
+})
+
+test('preferences follow the market, keep manual picks, refresh order and effort, and recover when hidden', async t => {
+  const { ctx, api, state, TOKENSAPI } = await loadManager(t)
+  const base = TOKENSAPI.mainModel
+  let route, saved = {}
+  state.settings = { update: async (ns, patch) => {
+    if (ns === 'llm-pi-ai') route = patch.providers.tokensapi
+    else saved = { ...saved, ...patch }
+  }, get: ns => ns === 'llm-pi-ai' && route ? { providers: { tokensapi: route } } : undefined }
+  let rules = []
+  let preferences = { defaultModel: 'auto', models: [
+    { id: 'auto', priority: 50, defaultEffort: 'high' }, { id: base, priority: 90, defaultEffort: 'low' },
+  ] }
+  const request = async url => String(url).endsWith('/model-policy')
+    ? Response.json({ schemaVersion: 1, rules, preferences })
+    : Response.json({ data: [base, 'auto', TOKENSAPI.visionModel].map(id => ({ id })) })
+  const refresh = () => api.modelManagerStatus(ctx, request, { forceModels: true })
+  assert.equal((await refresh()).mainModel, 'auto')
+  assert.equal(saved.modelChoice, 'policy')
+  assert.deepEqual(route.models.map(m => m.id), [base, 'auto', TOKENSAPI.visionModel])
+  assert.equal(route.models[1].defaultReasoning, 'high')
+  preferences.models[0].priority = 100
+  preferences.models[0].defaultEffort = 'max'
+  await refresh()
+  assert.equal(route.models[0].id, 'auto')
+  assert.equal(route.models[0].defaultReasoning, 'max')
+  preferences.defaultModel = base
+  assert.equal((await refresh()).mainModel, base)
+  await api.selectMainModel(ctx, { provider: TOKENSAPI.providerId, model: 'auto' }, request)
+  assert.equal(saved.modelChoice, 'manual')
+  preferences.defaultModel = TOKENSAPI.visionModel
+  assert.equal((await refresh()).mainModel, 'auto')
+  rules = [{ pattern: 'auto', visible: false }]
+  assert.equal((await refresh()).mainModel, TOKENSAPI.visionModel)
+  assert.equal(saved.modelChoice, 'policy')
+  preferences = { defaultModel: 'missing', models: [] }
+  assert.equal((await refresh()).mainModel, base)
+  assert.equal(route.models.some(m => m.defaultReasoning), false)
+  preferences = { defaultModel: 'auto', models: [{ id: base, priority: -1, defaultEffort: 'bad' }] }
+  rules = []
+  assert.equal((await refresh()).mainModel, base)
+  preferences = { defaultModel: 'auto', models: [] }
+  await api.setManagedModels(ctx, { mainModel: base, visionModel: TOKENSAPI.visionModel, modelChoice: 'manual' }, request)
+  assert.equal((await refresh()).mainModel, base)
+  await api.setManagedModels(ctx, { mainModel: 'auto', visionModel: TOKENSAPI.visionModel, modelChoice: 'policy' }, request)
+  assert.equal(saved.modelChoice, 'policy')
+  assert.equal((await refresh()).mainModel, 'auto')
+})
+
+test('legacy model choices are inferred once and explicit same-value manual choices survive restart', () => {
+  assert.equal(restoredModelChoice({}, 'stock', 'stock'), 'policy')
+  assert.equal(restoredModelChoice({}, 'other', 'stock'), 'manual')
+  assert.equal(restoredModelChoice({ modelChoice: 'manual' }, 'stock', 'stock'), 'manual')
+  assert.equal(restoredModelChoice({ modelChoice: 'policy' }, 'other', 'stock'), 'policy')
 })

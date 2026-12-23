@@ -33,7 +33,7 @@
       "D3": "侧栏显示账号有开发版截图记录。",
       "D4": "设置中保留 TokensAPI 账户管理。",
       "E1": "可见性由后台管理，接口切换会刷新列表并同步能力检测。",
-      "E2": "默认模型和图片直传路径已登记，实际可用性取决于接口。",
+      "E2": "已验证默认模型、排序、手动选择跨重启保留和恢复跟随。旧配置无来源标记时，以内置默认值推断跟随，其他按手选保留。",
       "E3": "不支持图片或拒收图片时可转述，视觉模型失败后重试。",
       "E4": "下线时回退默认模型，历史实测覆盖后台隐藏操作。",
       "E5": "本地已修。五种预设分别设置摘要上限，拦截 llm.stream 验证均为 32,768。",
@@ -45,7 +45,7 @@
       "E12": "部分｜四种预设通过网页抓取测试，极简没有此工具。设置菜单按产品提供方验证。官方付费搜索仍关闭。",
       "E13": "待验｜旧日志脱敏逻辑已变化，需验证真实错误码与密钥遮盖。",
       "E14": "上游接口与插件桥接已适配，具体插件范围见第 8 章。",
-      "E15": "本地已修。同名模型刷新会比较思考能力、可选档位与默认档位。保留四档与接口换算。",
+      "E15": "已验证未选档按模型默认值发送，手动档位优先。同名目录刷新会比较默认档与可选档。",
       "F1": "原生右键菜单，覆盖会话操作。",
       "F2": "产品提供永久删除及确认，子会话和附件按删除语义处理。",
       "F3": "待验｜本地契约用例有记录，真实组织上传及非组织对照待验收。",
@@ -561,21 +561,22 @@
             {
               "id": "M2",
               "kind": "product",
-              "title": "默认模型是 deepseek-v4.1-flash",
+              "title": "默认模型与排序可由后台配置",
               "requirements": [
                 "E2"
               ],
               "upstream": "新用户默认 DeepSeek 官方模型。",
-              "ours": "新用户默认 deepseek-v4.1-flash（TokensAPI，能直接看图）。",
+              "ours": "平台管理员可为全局或指定组织设置默认模型与排序权重。用户主动选择优先，设置页可恢复跟随。未设置或不可用时先尝试 deepseek-v4.1-flash，再选首个可用对话模型。",
               "why": "新用户没有 DeepSeek 官方 Key。",
-              "ifUpstream": "产品决定；默认模型下线或换代时修改。",
+              "ifUpstream": "保留用户的主动选择。新模型列表移除所选模型时需用最新偏好回退。",
               "refs": [
-                "config.tokens-model-manager.agent-default-model"
+                "config.tokens-model-manager.agent-default-model",
+                "plugins.model-endpoint"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "内置模型插件设置默认模型。",
-                "evidence": "截图 02-home 两边都是 deepseek-v4.1-flash。"
+                "how": "市场后台 → 模型 → 模型管理 → 默认模型与排序。权重高的在前，同权重保留目录原顺序。刷新模型列表时应用。",
+                "evidence": "离线市场后台保存后核对公开接口，模型插件验证手动选择、跟随、隐藏回退和同名目录刷新。未部署线上。"
               }
             },
             {
@@ -777,22 +778,23 @@
             {
               "id": "M13",
               "kind": "product",
-              "title": "思考强度每个模型都是 Off / Low / High / Max 四档，默认 Off",
+              "title": "思考强度有四档，可逐个模型配置默认档",
               "requirements": [
                 "E15"
               ],
               "upstream": "官方只给 DeepSeek 模型 Off / Low / High / Max 四档，默认 High（deepseek-harness/packages/llm/llm-deepseek/src/model-info.ts:11-40、:92-99）；模型和思考强度在同一个菜单里分两行（packages/client/ui-model-selection/src/client/ModelSelect.tsx）。",
-              "ours": "所有受管主模型在同一菜单显示四档，默认 Off。Chat Completions 默认关闭时发送 thinking disabled，其他三档发送 low、high、max。市场规则可按模型换算，例如 GLM 5.3 关闭时按低发送。Responses 线路默认把最高档映射为 xhigh。",
+              "ours": "每个模型可在后台设默认档，未设置时默认 Off。用户已选的会话档位优先。Chat Completions 默认关闭时发送 thinking disabled，其他三档发送 low、high、max。市场规则可按模型换算，例如 GLM 5.3 关闭时按低发送。Responses 线路默认把最高档映射为 xhigh。",
               "why": "用户 2026-12-22：「我们的需要默认off」「我肯定要设计一致呀 不能每个模型都是不同的选型」「默认规则就按照文档来啊」。文档：https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/",
               "ifUpstream": "上游给所有线路统一四档且允许改默认档时，只保留后台规则。",
               "refs": [
                 "plugin.tokens-model-manager",
-                "plugins.model-endpoint"
+                "plugins.model-endpoint",
+                "plugins.model-default-effort"
               ],
               "implementation": {
                 "status": "implemented",
                 "how": "更新客户端目录比较逻辑，同一编号与名称也会检查 reasoning 中的默认值和可选项。",
-                "evidence": "用同名 auto 模型分别测试默认档、选项、能力出现和消失。相同能力继续复用。保留原有会话选择，未实测重启或线上换算。"
+                "evidence": "隔离宿主实测 auto High、手选模型重启保留、恢复跟随后切到 glm-5.3 Low。模拟请求验证未指定档位与显式关闭，未调用线上模型。"
               }
             }
           ]
@@ -2411,7 +2413,7 @@
       "where": "输入框右下的模型按钮",
       "text": "输入框菜单分别选择模型与思考强度。团队协作由独立组件提供。",
       "suggest": "核对四档请求及切换后的会话状态。",
-      "decision": "保留，默认关闭思考，见 [[M13]]。"
+      "decision": "保留，未配置默认档时关闭思考，见 [[M13]]。"
     },
     {
       "id": "X3",

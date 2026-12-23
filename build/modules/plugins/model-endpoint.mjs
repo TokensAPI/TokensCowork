@@ -1,3 +1,4 @@
+import { applyPreferences } from './model-preferences.mjs'
 import { replaceOnce, requireText } from '../../pipeline/anchors.mjs'
 
 // 插入固定版本模型插件的宿主模块。只调整模型请求，不改变账号凭据的验证地址。
@@ -257,5 +258,5 @@ ${entry}
   ui('models.every((model, i) => model?.id === otherModels[i]?.id && model?.name === otherModels[i]?.name)',
     `models.every((model, i) => model?.id === otherModels[i]?.id && model?.name === otherModels[i]?.name &&
             JSON.stringify(model?.reasoning) === JSON.stringify(otherModels[i]?.reasoning))`)
-  return { host, client }
+  return applyPreferences(host, client)
 }
