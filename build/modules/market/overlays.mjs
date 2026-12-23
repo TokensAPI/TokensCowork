@@ -24,7 +24,7 @@ export const MARKET_PANEL_ID = 'tokenscowork-market'
 
 /**
  * 插件页不列出的 bundle：市场自身（它是侧栏「插件」的独立页面）、官方实验性「自定义插件索引」市场、
- * 依赖 DeepSeek 服务的官方附加包，加「powered by dsh」徽章的 DSH 徽章技能。
+ * 云端朗读，以及加「powered by dsh」徽章的 DSH 徽章技能。
  */
 export function hiddenBundles(source, product) {
   return insertAfter(source, 'export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([\n',
@@ -32,10 +32,7 @@ export function hiddenBundles(source, product) {
     + '  // and the experimental custom-index market have no card of their own.\n'
     + `  '${product.officialBase.market.package}',\n`
     + "  '@deepseek-ai/dsh-experimental-plugin-market-bundle',\n"
-    + '  // TokensCowork: official extras that run on DeepSeek services (DeepSeek account / cloud speech, the official connectors); the product reaches models through TokensAPI only, as in 0.7.x.\n'
-    + "  '@deepseek-ai/dsh-experimental-voice-input-bundle',\n"
     + "  '@deepseek-ai/dsh-read-aloud-bundle',\n"
-    + "  '@deepseek-ai/dsh-client-ui-connectors',\n"
     + '  // TokensCowork: the badge skill makes the agent stamp 「powered by dsh」 on documents and PRs (upstream branding).\n'
     + "  '@deepseek-ai/dsh-experimental-badge-skill-bundle',\n"
     + "  '@deepseek-ai/dsh-skill-badge',\n",
@@ -244,8 +241,8 @@ export default [
     kind: 'customization',
     files: { lists: 'packages/util/official-bundles/src/plugin-manager.ts' },
     apply: ({ lists }, { product }) => ({ lists: hiddenBundles(lists, product) }),
-    why: '只留一个「插件」：市场是侧栏「插件」自己的页面，不再在官方列表里单独成卡片（也就不能在那里被停用）；官方实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）关闭且不可开启；rc.3 的 Computer Use 已移入 web-app，保留默认开启；会给产出加「powered by dsh」徽章的 DSH 徽章技能隐藏（2026-12-13 自测）。',
-    retireWhen: '不删除：产品只从自己的市场装插件。',
+    why: '侧栏统一进入产品市场，官方列表隐藏市场自身、自定义索引市场、云端朗读和徽章技能。本地语音与自定义 MCP 保留可选入口。',
+    retireWhen: '调整官方插件可见性时逐项复核本地能力、云端依赖和安装来源。',
   },
   {
     id: 'market.plugins-page-sidebar-entry',

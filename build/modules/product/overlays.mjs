@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { AnchorError, insertAfter, replaceOnce, requireOnce, requireText } from '../../pipeline/anchors.mjs'
 import { builtinPackageDirs, builtinPackages, PRODUCT_PACKAGES } from '../../pipeline/paths.mjs'
+import { localFeatures } from './local-features.mjs'
 
 const desktop = 'apps/desktop'
 const builder = `${desktop}/scripts/electron-builder-config.mjs`
@@ -217,6 +218,7 @@ const removeImports = spec => [
 ].reduce((text, line) => replaceOnce(text, line, '', 'channel test imports'), spec)
 
 export default [
+  ...localFeatures,
   {
     id: 'product.package-identity',
     phase: 'prepare',

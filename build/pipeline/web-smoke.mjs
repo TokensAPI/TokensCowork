@@ -323,7 +323,7 @@ async function brandFlow() {
 }
 
 /**
- * 设置默认显示「远程连接」，继续隐藏「个性化推荐」。
+ * 设置显示远程连接、界面创建和文件导入，保留对官方插件推荐的限制。
  */
 async function parityFlow() {
   await page.keyboard.press('Escape')
@@ -337,7 +337,8 @@ async function parityFlow() {
   const opened = settings.includes('通用设置')
   log('settings opened', opened)
   log('remote connection settings section', opened && settings.includes('远程连接'))
-  log('no personalized recommendations setting', opened && !/个性化推荐|个性化需求/u.test(settings))
+  log('interface creation without official recommendations', opened && settings.includes('AI 创建个性化界面') && !settings.includes('个性化推荐'))
+  log('chat archive import', opened && settings.includes('导入 DeepSeek 会话'))
   await shot('08-settings-general')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
@@ -362,8 +363,8 @@ async function webSearchFlow() {
 
 /**
  * 插件市场（T0125 / T0135）：与 0.7 一致，侧栏只有一个「插件」，点开就是市场自己的「社区插件市场」页（发现 / 已安装 /
- * 来源），每次打开都是「发现」；官方插件页只从设置「插件管理」进入：没有「添加插件」、没有官方实验性市场与 DeepSeek
- * 服务类附加包、没有 Computer Use，内置插件与产品层的开关锁定 → 带 Key 的受限插件 → 0.7 迁移提示一键重装
+ * 来源），每次打开都是「发现」。从「已安装」进入内置插件设置，检查本地语音、自定义 MCP 和市场入口。
+ * 内置插件与产品层的开关锁定 → 带 Key 的受限插件 → 0.7 迁移提示一键重装
  * （夹具迁移记录）→ 连接中心「可更新 → 更新」。
  */
 async function marketFlow() {
@@ -380,20 +381,14 @@ async function marketFlow() {
   log('sidebar "插件" is the market page, on Discover', onDiscover && (await text()).includes('社区插件市场'))
   log('the market page has its own Installed and Sources views', await visible(pill('已安装'), 5_000) && await visible(pill('来源'), 5_000))
 
-  // 官方插件页：设置「插件管理」进入。
-  const more = page.getByText(/^(?:···\s*)?更多$/u).last()
-  if (await visible(more, 10_000)) await more.click()
-  const settingsItem = page.getByRole('menuitem', { name: /设置/u }).first()
-  if (await visible(settingsItem, 5_000)) await settingsItem.click()
-  const manage = page.getByText('插件管理', { exact: true }).first()
-  if (await visible(manage, 10_000)) await manage.click()
-  await page.waitForTimeout(4000)
+  await pill('已安装').click()
+  await pill('内置插件设置').click()
+  await page.getByText('本地语音输入', { exact: true }).first().waitFor({ timeout: 30_000 })
   const installedText = await text()
-  log('Settings 「插件管理」 opens the official Plugins page', installedText.includes('安装、启用和配置插件'))
+  log('Installed opens built-in plugin settings', installedText.includes('安装、启用和配置插件'))
   log('no experimental custom-index market on the Plugins page', !/自定义插件索引|Custom plugin indexes/u.test(installedText))
-  log('no DeepSeek-service extras or Computer Use on the Plugins page (voice input, read aloud, connectors, chat import)',
-    !/语音输入|语音朗读|连接器|DeepSeek 对话|登录 DeepSeek|Computer Use|电脑操控/u.test(installedText),
-    installedText.match(/.{0,20}(?:语音输入|语音朗读|连接器|登录 DeepSeek|Computer Use|电脑操控).{0,20}/u)?.[0] ?? '')
+  log('local speech and custom MCP available', installedText.includes('本地语音输入') && installedText.includes('自定义 MCP'))
+  log('no cloud read-aloud or official connector catalog', !/语音朗读|朗读回答|官方连接器|登录 DeepSeek/u.test(installedText))
   const addButtons = await page.getByRole('button', { name: /添加插件|选择添加插件方式|Choose how to add a plugin/u }).count()
   log('the official Plugins page offers no "添加插件"', addButtons === 0, addButtons)
   log('built-in plugin settings stay reachable there', installedText.includes('内置插件配置'))

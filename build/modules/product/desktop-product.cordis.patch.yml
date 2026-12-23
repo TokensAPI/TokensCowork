@@ -45,11 +45,6 @@
 - id: client-ui-plugin-recommendations
   disabled: true
 
-# rc.3 mounts chat import directly in web-app. Keep its Settings entry and
-# upload route disabled even though there is no longer a separate bundle card.
-- id: deepseek-chat-import
-  disabled: true
-
 # DeepSeek account settings and the "sign in to DeepSeek" prompt
 - id: ui-settings-account
   disabled: true
@@ -100,21 +95,6 @@
   disabled: true
 
 - id: llm-deepseek-account
-  disabled: true
-
-# "Personalized recommendations" (个性化推荐) cards under answers and their
-# Settings switch: the two recommenders (pages built for "your DSH needs",
-# official plugins) and the card host. 0.7.x had none.
-- id: action-cards
-  disabled: true
-
-- id: client-ui-action-cards
-  disabled: true
-
-- id: creation-recommendations
-  disabled: true
-
-- id: client-ui-creation-recommendations
   disabled: true
 
 # DeepSeek Search / Fetch API providers and their option on the Web search and

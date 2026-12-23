@@ -151,8 +151,20 @@ export function verifyPackage({ output, target, version, product = readProduct()
   }
   check('remote connection available', asar.has(bundlePatch) && !disabled.includes('remote-connection')
     && asar.has('dsh/node_modules/@deepseek-ai/dsh-client-remote-connection/package.json'))
+  const dsh = 'dsh/node_modules/@deepseek-ai/dsh-'
+  for (const row of ['plugin-recommendations', 'client-ui-plugin-recommendations', 'ui-settings-account']) {
+    check(`official service stays disabled: ${row}`, disabled.includes(row))
+  }
+  for (const row of ['action-cards', 'client-ui-action-cards', 'creation-recommendations', 'client-ui-creation-recommendations', 'deepseek-chat-import']) {
+    check(`local feature available: ${row}`, !disabled.includes(row) && asar.has(dsh + row + '/package.json'))
+  }
+  const voice = dsh + 'experimental-voice-input-bundle/cordis.patch.yml'
+  const speech = asar.has(voice) ? asar.read(voice).toString('utf8') : ''
+  check('voice input is local only', speech.includes('defaultProvider: sensevoice-local')
+    && !/speech-to-text-deepseek|deepseek-asr/u.test(speech))
+  check('MCP settings available', asar.has(dsh + 'client-ui-connectors/package.json'))
   for (const preset of ['standard', 'chat', 'minimal', 'ptc', 'cordis']) {
-    const path = `dsh/node_modules/@deepseek-ai/dsh-web-app/presets/${preset}.patch.yml`
+    const path = dsh + `web-app/presets/${preset}.patch.yml`
     const text = asar.has(path) ? asar.read(path).toString('utf8') : ''
     check(`preset identity and summary limit: ${preset}`, text.includes('TokensCowork')
       && /name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens: 32768\b/u.test(text))
