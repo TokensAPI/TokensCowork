@@ -23,6 +23,20 @@ test('model and login overlays produce identical output for LF, CRLF and mixed c
   assert.equal(syncLoginKey(login), syncLoginKey(lf(login)))
 })
 
+test('same-name model refresh replaces stale reasoning choices and keeps unchanged groups', () => {
+  const read = file => readFileSync(join(root, 'plugins/tokens_DshModelManager_code/dsh', file), 'utf8')
+  const { client } = routeModelRequests({ host: read('index.js'), client: read('client.js') })
+  const source = client.slice(client.indexOf('    function sameDisplayCatalog('), client.indexOf('    // directory.select is wrapped below'))
+  const same = new Function(source + '\nreturn sameDisplayCatalog')()
+  const catalog = reasoning => [{ id: 'tokensapi', models: [{ id: 'auto', name: 'auto', reasoning }] }]
+  const low = { defaultEffort: 'low', efforts: [{ id: 'low', name: 'Low' }] }
+  assert.ok(same(catalog(low), catalog(structuredClone(low))))
+  for (const next of [undefined, { ...low, defaultEffort: 'high' }, { ...low, efforts: [{ id: 'max', name: 'Max' }] }]) {
+    assert.equal(same(catalog(low), catalog(next)), false)
+    assert.equal(same(catalog(next), catalog(low)), false)
+  }
+})
+
 async function loadManager(t, storedKeys) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-endpoint-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

@@ -253,5 +253,9 @@ ${entry}
     '              return Promise.resolve(synchronizeMainSelection(selection.model, selection.provider))\n' +
     '                .then(() => notePair[1](t.modelsSaved))'
   ui(saved, '              endpointDraft[1](null)\n' + saved)
+  // 同一模型的能力会随线路或后台配置变化。目录复用也要比较默认档和每档的显示信息。
+  ui('models.every((model, i) => model?.id === otherModels[i]?.id && model?.name === otherModels[i]?.name)',
+    `models.every((model, i) => model?.id === otherModels[i]?.id && model?.name === otherModels[i]?.name &&
+            JSON.stringify(model?.reasoning) === JSON.stringify(otherModels[i]?.reasoning))`)
   return { host, client }
 }
