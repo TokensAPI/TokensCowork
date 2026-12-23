@@ -151,6 +151,12 @@ export function verifyPackage({ output, target, version, product = readProduct()
   }
   check('remote connection available', asar.has(bundlePatch) && !disabled.includes('remote-connection')
     && asar.has('dsh/node_modules/@deepseek-ai/dsh-client-remote-connection/package.json'))
+  for (const preset of ['standard', 'chat', 'minimal', 'ptc', 'cordis']) {
+    const path = `dsh/node_modules/@deepseek-ai/dsh-web-app/presets/${preset}.patch.yml`
+    const text = asar.has(path) ? asar.read(path).toString('utf8') : ''
+    check(`preset identity and summary limit: ${preset}`, text.includes('TokensCowork')
+      && /name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens: 32768\b/u.test(text))
+  }
   const main = asar.read('lib/main.js').toString('utf8')
   check('main bundles the built-in list', builtinPackages(product).every(pkg => main.includes(pkg)))
   check('main keeps the official Harness home (~/.dsh)', !main.includes('tokensCoworkDefaultHome') && !main.includes('migrateLegacyHome'))

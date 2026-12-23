@@ -115,6 +115,20 @@ export function packagedHostOutput({ main, host }) {
 
 export default [
   {
+    id: 'runtime.preset-compaction-limit',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: Object.fromEntries(['standard', 'chat', 'minimal', 'ptc', 'cordis']
+      .map(name => [name, `packages/bundle/web-app/presets/${name}.patch.yml`])),
+    apply: inputs => Object.fromEntries(Object.entries(inputs).map(([name, source]) => {
+      const anchor = "                name: '@deepseek-ai/dsh-compaction-basic'\n"
+      return [name, replaceOnce(source, anchor, anchor + '                config:\n                  maxTokens: 32768\n', name)]
+    })),
+    why: '五种会话预设独立创建摘要压缩器，宿主的输出上限不会传入。每个预设都限制摘要最多输出 32,768 个 token。',
+    retireWhen: '预设压缩器继承宿主上限后，复测五种摘要请求再移除。',
+  },
+  {
     id: 'runtime.packaged-host-output',
     phase: 'prepare',
     upstream: ['harness'],
