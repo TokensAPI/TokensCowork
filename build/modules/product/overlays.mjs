@@ -426,6 +426,38 @@ ${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').m
     retireWhen: '产品需要自己的协议（如 tokenscowork://）时改为注册该协议。',
   },
   {
+    id: 'product.remote-connection',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'customization',
+    files: {
+      client: 'packages/client/remote-connection/src/client/index.ts',
+      spec: 'packages/client/remote-connection/tests/apply.client.spec.ts',
+    },
+    apply: ({ client, spec }) => ({
+      client: replaceOnce(client, "  if ('dshDesktop' in globalThis) return\n", '', 'Desktop remote connection settings'),
+      spec: replaceOnce(spec, `  it('keeps the Remote mounted without registering settings or polling in Desktop', async () => {
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1 })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const call = vi.fn<ConnectionHandle['rpc']['call']>()
+    const { ctx, slots } = await bench(call)
+    expect(slots.entries('settings.section')).toHaveLength(0)
+    expect(slots.entries('shell.overlay')).toHaveLength(0)
+    expect(call).not.toHaveBeenCalled()`, `  it('shows Desktop settings without granting pairing access or creating an invitation', async () => {
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1 })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const call = vi.fn<ConnectionHandle['rpc']['call']>(async () => ({
+      ok: true, value: { url: 'http://127.0.0.1:5432/', availability: 'unreachable-host', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 60_000 },
+    }))
+    const { ctx, slots } = await bench(call, undefined, false)
+    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['remote-connection'])
+    expect(slots.entries('shell.overlay').map(entry => entry.options.id)).toEqual(['remote-connection-copy'])
+    await vi.waitFor(() => { expect(call.mock.calls.map(([, endpoint]) => endpoint)).toEqual(['remoteConnection/status']) })`, 'Desktop remote connection test'),
+    }),
+    why: '桌面端默认显示「远程连接」，沿用现有登录和配对权限。主机仍只监听本机地址。',
+    retireWhen: '上游桌面端默认显示同一入口且保留配对鉴权时，移除覆盖并复测本机地址限制。',
+  },
+  {
     id: 'product.bundle',
     phase: 'prepare',
     upstream: ['product'],

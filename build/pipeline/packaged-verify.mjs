@@ -145,10 +145,12 @@ export function verifyPackage({ output, target, version, product = readProduct()
   checks.push(...checkBuiltinCompatibility(product, pkg =>
     JSON.parse(asar.read(`dsh/node_modules/${pkg}/package.json`).toString('utf8'))))
   const bundlePatch = `dsh/node_modules/${product.officialBase.productBundle.package}/cordis.patch.yml`
-  const disabled = asar.has(bundlePatch) ? [...asar.read(bundlePatch).toString('utf8').matchAll(/^- id: (\S+)\n {2}disabled: true$/gmu)].map(m => m[1]) : []
-  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'repeat-tool-reminder', 'llm-deepseek', 'llm-deepseek-account', 'remote-connection']) {
+  const disabled = asar.has(bundlePatch) ? [...asar.read(bundlePatch).toString('utf8').matchAll(/^- id: (\S+)\r?\n {2}disabled: true$/gmu)].map(m => m[1]) : []
+  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'repeat-tool-reminder', 'llm-deepseek', 'llm-deepseek-account']) {
     check(`service row disabled: ${row}`, disabled.includes(row))
   }
+  check('remote connection available', asar.has(bundlePatch) && !disabled.includes('remote-connection')
+    && asar.has('dsh/node_modules/@deepseek-ai/dsh-client-remote-connection/package.json'))
   const main = asar.read('lib/main.js').toString('utf8')
   check('main bundles the built-in list', builtinPackages(product).every(pkg => main.includes(pkg)))
   check('main keeps the official Harness home (~/.dsh)', !main.includes('tokensCoworkDefaultHome') && !main.includes('migrateLegacyHome'))

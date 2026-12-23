@@ -323,7 +323,7 @@ async function brandFlow() {
 }
 
 /**
- * 0.7 对齐（T0132）：设置里没有「远程连接」、没有「个性化推荐」；模型清单只有 TokensAPI 一组（没有官方 DeepSeek 提供方）。
+ * 设置默认显示「远程连接」，继续隐藏「个性化推荐」。
  */
 async function parityFlow() {
   await page.keyboard.press('Escape')
@@ -336,7 +336,7 @@ async function parityFlow() {
   const settings = await text()
   const opened = settings.includes('通用设置')
   log('settings opened', opened)
-  log('no remote connection settings section', opened && !settings.includes('远程连接'))
+  log('remote connection settings section', opened && settings.includes('远程连接'))
   log('no personalized recommendations setting', opened && !/个性化推荐|个性化需求/u.test(settings))
   await shot('08-settings-general')
   await page.keyboard.press('Escape')
