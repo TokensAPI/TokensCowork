@@ -111,7 +111,8 @@ const touch = (env, organizationId, at) => env.MARKET_DB.prepare(
  */
 export async function publicModelPolicy(request, env) {
   const overridden = await env.MARKET_DB.prepare(`SELECT 1 AS hit FROM model_policy_rules WHERE organization_id IS NOT NULL
-    UNION ALL SELECT 1 AS hit FROM model_reasoning_rules WHERE organization_id IS NOT NULL LIMIT 1`).first()
+    UNION ALL SELECT 1 AS hit FROM model_reasoning_rules WHERE organization_id IS NOT NULL
+    UNION ALL SELECT 1 AS hit FROM model_preferences WHERE organization_id IS NOT NULL LIMIT 1`).first()
   const organizationId = overridden ? await callerOrganization(request, env) : null
   const [global, overrides, reasoning, reasoningOverrides, at] = await Promise.all([
     scopeRules(env, null), organizationId ? scopeRules(env, organizationId) : [],
@@ -119,6 +120,7 @@ export async function publicModelPolicy(request, env) {
   ])
   return {
     schemaVersion: 1,
+    preferences: (await modelPreferences(env, organizationId)).preferences,
     updatedAt: new Date(at).toISOString(),
     rules: mergeRules(global, overrides).map(rule => ({ pattern: rule.pattern, visible: rule.visible })),
     reasoningRules: mergeRules(reasoning, reasoningOverrides).map(rule => ({ pattern: rule.pattern, efforts: rule.efforts })),
@@ -279,6 +281,7 @@ export async function modelPolicyView(env, url) {
   const merged = mergeRules(rules, overrides)
   return {
     organizationId, organizationName: organization?.name ?? null,
+    ...await modelPreferences(env, organizationId),
     updatedAt: at, rules, overrides, reasoningRules, reasoningOverrides, key: keyView(env, current),
     models: {
       available: models.ids !== null, message: models.message,
@@ -430,6 +433,53 @@ export async function deleteReasoningRule(env, segment, actor) {
     env.MARKET_DB.prepare('DELETE FROM model_reasoning_rules WHERE id=?').bind(rule.id),
     touch(env, rule.organizationId, at),
     ...auditStatements(env, 'reasoning-rule.deleted', auditTarget(rule), { efforts: rule.efforts }, actor),
+  ])
+  return { ok: true }
+}
+
+// An organization can replace the whole selection or reset it to inherit.
+// Use complete endpoint IDs here. Prefixes are for visibility and wire mappings only.
+async function modelPreferences(env, organizationId) {
+  const row = await env.MARKET_DB.prepare(
+    'SELECT preferences, organization_id FROM model_preferences WHERE organization_id IS NULL OR organization_id=? ORDER BY organization_id DESC LIMIT 1',
+  ).bind(organizationId ?? 0).first()
+  return {
+    preferences: row ? JSON.parse(row.preferences) : { defaultModel: null, models: [] },
+    inheritsPreferences: organizationId !== null && row?.organization_id !== organizationId,
+  }
+}
+
+export async function saveModelPreferences(env, data, actor) {
+  const org = data?.organizationId
+  if (org !== null && (!Number.isSafeInteger(org) || !validOrganizationId(org))) throw invalid('组织无效')
+  if (org !== null) await organizationRow(env, org)
+  const value = data.preferences
+  const at = Date.now()
+  const statements = [env.MARKET_DB.prepare('DELETE FROM model_preferences WHERE ifnull(organization_id,0)=?').bind(org ?? 0)]
+  if (value !== null) {
+    if (!Array.isArray(value?.models) || value.models.length > 1000) throw invalid('最多设置 1000 个模型')
+    const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_.:/-]{1,256}$/u.test(id) && !!modelName(id) && !pluginHiddenKind(id)
+    const seen = new Set()
+    const models = value.models.map(row => {
+      if (!validId(row?.id) || seen.has(row.id)) throw invalid('模型名称无效或重复')
+      seen.add(row.id)
+      if (!Number.isInteger(row.priority) || row.priority < 0 || row.priority > 9999) throw invalid('排序权重应为 0 至 9999 的整数')
+      if (![null, 'off', 'low', 'high', 'max'].includes(row.defaultEffort)) throw invalid('默认思考强度无效')
+      return { id: row.id, priority: row.priority, defaultEffort: row.defaultEffort }
+    })
+    const { defaultModel } = value
+    if (defaultModel !== null) {
+      const rules = mergeRules(await scopeRules(env, null), org ? await scopeRules(env, org) : [])
+      if (!validId(defaultModel) || decidingRule(rules, defaultModel)?.visible === false) throw invalid('默认模型必须是可见的对话模型')
+    }
+    statements.push(env.MARKET_DB.prepare(
+      'INSERT INTO model_preferences(organization_id,preferences,updated_at,updated_by) VALUES(?,?,?,?)',
+    ).bind(org, JSON.stringify({ defaultModel, models }), at, updatedBy(actor)))
+  }
+  await env.MARKET_DB.batch([
+    ...statements, touch(env, org, at),
+    ...auditStatements(env, 'model-preferences.updated', org ? 'org:' + org : 'global',
+      { reset: value === null, defaultModel: value?.defaultModel ?? null, count: value?.models.length ?? 0 }, actor),
   ])
   return { ok: true }
 }
