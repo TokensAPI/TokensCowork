@@ -155,6 +155,29 @@ test('never a downgrade or the same version; of several, the highest the caller 
   assert.deepEqual((await update('version=0.8.0-rc.1')).json, { version: '0.8.0' })
 })
 
+test('0.5 / TokensHarness installations step through 0.7.x: below 0.7.0 nothing from 0.8.0 on', async t => {
+  const { update, release } = fixture(t)
+  await release('0.7.18', { status: 'full' })
+  await release('0.7.25', { status: 'rolling', percent: 0, early: [7] })
+  await release('0.8.0', { status: 'full' })
+  await release('0.9.0', { status: 'full' })
+  // A 0.5 installation gets the newest 0.7.x it qualifies for, on a manual check too, never 0.8 or later.
+  assert.deepEqual((await update('version=0.5.30')).json, { version: '0.7.18' })
+  assert.deepEqual((await update('version=0.5.30&manual=1')).json, { version: '0.7.18' })
+  assert.deepEqual((await update('version=0.6.2', { key: 'sk-seven' })).json, { version: '0.7.25' })
+  assert.deepEqual((await update('version=0.7.0-rc.1')).json, { version: '0.7.18' })
+  // From 0.7.0 on, the rule is the usual one.
+  assert.deepEqual((await update('version=0.7.0')).json, { version: '0.9.0' })
+  assert.deepEqual((await update('version=0.7.19')).json, { version: '0.9.0' })
+})
+
+test('a 0.5 installation with no 0.7.x left to take is offered nothing rather than 0.8', async t => {
+  const { update, release } = fixture(t)
+  await release('0.8.0', { status: 'full' })
+  assert.deepEqual((await update('version=0.5.30')).json, { version: null })
+  assert.deepEqual((await update('version=0.7.19')).json, { version: '0.8.0' })
+})
+
 test('a held organization still gets a lower version it is not held from', async t => {
   const { update, release } = fixture(t)
   await release('0.8.0', { status: 'full' })
