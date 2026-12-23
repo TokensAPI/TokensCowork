@@ -152,6 +152,21 @@ describe('catalog compatibility marks', () => {
 })
 
 describe('install and update keep refusing an incompatible target', () => {
+  it('uses the desktop host installation method only after a verified preview', async () => {
+    const official = manager()
+    const installProductBundle = vi.fn(official.installBundle.getMockImplementation()!)
+    const service = new MarketInstallService(profile, { ...official, installProductBundle }, verifier(), { checkCompatibility: check })
+    service.observeCatalog(snapshot())
+    const preview = await service.previewInstall('source-1', 'connect', signal())
+    expect(installProductBundle).not.toHaveBeenCalled()
+    await service.executePreview(preview.intent, signal())
+    expect(installProductBundle).toHaveBeenCalledExactlyOnceWith('@tokensapi/connect@0.4.0', {
+      enabled: true, saveExact: true, registry: 'https://registry.npmjs.org/',
+    })
+    expect(official.installBundle).not.toHaveBeenCalled()
+    service.dispose()
+  })
+
   it('refuses the install preview for an incompatible item and installs a compatible one', async () => {
     const official = manager()
     const service = new MarketInstallService(profile, official, verifier(), { checkCompatibility: check })

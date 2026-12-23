@@ -126,6 +126,8 @@ export interface MarketPluginManager {
   listNamedBundles?(names: readonly string[]): Promise<readonly BundleInfo[]>
   listPlugins(): Promise<readonly PluginInfo[]>
   installBundle(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>
+  /** TokensCowork Host only. Stock DSH has just the ordinary manager method. */
+  installProductBundle?(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult>
   removeBundle(name: string): Promise<ChangeResult>
 }
@@ -781,7 +783,7 @@ export class MarketInstallService {
       // bundle it installed and selected but judged before its rows activated is
       // given the same activation grace as a toggle.
       const result = await this.runChange(
-        () => this.withProductNpmrc(() => this.manager.installBundle(target, { enabled: true, saveExact: true, registry: NPM_REGISTRY })),
+        () => this.installVerified(target, true),
         'The plugin could not be installed.',
         failed => failed.bundle === undefined ? Promise.resolve(false) : this.awaitActivation(failed.bundle, true, failed, operationSignal),
       )
@@ -916,7 +918,7 @@ export class MarketInstallService {
         'The plugin could not be removed, so the update did not start and nothing changed.',
       )
       const result = await this.runChange(
-        () => this.withProductNpmrc(() => this.manager.installBundle(`${intent.packageName}@${intent.version}`, { enabled: intent.enabled, saveExact: true, registry: NPM_REGISTRY })),
+        () => this.installVerified(`${intent.packageName}@${intent.version}`, intent.enabled),
         'The previous version was removed, but the new one could not be installed. Install the plugin again from the plugin market.',
         failed => failed.bundle === undefined
           ? Promise.resolve(false)
@@ -1049,6 +1051,12 @@ export class MarketInstallService {
     catch { return }
     if (issue === undefined) return
     throw new MarketInstallError('incompatible-version', describeCompatibilityIssue(packageName, issue), JSON.stringify(issue))
+  }
+
+  /** Only called after consuming a verified install/update preview. Never retry a refused installation. */
+  private installVerified(target: string, enabled: boolean): Promise<ChangeResult> {
+    const install = this.manager.installProductBundle ?? this.manager.installBundle
+    return this.withProductNpmrc(() => install.call(this.manager, target, { enabled, saveExact: true, registry: NPM_REGISTRY }))
   }
 
   /** TokensCowork: one cached compatibility answer for the version the Registry offers now. */

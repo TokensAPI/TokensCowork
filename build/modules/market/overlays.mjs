@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { insertAfter, replaceOnce } from '../../pipeline/anchors.mjs'
 import { builtinPackages, PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
+import { installPolicy } from './install-policy.mjs'
 
 const assets = resolve(import.meta.dirname, 'assets')
 const asset = name => readFileSync(resolve(assets, name), 'utf8')
@@ -196,6 +197,7 @@ export function mainRestartChannel(source) {
 }
 
 export default [
+  installPolicy,
   {
     id: 'market.package',
     phase: 'prepare',
