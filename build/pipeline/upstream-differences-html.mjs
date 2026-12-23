@@ -6,6 +6,8 @@
  * 附录 A 登记明细 · 附录 B 构建与打包适配 · 附录 C 按需求查。
  * ==================================================================== */
 
+import { capabilityStates, capabilityKinds } from './desktop-capabilities.mjs'
+
 export const categoryNames = { code: '改了上游代码（覆盖）', config: '改了上游配置（补丁行与固定版本）', plugin: '内置插件' }
 const pointKindNames = { product: '产品决定', workaround: '绕开上游问题' }
 const appendixNumbers = { code: 'A.1', config: 'A.2', plugin: 'A.3' }
@@ -158,8 +160,12 @@ function implementationText(vs) {
   return parts.join('')
 }
 
-function renderPoint(point, byId) {
+const nativeAnchor = group => 'native-' + group.kind + '-' + group.items[0]
+
+function renderPoint(point, byId, capabilities) {
   const data = pointData(point, byId)
+  const nativeLinks = (capabilities?.groups ?? []).filter(group => group.links.includes(point.id))
+    .map(group => `<a href="#${escapeHtml(nativeAnchor(group))}">${escapeHtml(group.title)}</a>`)
   const tags = [
     statusTag(point.implementation.status),
     `<span class="tag kind-${point.kind}">${pointKindNames[point.kind]}</span>`,
@@ -180,6 +186,7 @@ function renderPoint(point, byId) {
     `<div class="tags">${tags.join('')}</div>`,
     `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
     `<div class="row implementation"><dt>当前状态</dt><dd>${implementationText(point.implementation)}</dd></div>`,
+    nativeLinks.length ? `<div class="row"><dt>原生能力</dt><dd>${nativeLinks.join(' · ')}</dd></div>` : '',
     `<div class="row impl"><dt>实现</dt><dd>${refList(point.refs, byId, point.implementation?.elsewhere)}</dd></div></dl>`,
     '</article>',
   ].join('\n')
@@ -235,6 +242,7 @@ ${marks.map(([mark, meaning, action]) => `<tr><td class="mark">${mark}</td><td>$
 ]
 
 const checklist = [
+  '<p>先从<a href="#native">DSH 原生能力反查</a>核对新增的配置行、预设、官方包和入口。核对组合包与预设的同名行，再查客户端注册、授权和实际请求。将结果写入 <code>build/modules/desktop-capabilities.json</code> 并更新对应的差异点。</p>',
   '<div class="callout"><p>升级 deepseek-harness 子模块（<code>product.json</code> 的 <code>harness</code>）或内置插件 pin 时，按顺序做完，不跳步。目的有两个：找出<strong>上游已经实现、可以删掉</strong>的差异，以及找出<strong>会把上游新功能盖住</strong>、或<strong>上游新增了需要用户定</strong>的功能。</p></div>',
   `<ol class="steps">${steps.map(step => `<li><h3>${step.title}</h3>${step.body}</li>`).join('\n')}</ol>`,
   '<h3>新增差异时必须登记</h3>',
@@ -438,6 +446,19 @@ a.pref{font-family:var(--mono);font-size:.92em;font-weight:600}
 .notice p{margin:0}
 .howto{background:var(--accent-soft);border-radius:8px;padding:var(--s3) var(--s4);margin:var(--s4) 0;font-size:14px}
 .howto p{margin:0 0 var(--s1)}.howto p:last-child{margin:0}
+.native-tabs,.native-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.native-tabs{margin:16px 0}
+.native-tabs [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.entry.native-item{padding:16px 0;break-inside:avoid}
+.native-heading strong{font-size:16px}
+.native-item p{margin:6px 0;color:var(--text-2)}
+.native-item summary,#native>details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.native-item code{font-size:12px;overflow-wrap:anywhere;white-space:normal}
+.native-item .pref{margin-left:4px}
+.native-intro th[scope=row]{min-width:8em}
+
+.native-intro h3{scroll-margin-top:100px}
+.filtering .native-tabs,.filtering .native-intro{display:none}
 table.rows{table-layout:fixed}
 table.rows col.c-what{width:44%}table.rows col.c-if{width:34%}
 table.rows td.links a,table.log td.links a,.chaptable td.links a{font-family:var(--mono);font-size:12px;margin-right:6px;overflow-wrap:anywhere}
@@ -543,6 +564,13 @@ function clientScript() {
   all('.toc [data-toc]').forEach(function (item) { tocItems[item.getAttribute('data-toc')] = item })
   entries.forEach(function (entry) { entry._text = entry.textContent.toLowerCase() })
   var filtering = false
+  var nativeFilter = '', nativeTabs = all('[data-native-filter]')
+  nativeTabs.forEach(function (button) {
+    button.addEventListener('click', function () {
+      nativeFilter = button.getAttribute('data-native-filter')
+      apply()
+    })
+  })
   function setCounts(id, value) { all('[data-count-for="' + id + '"]').forEach(function (el) { el.textContent = value }) }
   function describe(words, wanted) {
     var parts = []
@@ -555,8 +583,13 @@ function clientScript() {
     var words = q.value.toLowerCase().split(/\s+/).filter(Boolean)
     var wanted = flags.filter(function (flag) { return flag.checked }).map(function (flag) { return flag.getAttribute('data-flag') })
     var active = Boolean(words.length || wanted.length || req.value), shown = 0
+    if (active) nativeFilter = ''
+    nativeTabs.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-native-filter') === nativeFilter))
+    })
     entries.forEach(function (entry) {
       var ok = (!req.value || (' ' + entry.getAttribute('data-req') + ' ').indexOf(' ' + req.value + ' ') >= 0)
+        && (!nativeFilter || !entry.hasAttribute('data-native') || entry.getAttribute('data-native') === nativeFilter)
         && wanted.every(function (flag) { return (' ' + entry.getAttribute('data-flags') + ' ').indexOf(' ' + flag + ' ') >= 0 })
         && words.every(function (word) { return entry._text.indexOf(word) >= 0 })
       entry.hidden = !ok
@@ -591,6 +624,7 @@ function clientScript() {
     locate()
   }
   function reset() {
+    nativeFilter = ''
     q.value = ''
     req.value = ''
     flags.forEach(function (flag) { flag.checked = false })
@@ -719,7 +753,59 @@ function tocItem({ id, number, label, count, children, className = '', entry = f
 }
 
 /** 把事实渲染为完整的 HTML 页面（\n 换行，结尾一个换行）。 */
-export function renderDifferencesHtml({ entries, features, catalogue, groups, upstream }) {
+function renderCapabilities({ groups, presets, featureAccess }, points) {
+  const pointMap = new Map(points.map(p => [p.id, p]))
+  const count = kind => groups.filter(g => g.kind === kind).reduce((total, g) => total + g.items.length, 0)
+  const styles = { gap: 'missing', check: 'pending', hidden: 'deferred', changed: 'upstream', kept: 'implemented',
+    fixed: 'implemented', partial: 'pending', verified: 'implemented' }
+  const reviewed = groups.filter(group => group.result)
+  const fixed = groups.filter(group => group.status === 'fixed')
+  const jump = group => `<a href="#${escapeHtml(nativeAnchor(group))}">${escapeHtml(group.title)}</a>`
+  const tabs = [['', '全部'], ...Object.entries(capabilityStates)].map(([status, label]) => {
+    const size = groups.filter(group => !status || group.status === status).length
+    return size ? `<button class="btn" type="button" data-native-filter="${status}" aria-pressed="${!status}">${label} · ${size}</button>` : ''
+  })
+  return [
+    '<section id="native" class="chapter" data-section="native" data-toc-target>',
+    '<h2>DSH 原生能力反查 <span class="pill" data-count-for="native"></span></h2>',
+    '<div class="native-intro">',
+    `<p class="lead">从官方桌面端出发，逐项查找产品中的对应入口、依赖和限制。共 ${groups.length} 组，覆盖 ${count('rows')} 个不同配置编号、${count('packages')} 个官方包及 ${count('desktop')} 个桌面壳文件。</p>`,
+    `<div class="howto"><p><b>本地源码已修</b>　${fixed.map(jump).join(' · ')}。改动尚未发布。</p><p>Windows 预发布包用于对照。验证使用工作区覆盖与隔离配置。<a href="#native-results">查看逐项结果</a> · <a href="#native-hidden">功能入口与使用限制</a></p></div>`,
+    `<h3 id="native-results">本轮验证 · ${reviewed.length} 项</h3>`,
+    '<p class="note">点击功能名查看测试条件和剩余限制。组件通过只覆盖所列场景。</p>',
+    '<div class="tablewrap"><table class="vstable"><thead><tr><th>功能</th><th>结果</th><th>发现</th></tr></thead><tbody>',
+    ...reviewed.map(g => `<tr><th scope="row">${jump(g)}</th><td class="st"><span class="tag st st-${styles[g.status]}">${capabilityStates[g.status]}</span></td><td>${escapeHtml(g.result)}</td></tr>`),
+    '</tbody></table></div>',
+    '<h3 id="native-hidden">功能入口与使用限制</h3>',
+    '<p class="note">四项能力已在本地源码中恢复。可选插件按需启用。隔离测试没有访问真实麦克风、运行在线模型或导入用户的历史会话。</p>',
+    '<div class="tablewrap"><table class="vstable"><thead><tr><th>功能</th><th>状态</th><th>入口</th><th>使用限制</th></tr></thead><tbody>',
+    ...featureAccess.map(row => `<tr><th scope="row">${escapeHtml(row.title)}</th><td class="st">${escapeHtml(row.state)}</td><td>${escapeHtml(row.entry)}</td><td>${escapeHtml(row.scope)}</td></tr>`),
+    '</tbody></table></div>',
+    '<h3>全部原生能力</h3><p class="note">保留登记表示组件仍在配置或源码中。可按状态筛选，展开依据查看上游标识，点击编号查看产品实现。</p>',
+    '<details><summary>当前模式有哪些工具？查看五种预设</summary>',
+    '<p class="note">对照 web-app/presets 的默认声明，列出代表性能力。用户配置和已安装插件会改变实际工具列表。</p>',
+    '<div class="tablewrap"><table class="vstable"><thead><tr><th>预设</th><th>代表性能力</th><th>容易误判的限制</th></tr></thead><tbody>',
+    ...presets.map(p => `<tr><th>${escapeHtml(p.title)} <code>${escapeHtml(p.id)}</code></th><td>${escapeHtml(p.tools)}</td><td>${escapeHtml(p.limit)}</td></tr>`),
+    '</tbody></table></div></details>',
+    '<details><summary>为什么有的官方插件找不到？</summary><p>19 个随包可选项里，产品额外隐藏 3 项，包括朗读、自定义索引市场和徽章技能。上游自身另有 5 项默认不展示，其余 11 项保留可选登记。两个外部子智能体和七个官方连接器的下载入口受市场策略限制。</p></details>',
+    '<details><summary>核对范围与证据来源</summary><p>以固定版本的 <code>deepseek-harness</code> 为基准。读取 <code>packages/bundle/base</code>、<code>packages/bundle/web-app</code> 和 <code>apps/desktop-host</code> 的组合配置，含 Computer Use 和五种预设。配置编号跨文件去重，重复出现不表示同一作用域。另核对 <code>packages/util/official-bundles/src</code> 的随包、按需、连接器及隐藏清单，抽查 <code>apps/desktop/src</code>。对照产品补丁、内置插件和覆盖登记。</p><p>不含独立 CLI、SDK、ACP、无界面模式或用户后装插件。此表不能证明所有菜单、键盘操作或外部服务均已真机验收。</p></details>',
+    '</div>',
+    `<div class="native-tabs" role="group" aria-label="按原生能力状态筛选">${tabs.join('')}</div>`,
+    ...groups.map(group => {
+      const { kind, status, title, note, links, items } = group
+      const related = links.map(id => pointMap.get(id))
+      const requirements = [...new Set(related.flatMap(p => p.requirements ?? []))].join(' ')
+      const refs = related.map(p => `<a class="pref" href="#${p.id}" title="${escapeHtml(p.title)}">${p.id}</a>`).join(' ')
+      const evidence = items.map(item => `<code>${escapeHtml(kind === 'packages' ? '@deepseek-ai/dsh-' + item : item)}</code>`).join(' ')
+      return `<article class="entry native-item" id="${escapeHtml(nativeAnchor(group))}" data-native="${status}" data-req="${requirements}" data-flags="">
+<div class="native-heading"><span class="tag st st-${styles[status] ?? 'other'}">${capabilityStates[status]}</span><strong>${escapeHtml(title)}</strong>${refs}</div>
+<p>${inline(note)}</p><details><summary>${capabilityKinds[kind]} · ${items.length} 项依据</summary>${group.evidence ? `<p>核对范围　${escapeHtml(group.evidence)}</p>` : ''}${evidence}</details></article>`
+    }),
+    '</section>',
+  ]
+}
+
+export function renderDifferencesHtml({ entries, features, catalogue, groups, upstream, capabilities }) {
   const byId = new Map(entries.map(entry => [entry.id, entry]))
   const by = category => entries.filter(entry => entry.category === category)
   const grouped = Object.fromEntries(Object.keys(categoryNames).map(category => [category, groupedEntries(entries, groups, category)]))
@@ -749,6 +835,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   /* 目录 */
   const toc = [
     tocItem({ id: 'overview', number: 1, label: '概览' }),
+    ...(capabilities ? [tocItem({ id: 'native', label: 'DSH 原生能力反查', count: capabilities.groups.length })] : []),
     ...chapters.map(chapter => tocItem({
       id: chapter.id,
       number: chapter.number,
@@ -808,6 +895,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   const overview = [
     '<section class="chapter" id="overview" data-plain data-toc-target>',
     `<h1>TokensCowork ${escapeHtml(upstream.version)} · 与上游的差异</h1>`,
+    ...(capabilities ? [`<div class="notice"><p><a href="#native"><b>DSH 原生能力反查 →</b></a>　${capabilities.groups.filter(g => g.status === 'fixed').length + ' 项源码修复 · ' + capabilities.groups.filter(g => g.status === 'partial').length + ' 项部分验证'}</p></div>`] : []),
     `<div class="howto"><b><a href="#requirements">${usedRequirements.length} 项需求</a> · <a href="#compare">${points.length} 个差异点</a> · <a href="#gaps">查看差异缺口</a></b>
     <p>先看下列需求编号，点击查看限制与依据。未列出的条目有实现或历史记录，不能视为当前版本真机验收通过。一个差异点可支撑多项需求，各项验证范围单独记录。</p>
     <ul>${reviewGroups.join('')}</ul></div>`,
@@ -884,6 +972,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
     '<div class="filter-status" id="filter-status" hidden><span id="filter-text"></span><span class="spacer"></span><button class="linkish" type="button" data-reset>清除筛选</button></div>',
     '<p class="empty" id="none" hidden>没有符合筛选条件的差异。</p>',
     ...overview,
+    ...(capabilities ? renderCapabilities(capabilities, points) : []),
   ]
 
   /* 按功能分章 */
@@ -899,7 +988,7 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
         `<section class="group" id="${escapeHtml(section.id)}" data-toc-target>`,
         `<p class="eyebrow"><a href="#${escapeHtml(chapter.id)}">${chapter.number} ${escapeHtml(chapter.title)}</a> ›</p>`,
         `<h3><span class="secnum">${chapter.number}.${index + 1}</span>${escapeHtml(section.title)} <span class="pill" data-count-for="${escapeHtml(section.id)}">${section.points.length}</span></h3>`,
-        ...section.points.map(point => renderPoint(point, byId)),
+        ...section.points.map(point => renderPoint(point, byId, capabilities)),
         '</section>',
       )
     })

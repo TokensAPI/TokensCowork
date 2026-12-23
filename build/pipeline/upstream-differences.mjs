@@ -18,6 +18,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadOverlays, modules } from './overlay-engine.mjs'
 import { renderDifferencesHtml } from './upstream-differences-html.mjs'
+import { validateCapabilities } from './desktop-capabilities.mjs'
 
 const root = resolve(import.meta.dirname, '..', '..')
 export const docsPath = 'docs/upstream-differences.html'
@@ -390,6 +391,8 @@ export async function collectDifferences(base = root) {
   for (const entry of entries) if (entry.category === 'config' && entry.group === '产品 bundle' && !isText(entry.why)) errors.push(`${bundlePatchPath}: ${entry.id.slice('config.bundle.'.length)} 上方没有注释——写明为什么改这一行`)
   const features = readJson(base, featuresPath)
   errors.push(...validateFeatures(features, ids, catalogue))
+  const capabilities = readJson(base, 'build/modules/desktop-capabilities.json')
+  errors.push(...validateCapabilities(capabilities, product, features, entries))
   const owners = pointsByEntry(features)
   for (const entry of entries) {
     entry.points = owners.get(entry.id) ?? []
@@ -397,6 +400,7 @@ export async function collectDifferences(base = root) {
   }
   return {
     entries,
+    capabilities,
     features,
     catalogue,
     errors,

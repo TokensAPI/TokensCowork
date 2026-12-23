@@ -1,19 +1,19 @@
 {
   "note": "以 requirements.json 为产品需求基准。每个功能点用 requirements 关联需求，implementation 记录当前实现、验证范围与缺口。上游升级时在原编号下更新，按需增补或退役，不复制历史版本的对照表。",
   "audit": {
-    "ticket": "0.8.6 · b1d5dc3",
-    "date": "2026-12-21",
-    "method": "按产品需求逐项核对当前功能、上游实现、构建脚本和验收记录。历史测试注明适用版本，当前行为以各项实现说明为准。",
+    "ticket": "0.8.7 · 本地工作区",
+    "date": "2026-12-23",
+    "method": "已发布的 Windows 0.8.7 预发布包（0cc7386）用于对照。以下修复来自本地工作区，在固定版 DSH 上隔离验证，未重新打包或发布。",
     "review": {
       "A1": "品牌覆盖涉及主窗口、安装器与 Computer Use 授权提示。",
       "A2": "构建覆盖图标和安装器资源，含托盘与程序坞。",
       "A3": "启动页和侧栏替换品牌，应用版本取自产品配置。",
       "A4": "状态文案覆盖中英文思考提示。",
-      "A5": "人设与提示词去掉上游自称，模型输出仍受服务端影响。",
+      "A5": "本地已补齐聊天与极简预设。五种预设组装出的系统提示词均包含产品身份。",
       "A6": "官方推荐、账号页和反馈入口按产品配置隐藏。",
       "A7": "产品登录网关替代上游首次启动向导。",
       "A8": "按产品配置关闭上游采集和远程策略，组织日志另见 F3。",
-      "A9": "已关闭远程连接入口，本机 Computer Use 单独授权。",
+      "A9": "本地已恢复桌面入口。配对权限和本机监听未放宽，跨设备连接未实测。",
       "B1": "Windows 旧版覆盖安装有演练记录，需区别于应用内升级。",
       "B2": "卸载保留数据有安装演练依据。",
       "B3": "发布流程检查签名、公证和 DMG，续接另见 B4。",
@@ -24,7 +24,7 @@
       "B9": "平台打包及验收脚本按架构执行，历史改动见附录 B。",
       "B10": "产品随包运行时与 Office 转换有构建检查，超时策略见 T7。",
       "C1": "直接使用 ~/.dsh，不再复制副本；官方会就地升级会话格式，升级后不能回退 0.7（用户 2026-12-22 决定与官方一致）。",
-      "C2": "待验｜改回 ~/.dsh 后旧 profile 留在原处，由官方宿主决定是否沿用，需确认第三方插件设置是否保留。",
+      "C2": "部分｜隔离配置下启停插件后自定义配置仍在。未逐个升级真实用户插件。",
       "C3": "部分｜不再写迁移记录，市场的旧插件重装提示不会出现。2026-12-22 开发版实测：~/.dsh 里的润洲报告 0.3.37 能加载，连接中心 2.10.2 因要求 DSH 低于 0.3.0 没有加载，需要在市场重装适配版本。",
       "C4": "缺口｜老客户端跳过必要过渡版本的保护规则仍在独立分支，旧索引需单独验证。",
       "C5": "与官方桌面端相同，直接用 ~/.dsh，不再单独隔离（用户 2026-12-22）。",
@@ -36,20 +36,21 @@
       "E2": "默认模型和图片直传路径已登记，实际可用性取决于接口。",
       "E3": "不支持图片或拒收图片时可转述，视觉模型失败后重试。",
       "E4": "下线时回退默认模型，历史实测覆盖后台隐藏操作。",
-      "E5": "模型未声明时按 256K，回答上限 32K，历史 1M 误用已处理。",
+      "E5": "本地已修。五种预设分别设置摘要上限，拦截 llm.stream 验证均为 32,768。",
       "E6": "通过模型请求钩子添加会话标识，有宿主探针记录。",
       "E7": "拒绝空摘要及短确认、拒答式结果，保留历史。",
       "E9": "采用上游流式工具参数解析，原有覆盖退役。",
       "E10": "沿用系统代理适配，市场实测慢的原因见 G8。",
       "E11": "工具重复提醒与硬阻断由护栏处理，另有文本循环保护。",
-      "E12": "由联网搜索插件实现多引擎回退，平台服务按授权使用。",
+      "E12": "部分｜四种预设通过网页抓取测试，极简没有此工具。设置菜单按产品提供方验证。官方付费搜索仍关闭。",
       "E13": "待验｜旧日志脱敏逻辑已变化，需验证真实错误码与密钥遮盖。",
       "E14": "上游接口与插件桥接已适配，具体插件范围见第 8 章。",
-      "E15": "插件 0.2.37 已发布，请求体已在真实宿主截到；后台思考规则已上线并在线读到。",
+      "E15": "本地已修。同名模型刷新会比较思考能力、可选档位与默认档位。保留四档与接口换算。",
       "F1": "原生右键菜单，覆盖会话操作。",
       "F2": "产品提供永久删除及确认，子会话和附件按删除语义处理。",
       "F3": "待验｜本地契约用例有记录，真实组织上传及非组织对照待验收。",
       "F4": "待验｜需用旧任务副本验证按时触发并回到原会话。",
+      "F5": "已通过临时工作区 ZIP 导入、非所有者拒绝、取消及账号路由缺失测试。",
       "G1": "固定产品来源，按账号查询授权目录。",
       "G2": "私有源和版本选择由市场处理，临时配置按操作清理。",
       "G3": "发现卡片按安装状态及兼容性展示操作。",
@@ -64,7 +65,7 @@
       "G12": "市场提示采用产品名称。",
       "G13": "有旧版网页更新与卸载冒烟记录。",
       "G14": "侧栏打开市场发现页，设置入口指向同一市场。",
-      "G15": "隐藏上游多源手动安装入口，主入口为产品市场。",
+      "G15": "本地已修。公开安装和更新入口提前拒绝，市场使用经校验的宿主路径。已验证拒绝不会先卸载旧包。",
       "G16": "产品插件更新走市场，内置设置首次打开仍可能慢。",
       "G17": "部分｜市场服务有部署测试。桌面市场套件由 build.mjs check 运行，桌面发版流程未显式调用这一步。",
       "H1": "指向产品更新源，更新附件由 GitHub 提供。",
@@ -79,6 +80,9 @@
       "I2": "待验｜面板接口有适配，截图未证明 /tokens-skills 在 rc.3 可调用。",
       "I4": "状态动画由界面插件提供，本次未做 CPU 基准测试。",
       "I5": "启动对账优先保留较新的内置插件版本。",
+      "I6": "可选开启。只注册 SenseVoice，未用真实麦克风听写。",
+      "I7": "可选开启。管理和导入测试使用临时配置，官方连接器下载仍关闭。",
+      "I8": "通用设置可控制创建建议，创建、取消和移除使用隔离测试。未调用在线模型。",
       "J1": "部分｜plugin-gate.json 仅列连接中心、会议转写、插件检查和渐进工具，未覆盖全部市场插件。桌面发版未强制完整契约及功能回归。",
       "J2": "发布工作流执行覆盖体检，定位失配锚点。脚本见 build/build.mjs doctor。",
       "J3": "0.8 源码目录的 scripts/dev-desktop.ps1 有沙箱和插件回归开关。日常启动脚本使用本地预发布版。",
@@ -91,7 +95,7 @@
       "id": "branding",
       "prefix": "UI",
       "title": "品牌与界面",
-      "summary": "看不到 DeepSeek 字样与标志，产品图标与主题，首次启动不走官方向导，官方推荐与遥测都关掉",
+      "summary": "品牌与主题、五种预设身份、登录向导、远程连接与官方服务。",
       "intro": "新底座的品牌改动分三处：壳与安装器里的文案、图标（brand 模块的覆盖）；DeepSeek 自己的服务行（遥测、反馈、账户、推荐、品牌插件）由产品 bundle 用补丁关掉，不改上游源码；侧栏和首页标志仍由 Tokens Cowork UI 插件提供。",
       "sections": [
         {
@@ -101,13 +105,13 @@
             {
               "id": "UI1",
               "kind": "product",
-              "title": "应用里看不到 DeepSeek 字样",
+              "title": "产品品牌与各预设的身份提示",
               "requirements": [
                 "A1",
                 "A5"
               ],
               "upstream": "应用名、窗口标题、菜单、关于、托盘、安装器与卸载器（8 种语言）、exe 公司名、插件页安全提示、自动电脑操作的实时预览、首次使用与授权说明和模型的自我介绍都写 DeepSeek Harness / DSH / DeepSeek。",
-              "ours": "这些地方全部写 TokensCowork；exe 的公司名与安装登记的发布者是 TokensAPI；系统提示词不带 DeepSeek Harness 身份行，persona 写产品名，面向 harness 开发者的上下文关闭。",
+              "ours": "产品外壳、安装器与五种预设使用 TokensCowork 身份。聊天与极简预设的修复仅在本地工作区。",
               "why": "产品用自己的品牌。",
               "ifUpstream": "产品决定。上游新增带品牌的文案时补进 brand.shell-text；system-prompt 行的配置结构变了时改产品 bundle。",
               "refs": [
@@ -121,8 +125,8 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "覆盖（brand.shell-text / brand.client-title / product.*）+ 产品 bundle（system-prompt、harness-dev-context）。",
-                "evidence": "截图 01-login / 02-home 无 DeepSeek 字样；CI 演练安装包核对「exe 元数据不含 DeepSeek」。"
+                "how": "通过品牌覆盖替换预设身份，保留原有角色、语言、完整提示词标记和工具。",
+                "evidence": "preset-persona.test.mjs 与五种预设的 SystemPrompt 组装测试通过。未实测线上模型的自由回答。"
               }
             },
             {
@@ -246,44 +250,44 @@
             {
               "id": "UI7",
               "kind": "product",
-              "title": "不露出远程控制（手机连接）",
+              "title": "桌面设置默认显示远程连接",
               "requirements": [
                 "A9"
               ],
-              "upstream": "设置里有「远程连接」分区（访问地址、配对申请）。",
-              "ours": "产品 bundle 关掉 remote-connection；Agents Anywhere 不在新底座随包。",
-              "why": "产品暂不提供远程控制。",
-              "ifUpstream": "产品决定正式提供远程控制时去掉。",
+              "upstream": "网页端有远程连接面板，官方桌面端遇到 dshDesktop 时跳过注册。",
+              "ours": "本地工作区默认显示远程连接，已发布的 0.8.7 预发布包仍关闭该组件。",
+              "why": "用户需要查看连接地址并管理配对，不自动授权设备。",
+              "ifUpstream": "上游桌面端默认展示后复核授权与监听范围。",
               "refs": [
-                "config.bundle.remote-connection"
+                "product.remote-connection"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "产品配置关闭远程连接入口，保留本机自动电脑操作。",
-                "evidence": "开发版截图 04-settings：分区只有 通用设置 / 模型 / 插件管理 / Agent 预设 / 账户管理。"
+                "how": "移除产品停用行和客户端桌面跳过逻辑，保留配对鉴权和本机监听。",
+                "evidence": "remote-connection.test.mjs 和 518 项上游相关测试通过。包括无配对权限时仅查询状态。",
+                "gap": "默认仅监听 127.0.0.1，手机跨设备连接未验收。"
               }
             },
             {
               "id": "UI10",
               "kind": "product",
-              "title": "没有「个性化推荐」卡片",
+              "title": "AI 创建个性化界面",
               "requirements": [
-                "A6"
+                "A6",
+                "I8"
               ],
-              "upstream": "回答下方有「个性化推荐」卡片（按「你对 DSH 的个性化需求」推荐页面和官方插件），通用设置里有开关。",
-              "ours": "产品 bundle 关掉两个推荐器和卡片宿主（4 行）。",
-              "why": "推荐内容属于上游服务。",
-              "ifUpstream": "上游改了行 id 时核对；产品想要推荐时改为推荐市场插件。",
+              "upstream": "根据对话建议启用内置插件、安装或连接官方连接器，也可建议创建专用界面。用户确认后执行。",
+              "ours": "通用设置控制「AI 创建个性化界面」。对话中可提议创建可复用的工具或页面，点击创建后生成本地插件，支持移除。官方插件推荐仍关闭。",
+              "why": "用户自主确认创建，保留本地定制能力。",
+              "ifUpstream": "复核建议卡片、确认、生成包校验和移除流程。",
               "refs": [
-                "config.bundle.action-cards",
-                "config.bundle.client-ui-action-cards",
-                "config.bundle.creation-recommendations",
-                "config.bundle.client-ui-creation-recommendations"
+                "product.interface-creation",
+                "market.install-policy"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "在产品配置中关闭上游个性化推荐。",
-                "evidence": "截图通用设置无「个性化推荐」。"
+                "how": "启用操作卡片及 Creator，保留用户原有开关。创建和恢复均需校验生成包。",
+                "evidence": "创建、取消、校验、恢复和移除组件用例通过。使用模拟模型，未在用户配置中生成插件。"
               }
             },
             {
@@ -397,8 +401,8 @@
               ],
               "implementation": {
                 "status": "pending",
-                "how": "采用上游面板接口。技能命令与旧任务触发情况待复核。",
-                "evidence": "截图 06-automation / 07-skills 两边一致；插件单测。",
+                "how": "采用上游面板接口。已验证调度目标恢复、来源会话投递和技能发现。",
+                "evidence": "截图 06-automation / 07-skills 两边一致；插件单测。 另有 schedule 的恢复、重启和投递测试及 skill-filesystem 测试。",
                 "gap": "旧计划任务在升级后按时触发、回到原会话尚缺实测。",
                 "fix": "在迁移副本上检查技能入口、触发时间、原会话与重复执行。"
               }
@@ -407,6 +411,16 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "UI1",
+            "UI7",
+            "UI10"
+          ]
+        },
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
@@ -470,7 +484,7 @@
                 "D4"
               ],
               "upstream": "侧栏左下是 DeepSeek 账户菜单（settings.launcher 插槽）；设置里有 DeepSeek 账号页。",
-              "ours": "登录插件以更低优先级注册 settings.launcher，换成 TokensAPI 账户菜单（设置、登录 / 退出），并在设置里加「账户管理」；DeepSeek 账号页由产品 bundle 关掉（[[UI5]]）。",
+              "ours": "登录插件以更低优先级注册 settings.launcher，换成 TokensAPI 账户菜单（设置、登录 / 退出），并在设置里加「账户管理」；DeepSeek 账号页由产品 bundle 关掉（[[UI5]]）。 0.1.15 提供余额、用量和充值，退出前提示运行中的任务。",
               "why": "账号是 TokensAPI 的。",
               "ifUpstream": "上游改了 settings.launcher 插槽或账户菜单样式时核对对齐。",
               "refs": [
@@ -479,13 +493,22 @@
               "implementation": {
                 "status": "implemented",
                 "how": "插件（登录插件 3978410，0.2.3 契约 16/16）。",
-                "evidence": "2026-12-15 新底座开发版（真实数据）实测：侧栏左下显示账号名 hui mao，菜单为「设置 / 退出登录」，设置里有「账户管理」TokensAPI 账户页。"
+                "evidence": "2026-12-15 新底座开发版（真实数据）实测：侧栏左下显示账号名 hui mao，菜单为「设置 / 退出登录」，设置里有「账户管理」TokensAPI 账户页。",
+                "gap": "账户页新增操作和退出提醒还需在 0.8.7 安装包复测。"
               }
             }
           ]
         }
       ],
       "log": [
+        {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "L2"
+          ]
+        },
         {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
@@ -519,7 +542,7 @@
                 "E5"
               ],
               "upstream": "官方桌面端挂 DeepSeek 两条线路（API Key 线路 llm-deepseek、只在 desktop profile 生效的 DeepSeek 账号线路 llm-deepseek-account）；设置里是通用的「模型」页。",
-              "ours": "产品 bundle 关掉两条官方 DeepSeek 线路；模型插件把所有模型放进一条 TokensAPI 线路，换掉通用「模型」页；用户自己配置的服务商仍可用。 从 0.8.5 起，列表、对话、图片识别和能力检测跟随所选接口，登录地址不变。每地址保留自定义密钥，未单独设置时用登录密钥，只应使用可信地址。",
+              "ours": "产品 bundle 关掉两条官方 DeepSeek 线路；模型插件把所有模型放进一条 TokensAPI 线路，换掉通用「模型」页；产品菜单只展示当前受管线路，不提供通用服务商编辑器。从 0.8.5 起，列表、对话、图片识别和能力检测跟随所选接口，登录地址不变。每地址保留自定义密钥，未单独设置时用登录密钥，只应使用可信地址。",
               "why": "产品只提供 TokensAPI 的模型；官方 DeepSeek 模型不能出现在选择器、设置、欢迎流程里。",
               "ifUpstream": "上游新增模型线路行时要在产品 bundle 补关；改了模型菜单或设置页时核对替换。",
               "refs": [
@@ -612,7 +635,7 @@
                 "E5"
               ],
               "upstream": "DSH 0.2.3 里模型没声明上下文时按 1M 算。",
-              "ours": "模型插件 0.2.36：TokensAPI 返回了大小的按返回值，其余按 256K（262144），线路默认值显式写 262144，静态线路也写 defaultMaxTokens 32768；已存的 1M 自动改正。",
+              "ours": "模型插件按目录声明或已知模型容量确定上下文，其余按 256K（262144），线路默认值显式写 262144，静态线路也写 defaultMaxTokens 32768；已存的 1M 自动改正。",
               "why": "按 1M 算会迟迟不压缩，超过模型真实上限后请求报错（用户反馈「切到其他模型还显示 1M」）。",
               "ifUpstream": "TokensAPI 给每个模型都返回大小后，256K 兜底可以去掉。",
               "refs": [
@@ -627,23 +650,24 @@
               "id": "M6",
               "kind": "workaround",
               "upgrade": true,
-              "title": "每次回答的输出上限 32K，长会话里不被压短",
+              "title": "常规线路默认输出上限与压缩摘要",
               "requirements": [
                 "E5"
               ],
               "upstream": "① DSH 0.3.0-rc.3 模型没声明输出上限时按 128K；压缩摘要按 65,536 的余量当上限。② pi-ai 1.9 按字数粗估已用上下文，长会话里把输出上限压到几百甚至 1。",
-              "ours": "模型插件给 TokensAPI 线路写 defaultMaxTokens 32768；产品 bundle 把压缩摘要上限改为 32768；在上游 pi-ai 补丁末尾叠一段：没有上报用量时按配置上限请求。",
+              "ours": "常规请求默认输出 32,768。五种预设独立注册压缩器，各自设置摘要上限 32,768。",
               "why": "TokensAPI 的模型不接受 128K；长会话里回答被截成几个字是真实发生过的问题。",
               "ifUpstream": "上游改为用真实用量计算后，pi-ai 那段可以去掉；上游 pi-ai patch 换名或换版本时 doctor 会报 runtime.output-limit。",
               "refs": [
                 "runtime.output-limit",
                 "config.bundle.compaction-basic",
-                "plugin.tokens-model-manager"
+                "plugin.tokens-model-manager",
+                "runtime.preset-compaction-limit"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "同时配置插件、产品服务和上下文压缩上限。",
-                "evidence": "staging tokenscowork-output-limit.spec 3/3、外层用例 3/3。"
+                "how": "在每个预设的 compaction-basic 配置中设置 maxTokens。",
+                "evidence": "标准、聊天、PTC、极简、定制分别组装压缩策略，llm.stream 接收的摘要上限均为 32,768。未发送线上请求。"
               }
             },
             {
@@ -758,17 +782,17 @@
                 "E15"
               ],
               "upstream": "官方只给 DeepSeek 模型 Off / Low / High / Max 四档，默认 High（deepseek-harness/packages/llm/llm-deepseek/src/model-info.ts:11-40、:92-99）；模型和思考强度在同一个菜单里分两行（packages/client/ui-model-selection/src/client/ModelSelect.tsx）。",
-              "ours": "沿用官方菜单和四档，所有 TokensAPI 模型都显示同样四档，默认 Off。按 DeepSeek 文档发送：Off 发 thinking disabled，Low / High / Max 发 reasoning_effort low / high / max。个别模型的换算（如 GLM 5.3 的 Off 按 low 发）由市场后台「思考规则」管理，模型插件读取。",
+              "ours": "所有受管主模型在同一菜单显示四档，默认 Off。Chat Completions 默认关闭时发送 thinking disabled，其他三档发送 low、high、max。市场规则可按模型换算，例如 GLM 5.3 关闭时按低发送。Responses 线路默认把最高档映射为 xhigh。",
               "why": "用户 2026-12-22：「我们的需要默认off」「我肯定要设计一致呀 不能每个模型都是不同的选型」「默认规则就按照文档来啊」。文档：https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/",
               "ifUpstream": "上游给所有线路统一四档且允许改默认档时，只保留后台规则。",
               "refs": [
-                "plugin.tokens-model-manager"
+                "plugin.tokens-model-manager",
+                "plugins.model-endpoint"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "模型插件写每个模型的 reasoningEfforts；市场后台模型管理新增「思考规则」。",
-                "evidence": "我复跑模型插件 b90aead：vitest 1052 通过 0 失败，功能用例 147 条全过，.build/desktop 宿主契约输出 40 行 PASS、无 FAIL。插件会话报告 HOST-045 截到的请求体：deepseek / qwen / kimi 的 Off 为 {\"thinking\":{\"type\":\"disabled\"}}，Low / High / Max 为 thinking enabled 加 reasoning_effort；glm-5.3 依次发 low、low、low、high、max。",
-                "gap": "模型插件 0.2.37 已发布（2dc502c）；市场后台已部署（部署运行 51001465223），我在线读取 /v1/model-policy：200，reasoningRules 为种子规则 glm-5.3*（low / low / high / max）。尚未在发布版应用里实测。"
+                "how": "更新客户端目录比较逻辑，同一编号与名称也会检查 reasoning 中的默认值和可选项。",
+                "evidence": "用同名 auto 模型分别测试默认档、选项、能力出现和消失。相同能力继续复用。保留原有会话选择，未实测重启或线上换算。"
               }
             }
           ]
@@ -803,6 +827,16 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "M1",
+            "M6",
+            "M13"
+          ]
+        },
         {
           "date": "2026-12-21",
           "version": "0.8.6",
@@ -854,8 +888,8 @@
                 "A6",
                 "E12"
               ],
-              "upstream": "搜索走 DeepSeek 官方，需要 DeepSeek Key；Desktop 默认关 tool-web；「联网搜索与抓取」设置页还有 DeepSeek Search / Fetch API 选项（base cordis.patch.yml:523 的 web-deepseek-api）。",
-              "ours": "联网搜索插件补丁：关原生 DeepSeek 搜索、重新打开 web_search（网页抓取保持关）、默认搜索交给插件的免 Key 多引擎回退。产品 bundle 关掉 web-deepseek-api，设置页不再出现 DeepSeek Search / Fetch API 选项。",
+              "upstream": "上游有 DeepSeek 搜索和抓取服务。宿主层关闭 tool-web，多个会话预设分别声明了搜索和抓取。",
+              "ours": "免费搜索插件接管默认搜索并保留 HTTP 提供方。宿主层重新启用 tool-web 并设 fetch 为 false，部分预设内为 true。产品另关闭官方 Search / Fetch API。",
               "why": "用户没有 DeepSeek Key；单个免费引擎经常失败。DeepSeek Search / Fetch API 调用 DeepSeek 自己的服务，用户 2026-12-22：「不要 我们部署的 没有联网的功能」。",
               "ifUpstream": "上游支持搜索回退链或默认打开 web_search 时去掉对应部分。",
               "refs": [
@@ -867,9 +901,9 @@
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "插件补丁 + 插件（同一提交）；DeepSeek Search / Fetch API 由产品 bundle 关闭。",
-                "evidence": "网页冒烟：设置桥 200、经插件 provider 真搜出结果。关 web-deepseek-api 后抓取仍走 http：base 与联网搜索插件都显式写 fetchProvider: http（plugins/tokens_DshWebSearch_code/cordis.patch.yml:23-26）；设置页对这个命名空间按「是否提供」显示（ui-settings-web-search web-search-card-controller.ts:383、:392、:435）。",
-                "gap": "关掉 web-deepseek-api 后尚未在开发版里看设置页。"
+                "how": "产品搜索提供方为 ddg，抓取为 http。极简没有网页工具。",
+                "evidence": "包内其余四种预设用模拟提供方调用 web_fetch 均返回 200。本机 HTTP 和设置组件测试通过，按包内提供方渲染的菜单未显示官方选项。",
+                "gap": "官方付费搜索与抓取 API 按配置停用，本轮未测试外网。"
               }
             },
             {
@@ -1049,6 +1083,14 @@
       ],
       "log": [
         {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "T1"
+          ]
+        },
+        {
           "date": "2026-12-11",
           "version": "0.8.1（官方底座）",
           "text": "打包期 Office 自检超时与产品一致（150 s），LibreOffice 超时时重试一次（[[T7]]）。",
@@ -1115,6 +1157,26 @@
                 "how": "产品 bundle + 覆盖（一处上游源码）。",
                 "evidence": "staging 真实 JSONL 5/5、外层 13/13、网页冒烟 7 步；打开中的会话在 Windows 真机删除未验。"
               }
+            },
+            {
+              "id": "S4",
+              "kind": "product",
+              "title": "导入 DeepSeek 历史聊天 ZIP",
+              "requirements": [
+                "F5"
+              ],
+              "refs": [
+                "product.chat-zip"
+              ],
+              "upstream": "支持账号导入或上传导出文件。",
+              "ours": "通用设置 → 数据管理 → 导入 DeepSeek 会话。选择 deepseek_data ZIP 和目标工作区。仅开放所有者文件导入，不注册账号路由。",
+              "why": "保留迁入历史聊天的能力，避免绑定额外账号。",
+              "ifUpstream": "复核入口、权限和服务依赖，并在临时配置中复测。",
+              "implementation": {
+                "status": "implemented",
+                "how": "通用设置 → 数据管理 → 导入 DeepSeek 会话。选择 deepseek_data ZIP 和目标工作区。仅开放所有者文件导入，不注册账号路由。",
+                "evidence": "临时工作区测试验证真实 ZIP 路由、导入后持久化、权限拒绝、错误文件和取消。未触碰用户会话。"
+              }
             }
           ]
         },
@@ -1176,30 +1238,29 @@
             {
               "id": "P1",
               "kind": "product",
-              "title": "只有 TokensCowork 一个插件来源",
+              "title": "产品市场的默认来源与官方附加包",
               "requirements": [
                 "G1",
                 "G15"
               ],
-              "upstream": "官方插件页列出实验性「自定义插件索引」市场、依赖 DeepSeek 服务的官方附加包（语音输入、语音朗读、官方连接器）。rc.3 在 web-app 中挂载 DeepSeek 对话导入和 Computer Use。",
-              "ours": "市场包固定唯一产品来源；官方插件页隐藏市场自身、官方实验性市场、3 个 DeepSeek 服务类附加包和 DSH 徽章技能。产品层关闭 DeepSeek 对话导入的设置项和上传路由。Computer Use 沿用上游默认值，在 Windows 和 macOS 默认开启。",
-              "why": "插件只能来自我们自己的市场。",
-              "ifUpstream": "升级时检查插件列表、通用设置和导入路由。上游移除 deepseek-chat-import 后删除对应配置。",
+              "upstream": "官方插件页列出实验性「自定义插件索引」市场、可选的语音输入、朗读与官方连接器目录。rc.3 在 web-app 中挂载 DeepSeek 对话导入和 Computer Use。",
+              "ours": "侧栏统一使用产品市场，隐藏自定义索引、云端朗读、徽章技能。保留本地语音和自定义 MCP，见 [[P17]]、[[P18]]。Computer Use 保留平台默认值。",
+              "why": "外部插件通过产品市场获取。用户确认创建的本地界面另行校验。",
+              "ifUpstream": "上游更新时复核可选卡片与安装入口。",
               "refs": [
                 "market.package",
-                "config.bundle.deepseek-chat-import",
                 "market.plugins-page-hidden-bundles"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "固定产品市场来源，保留来源说明。Computer Use 使用平台默认设置。",
-                "evidence": "截图 05c-installed 无官方市场与语音等附加包；市场用例。"
+                "how": "产品市场固定来源，按组件区分显示和安装权限。",
+                "evidence": "官方可选包清单和产品隐藏清单逐项比对。"
               }
             },
             {
               "id": "P2",
               "kind": "product",
-              "title": "点侧栏「插件」就是市场；插件只能从市场装",
+              "title": "插件界面统一从产品市场安装",
               "requirements": [
                 "G14",
                 "G15",
@@ -1214,12 +1275,13 @@
                 "market.runtime-compatibility",
                 "market.plugins-page-sidebar-entry",
                 "market.plugins-page-no-add",
-                "market.plugins-page-builtins-locked"
+                "market.plugins-page-builtins-locked",
+                "market.install-policy"
               ],
               "implementation": {
                 "status": "implemented",
-                "how": "侧栏和设置统一打开产品市场，隐藏上游手动安装入口。",
-                "evidence": "开发版截图 05d-detail 显示产品市场详情页，05c-installed 显示内置插件设置中没有「添加插件」入口。"
+                "how": "桌面宿主在公开安装、更新及工具调用处拒绝直接安装。隐藏官方按需下载目标。产品市场审核预览后调用宿主内部方法，创建本地界面需用户确认与生成包校验。",
+                "evidence": "隔离测试拒绝 npm、Git、本地目录、自定义源及按需目标。拒绝更新时原依赖清单未变。市场验证、兼容性和安装测试通过。"
               }
             },
             {
@@ -1240,6 +1302,46 @@
                 "status": "implemented",
                 "how": "市场包。",
                 "evidence": "截图「发现」两边都是 6 张卡片（含只给授权账号的插件）；市场用例。"
+              }
+            },
+            {
+              "id": "P17",
+              "kind": "product",
+              "title": "本地语音输入",
+              "requirements": [
+                "I6"
+              ],
+              "refs": [
+                "product.local-voice"
+              ],
+              "upstream": "语音包可选云端和本地识别。",
+              "ours": "插件 → 已安装 → 内置插件设置 → 本地语音输入。首次使用需下载 SenseVoice 模型并授权麦克风。",
+              "why": "录音留在本机。用户发送转写文字后，文字走当前模型线路。",
+              "ifUpstream": "复核入口、权限和服务依赖，并在临时配置中复测。",
+              "implementation": {
+                "status": "implemented",
+                "how": "插件 → 已安装 → 内置插件设置 → 本地语音输入。首次使用需下载 SenseVoice 模型并授权麦克风。",
+                "evidence": "已核对本地提供方及音频、准备和下载组件。未下载真实模型或使用麦克风。"
+              }
+            },
+            {
+              "id": "P18",
+              "kind": "product",
+              "title": "自定义 MCP 管理和导入",
+              "requirements": [
+                "I7"
+              ],
+              "refs": [
+                "product.custom-mcp"
+              ],
+              "upstream": "原生页同时展示官方连接器目录和自定义服务器。",
+              "ours": "插件 → 已安装 → 内置插件设置 → 自定义 MCP。启用后进入 MCP 标签页，可添加、编辑、测试、删除或从 Codex 和 Claude Code 导入。",
+              "why": "保留原生风险确认，隐藏官方连接器下载入口。",
+              "ifUpstream": "复核入口、权限和服务依赖，并在临时配置中复测。",
+              "implementation": {
+                "status": "implemented",
+                "how": "插件 → 已安装 → 内置插件设置 → 自定义 MCP。启用后进入 MCP 标签页，可添加、编辑、测试、删除或从 Codex 和 Claude Code 导入。",
+                "evidence": "临时配置验证导入解析、管理、页面切换和操作按钮。未读取真实 MCP 配置。"
               }
             }
           ]
@@ -1525,6 +1627,14 @@
       ],
       "log": [
         {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "P2"
+          ]
+        },
+        {
           "date": "2026-12-21",
           "version": "0.8.6",
           "text": "按 0.8.6 首开反馈重新列入待验证。"
@@ -1600,7 +1710,7 @@
                 "D4"
               ],
               "upstream": "上游用 DeepSeek 账户登录。",
-              "ours": "插件 @tokensapi/dsh-login 0.1.14：在用户自己的默认浏览器里登录 TokensAPI，登录后自动配置账号下的 API Key。启动时验证账号会话并核对当前 Key，保留仍属于该账号且可用的 Key。同步失败时保留原值，不改各接口的自定义 Key。",
+              "ours": "插件 @tokensapi/dsh-login 0.1.15 提供账户余额、用量查询、充值和退出前任务提醒用户通过默认浏览器登录 TokensAPI，登录后自动配置账号下的 API Key。启动时验证账号会话并核对当前 Key，保留仍属于该账号且可用的 Key。同步失败时保留原值，不改各接口的自定义 Key。",
               "why": "用户用 TokensAPI 账户（[[L1]]、[[L2]]）。",
               "ifUpstream": "上游支持第三方账户登录时再评估。",
               "refs": [
@@ -1620,10 +1730,11 @@
                 "E1",
                 "E2",
                 "E3",
-                "E5"
+                "E5",
+                "E15"
               ],
               "upstream": "上游用 DeepSeek 自己的模型目录。",
-              "ours": "插件 @tokens/dsh-model-manager 0.2.36（0.8.3 起内置；2026-12-15 已发布到私有源）：只列 TokensAPI 可对话的模型；按每个模型自己的上下文长度；没声明能力的模型默认按多模态处理；显示哪些模型由市场后台「模型管理」决定（默认隐藏 claude / gpt / codex）。从 0.8.5 起，保存接口前验证目标模型列表，成功后对话、图片识别和协议探测共用该地址和 Key。每个地址可单独保存自定义 Key，重启和切换地址时保留。未设置自定义 Key 时，应用会把当前账号的登录 Key 发送到所选地址。点击「清空并恢复默认」再保存即可恢复此行为。验证失败保留原配置，账号登录仍由原站点验证。",
+              "ours": "插件 @tokens/dsh-model-manager 0.2.37 新增四档思考强度与后台换算规则，见 [[M13]]。主线路只列 TokensAPI 可对话的模型；按每个模型自己的上下文长度；没声明能力的模型默认按多模态处理；显示哪些模型由市场后台「模型管理」决定（默认隐藏 claude / gpt / codex）。从 0.8.5 起，保存接口前验证目标模型列表，成功后对话、图片识别和协议探测共用该地址和 Key。每个地址可单独保存自定义 Key，重启和切换地址时保留。未设置自定义 Key 时，应用会把当前账号的登录 Key 发送到所选地址。点击「清空并恢复默认」再保存即可恢复此行为。验证失败保留原配置，账号登录仍由原站点验证。",
               "why": "模型来源与显示规则是产品需求（[[M1]]–[[M5]]、[[M12]]）。",
               "ifUpstream": "上游目录支持自定义模型源时，插件只保留产品规则。",
               "refs": [
@@ -1832,6 +1943,15 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "按当前固定版本核对登录和模型插件，历史实测单独保留。",
+          "points": [
+            "PL2",
+            "PL3"
+          ]
+        },
         {
           "date": "2026-12-21",
           "version": "0.8.6",
@@ -2132,7 +2252,7 @@
             {
               "id": "IN6",
               "kind": "workaround",
-              "title": "和官方 DeepSeek Harness 装在同一台电脑上互不影响",
+              "title": "协议独立注册，数据目录与官方共用",
               "requirements": [
                 "C5"
               ],
@@ -2223,7 +2343,7 @@
               "implementation": {
                 "status": "upstream",
                 "how": "删掉 migration.product-home 和 migration.legacy-home-source 两个覆盖，0.8 沿用官方默认目录；开发脚本真实数据模式也改用 ~/.dsh。",
-                "evidence": "2026-12-22 去掉覆盖后 build 用例与 dev-desktop 用例通过；未在安装包里实测。",
+                "evidence": "2026-12-22 去掉覆盖后 build 用例与 dev-desktop 用例通过；未在安装包里实测。 另以独立临时配置启停测试插件，读取到原配置值，停用后配置和设置文件仍保留。",
                 "gap": "官方升级旧会话格式后无法回退 0.7；不再写迁移记录，市场的「旧插件一键重装」提示不会出现。",
                 "elsewhere": "官方桌面端：~/.dsh（DSH_HOME 可覆盖）。"
               }
@@ -2232,6 +2352,14 @@
         }
       ],
       "log": [
+        {
+          "date": "2026-12-23",
+          "version": "0.8.7",
+          "text": "对照官方桌面配置和产品覆盖，更新实现范围与待验项。",
+          "points": [
+            "IN6"
+          ]
+        },
         {
           "date": "2026-12-21",
           "version": "0.8.6",
@@ -2273,24 +2401,24 @@
       "id": "X1",
       "title": "侧栏「更多」面板",
       "where": "侧栏「插件」「自动化任务」下面一行",
-      "text": "点开是「浏览更多插件 / 创建你的插件」（entry-customization）。",
-      "suggest": "关：产品 bundle 一行。保留则「浏览更多插件」应指向我们的市场。",
+      "text": "上游可浏览插件、创建插件。产品只隐藏侧栏入口，会话及右侧栏仍保留。",
+      "suggest": "检查保留的浏览入口是否打开产品市场。",
       "decision": "关（UI12）。"
     },
     {
       "id": "X2",
-      "title": "模型菜单一级「模型 / 智能体团队协作」",
+      "title": "模型和思考强度",
       "where": "输入框右下的模型按钮",
-      "text": "先选「模型」再出二级列表，另一项是多智能体团队协作。",
-      "suggest": "用户 12-10 曾表示保留；如关，产品 bundle 一行。",
-      "decision": "保留。"
+      "text": "输入框菜单分别选择模型与思考强度。团队协作由独立组件提供。",
+      "suggest": "核对四档请求及切换后的会话状态。",
+      "decision": "保留，默认关闭思考，见 [[M13]]。"
     },
     {
       "id": "X3",
       "title": "自动化任务的「推荐」模板",
       "where": "侧栏「自动化任务」页下方",
       "text": "每日简报、每周回顾、Issue 扫描、插件兼容检查（文案「DSH 出新版本时」）、主题和论文追踪、分支和 worktree 清理、天气和出行、一周运动计划。",
-      "suggest": "保留的话「插件兼容检查」那条带 DSH 字样，要么改文案（brand 覆盖），要么关模板。",
+      "suggest": "复核模板变化，保留不涉及上游品牌的推荐。",
       "decision": "保留，去掉写 DSH 的「插件兼容检查」（UI13）。"
     },
     {
@@ -2298,7 +2426,7 @@
       "title": "插件页「内置插件配置」",
       "where": "插件页「已安装」顶部",
       "text": "子智能体、网页搜索与获取、Agent 循环、终端四个官方设置入口。",
-      "suggest": "若按 [[P2]] 把侧栏「插件」换成市场页，这些放到设置「插件管理」里即可。",
+      "suggest": "从市场「已安装」核对四个设置入口。",
       "decision": "保留，在官方插件页里，从市场「已安装」的「内置插件设置」进入（P2）。"
     },
     {
@@ -2306,23 +2434,23 @@
       "title": "实验性插件：自动授权审查、变更请求与工作树",
       "where": "插件页「已安装」→ 实验性插件",
       "text": "自动审查访问模式（每次工具调用由模型先审）；GitHub PR / GitLab MR 跟踪与独立工作树。",
-      "suggest": "逐个定；关的写进 market.plugins-page-hidden-bundles。",
+      "suggest": "核对可选卡片。独立工作树工具由上游隐藏，不能直接按独立卡片验收。",
       "decision": "保留，默认关。"
     },
     {
       "id": "X6",
       "title": "实验性插件「更多」清单",
       "where": "插件页「已安装」→ 实验性插件 → 更多",
-      "text": "Inspector、Computer Use、时间线、持久终端、思维链翻译、会话搜索、会话标题、徽章技能、Ralph 循环、Office 帧转发、会话自动恢复、Codex / Claude Code 子智能体。",
-      "suggest": "升级时核对各平台的 Computer Use 提供程序和默认值。",
-      "decision": "rc.3 起保留 Computer Use 默认开启（P1）；隐藏会给文档、PR 加「powered by dsh」徽章的 DSH 徽章技能（2026-12-13 自测发现）；其余保留。"
+      "text": "时间线、终端、思考翻译、标题、检查器、Office 帧转发和自动恢复等。会话全文搜索与 Ralph 循环默认不展示。Codex 与 Claude Code 按需安装。",
+      "suggest": "逐项区分随包、按需下载与隐藏。",
+      "decision": "徽章技能等已隐藏。Computer Use 由桌面组合加载，另见 [[T8]]。"
     },
     {
       "id": "X7",
       "title": "设置「插件管理」",
       "where": "设置分区",
       "text": "设置中的插件管理入口打开产品市场。",
-      "suggest": "随 [[P2]] 处理：内置插件不可停用。",
+      "suggest": "核对两个入口是否仍指向同一个市场。",
       "decision": "「插件管理」打开产品市场，与侧栏「插件」同一页面（2026-12-15 用户）；官方页里内置插件与产品层不给停用开关（P2）。"
     },
     {

@@ -1,0 +1,549 @@
+{
+  "harness": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+  "presets": [
+    {
+      "title": "标准",
+      "id": "standard",
+      "tools": "文件、终端、文档、技能、计划、定时任务、子智能体、工作流",
+      "limit": "默认预设。插件管理工具受配置和审批限制，市场工具默认关闭。"
+    },
+    {
+      "title": "聊天",
+      "id": "chat",
+      "tools": "联网搜索、抓取、上下文压缩",
+      "limit": "原生工具白名单只含搜索和抓取，保留独立的完整提示词。"
+    },
+    {
+      "title": "PTC",
+      "id": "ptc",
+      "tools": "文件、终端、文档、技能、定时任务、子智能体、程序化工具调用",
+      "limit": "单独关闭两项工作流注册。程序化工具调用与工作流开关不同。"
+    },
+    {
+      "title": "极简",
+      "id": "minimal",
+      "tools": "图片读取、持久终端、上下文压缩",
+      "limit": "文件工具禁用文本读取、写入和编辑。终端另受平台与权限限制。"
+    },
+    {
+      "title": "定制",
+      "id": "cordis",
+      "tools": "文件、终端、技能、子智能体、工作流、插件定制",
+      "limit": "声明插件管理和市场工具，受配置及授权限制。没有单独声明文档工具。"
+    }
+  ],
+  "groups": [
+    {
+      "kind": "rows",
+      "status": "fixed",
+      "title": "五种预设的助手身份",
+      "note": "工作区补齐聊天和极简预设。用产品配置逐个生成系统提示词，五种均包含 TokensCowork，保留预设原有角色和工具。未调用线上模型。",
+      "links": ["UI1"],
+      "items": ["preset-chat", "preset-minimal", "persona", "optional-working-directory-context", "latest-reminder"]
+    },
+    {
+      "kind": "rows",
+      "status": "fixed",
+      "title": "桌面设置默认显示远程连接",
+      "note": "工作区恢复组件和桌面面板。518 项相关测试通过，包括桌面注册、无配对权限时只读状态。主机仍只监听 127.0.0.1，打开设置不会创建邀请。跨设备连通性未实测。",
+      "links": ["UI7"],
+      "items": ["remote-connection"]
+    },
+    {
+      "kind": "rows",
+      "status": "fixed",
+      "title": "思考档位与会话切换",
+      "note": "本地已修。同名模型刷新会比较思考能力、可选档位与默认档位。保留四档与接口换算。",
+      "links": ["M13", "M11"],
+      "items": ["ui-model-selection"],
+      "result": "同名模型刷新时更新思考档位",
+      "evidence": "model-endpoint.test.mjs · sameDisplayCatalog，ui-model-selection 与 session-models.host.spec.ts"
+    },
+    {
+      "kind": "rows",
+      "status": "verified",
+      "title": "子智能体独立选模",
+      "note": "124 项设置、生命周期与子任务用例通过。覆盖继承、显式覆盖、无效选择及父子隔离。仅验证本地子智能体，外部 CLI 另列。",
+      "links": ["M1", "M13"],
+      "items": ["ui-settings-subagent", "subagent-model-selection-settings"],
+      "result": "父子会话可分别选择模型和思考档位",
+      "evidence": "ui-settings-subagent，subagent 与 tool-subagent 的 model-selection 系列测试"
+    },
+    {
+      "kind": "rows",
+      "status": "fixed",
+      "title": "自动压缩的输出上限",
+      "note": "标准、聊天、PTC、极简、定制分别组装压缩策略，llm.stream 接收的摘要上限均为 32,768。未发送线上请求。",
+      "links": ["M6", "M7"],
+      "items": ["compaction", "compaction-basic", "command-compact", "token-meter", "tool-result-pruner"],
+      "result": "五种预设的摘要上限均为 32,768",
+      "evidence": "compaction-basic/src/config.ts、summarizer.ts · resolveCompactSpec → summarizeWithLlm → llm.stream"
+    },
+    {
+      "kind": "rows",
+      "status": "verified",
+      "title": "网页抓取与搜索设置",
+      "note": "用包内预设和模拟 HTTP 提供方调用 web_fetch，标准、聊天、PTC、定制均返回 200。另测本机 HTTP 服务。搜索设置按包内 ddg 与 http 提供方渲染，两个菜单均无 DeepSeek 选项。未访问外部网站。",
+      "links": ["T1"],
+      "items": ["tool-web", "web-fetch-http"],
+      "result": "四种预设能抓取，极简未注册",
+      "evidence": "tool-web，web-fetch-http，ui-settings-web-search，tokens-dsh-web-search/cordis.patch.yml"
+    },
+    {
+      "kind": "rows",
+      "status": "fixed",
+      "title": "插件安装来源限制",
+      "note": "桌面宿主在公开安装、更新及工具调用处拒绝直接安装。隐藏官方按需下载目标。产品市场审核预览后调用宿主内部方法，创建本地界面需用户确认与生成包校验。",
+      "links": ["P1", "P2"],
+      "items": ["tool-plugin-manager", "tool-plugin-market"],
+      "result": "宿主拒绝从市场外直接安装、更新",
+      "evidence": "market/install-policy.mjs，plugin-manager/tests/manager.spec.ts 和隔离安装测试，market-compatibility.spec.ts"
+    },
+    {
+      "kind": "rows",
+      "status": "partial",
+      "title": "旧插件与个人设置",
+      "note": "用临时配置载入已停用插件，启用时读取原配置，停用后配置值和测试设置文件仍在。旧记录中润洲报告 0.3.37 可加载，连接中心 2.10.2 受版本限制。没有迁移真实账户或逐个升级用户插件。",
+      "links": ["IN8", "PL8", "PL11"],
+      "items": ["plugin-inventory"],
+      "result": "模拟配置保留，旧插件仍受版本限制",
+      "evidence": "app-boot/tests/profile*.spec.ts，plugin-manager/tests/package-reload.spec.ts、manager.spec.ts"
+    },
+    {
+      "kind": "rows",
+      "status": "partial",
+      "title": "定时任务与技能",
+      "note": "调度测试覆盖重启保留目标、恢复、投递到来源会话。技能测试覆盖文件发现。没有启动用户旧任务，历史任务到点实际执行仍需独立验收。",
+      "links": ["UI9", "UI13"],
+      "items": ["schedule", "ui-schedule", "tool-schedule", "skill", "skill-filesystem", "tool-skill", "upstream-skills", "ui-skill"],
+      "result": "任务恢复、投递、技能发现通过组件测试",
+      "evidence": "schedule/tests/target-restart.spec.ts、recovery.spec.ts、source-delivery.spec.ts，skill-filesystem.spec.ts"
+    },
+    {
+      "kind": "packages",
+      "status": "verified",
+      "title": "按需安装外部子智能体",
+      "note": "宿主不返回官方按需目录。已验证外部安装目标被拒绝。已安装项目保留，未下载或运行外部 CLI。",
+      "links": ["P2"],
+      "items": ["subagent-claude-code", "subagent-codex"],
+      "result": "桌面不再提供市场外的按需安装目标",
+      "evidence": "market/install-policy.mjs，Desktop 隔离插件清单与安装测试"
+    },
+    {
+      "kind": "desktop",
+      "status": "partial",
+      "title": "命令安装、操作记录与崩溃报告",
+      "note": "在临时注册表键和临时 Electron 配置中核对 PATH、归属和卸载清理。测试程序名已与产品一致。操作记录和崩溃报告通过本地文件测试。平台限定用例跳过，未在 macOS 真机安装命令或从正式界面导出诊断。",
+      "links": ["UI11"],
+      "items": ["command-installation.ts", "command-management.ts", "operation-report.ts", "crash-report.ts"],
+      "result": "Windows 命令路径与本地报告通过",
+      "evidence": "apps/desktop/tests/command-path.spec.ts、command-manager-flow.spec.ts、operation-report*.spec.ts、crash-report.spec.ts"
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "AI 创建个性化界面",
+      "note": "通用设置控制「AI 创建个性化界面」。对话中可提议创建可复用的工具或页面，点击创建后生成本地插件，支持移除。官方插件推荐仍关闭。",
+      "links": ["UI5", "UI10"],
+      "items": ["action-cards", "client-ui-action-cards", "creation-recommendations", "client-ui-creation-recommendations"]
+    },
+    {
+      "kind": "rows",
+      "status": "hidden",
+      "title": "官方反馈",
+      "note": "继续关闭官方消息反馈、命令反馈。",
+      "links": ["UI5", "UI11"],
+      "items": ["message-feedback", "ui-message-feedback", "command-feedback"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "DeepSeek 历史聊天 ZIP 导入",
+      "note": "已通过临时工作区 ZIP 导入、非所有者拒绝、取消及账号路由缺失测试。",
+      "links": ["S4"],
+      "items": ["deepseek-chat-import"]
+    },
+    {
+      "kind": "rows",
+      "status": "hidden",
+      "title": "AI 个性化推荐",
+      "note": "关闭官方插件、连接器推荐，界面创建单独恢复。",
+      "links": ["UI5"],
+      "items": ["plugin-recommendations", "client-ui-plugin-recommendations"]
+    },
+    {
+      "kind": "packages",
+      "status": "hidden",
+      "title": "朗读回答",
+      "note": "官方朗读需要把回答文字发送至云端服务，继续隐藏。",
+      "links": ["P1"],
+      "items": ["read-aloud-bundle"]
+    },
+    {
+      "kind": "rows",
+      "status": "hidden",
+      "title": "官方遥测与远程策略",
+      "note": "关闭官方分析、会话遥测、会话日志、插件清单上报及远程配置。组织日志可能按产品策略发送至自有服务，普通模型请求也单独处理。",
+      "links": ["UI11", "S3"],
+      "items": ["desktop-product-telemetry", "product-analytics", "session-telemetry-otel", "session-log-deepseek", "plugin-package-inventory-deepseek", "remote-config"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "本地语音输入",
+      "note": "可选开启。只注册 SenseVoice，未用真实麦克风听写。",
+      "links": ["P17"],
+      "items": ["experimental-voice-input-bundle"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "自定义 MCP 管理和导入",
+      "note": "可选开启。管理和导入测试使用临时配置，官方连接器下载仍关闭。",
+      "links": ["P18", "PL8"],
+      "items": ["client-ui-connectors"]
+    },
+    {
+      "kind": "packages",
+      "status": "hidden",
+      "title": "官方自定义市场与徽章",
+      "note": "产品关闭自定义索引市场卡片和给文档添加上游品牌的徽章技能。",
+      "links": ["P1", "UI1"],
+      "items": ["experimental-plugin-market-bundle", "experimental-badge-skill-bundle"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "主模型、接口与备用线路",
+      "note": "模型设置改用 TokensAPI 管理页，主线路支持换地址和独立密钥。另有备用线路。通用服务商编辑、任意新增服务商和逐模型手填档位不在产品界面提供。",
+      "links": ["M1", "M3", "M13"],
+      "items": ["llm", "agent-default-model", "llm-pi-ai", "ui-settings-models", "llm-deepseek", "llm-deepseek-account"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "多模态、附件与拖放",
+      "note": "保留附件、拖放和图片卸载。主模型可直接接图或由视觉模型转述，取决于所选接口和能力检测。",
+      "links": ["M12"],
+      "items": ["attachment-local", "file-upload", "image-offload", "ui-attachment", "ui-file-drag"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "回答中断、重试和重复调用",
+      "note": "保留请求重试、超时与执行循环。产品循环护栏接管上游重复工具提醒，文本循环另行处理。",
+      "links": ["T3", "T4"],
+      "items": ["llm-retry", "agent-loop", "timeout-policy", "repeat-tool-reminder"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "网页搜索和设置",
+      "note": "默认搜索由产品插件接管，抓取使用 HTTP。产品与搜索插件分别停用官方 Search / Fetch API 和旧搜索提供方。",
+      "links": ["T1", "PL4"],
+      "items": ["web", "web-search-deepseek", "web-deepseek-api", "ui-settings-web-search"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "账户、登录与用量",
+      "note": "浏览器登录、余额、用量和充值改由 TokensAPI 账户提供。关闭官方账户页和通知，并未逐个删除底层认证模块。",
+      "links": ["L1", "L2", "PL2"],
+      "items": ["ui-settings-account", "ui-account-notifications", "deepseek-account", "deepseek-auth", "credentials", "cli-account"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "插件市场与内置设置",
+      "note": "侧栏和设置打开产品市场。经「已安装 → 内置插件设置」到官方页，内置产品插件开关受限。此处的「更多」和左侧导航是两个入口。",
+      "links": ["P2", "P11", "P16"],
+      "items": ["plugin-manager", "ui-plugin-manager"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "侧栏与入口定制",
+      "note": "隐藏左侧「更多」，会话和右侧栏菜单保留。「浏览其他插件」转到产品市场。",
+      "links": ["UI12"],
+      "items": ["entry-customization", "ui-sidebar", "ui-sidebar-right"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "品牌、主题与界面语言",
+      "note": "产品替换官方品牌，按组织选主题。保留多语言、快捷键与布局基础组件。",
+      "links": ["UI1", "UI3", "UI8"],
+      "items": ["ui-brand-official", "ui-theme", "locale", "shortcuts", "ui-shortcuts", "ui-layout", "ui-responsive", "ui-react", "ui-slots", "ui-primitives", "ui-dockkit", "ui-renderer"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "会话保存、检索与删除",
+      "note": "沿用官方数据目录、会话存储、索引与投影。产品增加右键及永久删除功能。不能据此推断另一数据目录中的会话已合并。",
+      "links": ["S1", "S2", "IN8"],
+      "items": ["session", "session-controller", "session-persistence-jsonl", "session-data-persisted", "session-query-sqlite", "session-projection", "session-projection-cache", "storage", "storage-json", "storage-domain", "ui-context-menu"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "Office 与文档预览",
+      "note": "保留办公技能、文档工具、依赖与右栏预览。产品延长转换超时，实际可用性仍受本机运行环境影响。",
+      "links": ["T7"],
+      "items": ["office-kit", "workspace-dependencies", "skill-office", "tool-document", "ui-sidebar-documentpreview"]
+    },
+    {
+      "kind": "rows",
+      "status": "changed",
+      "title": "系统提示与开发上下文",
+      "note": "产品改写系统身份并关闭面向底座开发者的上下文。仓库指令与时间上下文仍由预设加载，预设身份另查。",
+      "links": ["UI1"],
+      "items": ["system-prompt", "harness-dev-context", "agent-instructions", "time-context"]
+    },
+    {
+      "kind": "desktop",
+      "status": "changed",
+      "title": "桌面欢迎页、账户与协议",
+      "note": "跳过官方登录欢迎页，使用产品浏览器登录。保留官方 dsh:// 协议归属，两个程序共用默认数据目录。",
+      "links": ["UI6", "L1", "IN6"],
+      "items": ["welcome-api.ts", "main.ts", "paths.ts"]
+    },
+    {
+      "kind": "desktop",
+      "status": "changed",
+      "title": "版本、菜单、托盘与更新",
+      "note": "保留菜单和托盘检查更新。产品统一显示应用版本、使用自有更新源与发布规则，移除更新通道选择并关闭官方强更。",
+      "links": ["UP1", "UP2", "UP3", "UP5"],
+      "items": ["update-coordinator.ts", "update-dialog.ts", "update-channel.ts", "mandatory-update-policy.ts", "tray.ts"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "会话标题、时间线和自动恢复",
+      "note": "上游归入「更多」列表，开启后可出现在主列表。与默认标题生成、会话存储独立。",
+      "links": ["P2"],
+      "items": ["experimental-session-titles-bundle", "timeline", "session-auto-resume"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "持久终端、检查器和思考翻译",
+      "note": "上游归入「更多」列表。思考翻译控制显示语言，与推理强度无关。",
+      "links": ["P2", "M13"],
+      "items": ["experimental-terminal-bundle", "experimental-inspector-profile", "experimental-cot-translation-bundle"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "Office 帧转发",
+      "note": "上游只在桌面显示该卡片，默认归到「更多」。不影响普通文档预览入口。",
+      "links": ["T7"],
+      "items": ["office-frame-forwarding-bundle"]
+    },
+    {
+      "kind": "packages",
+      "status": "optional",
+      "title": "自动审查与变更请求",
+      "note": "上游可选的工具访问审查与 Forge 变更请求。实际使用受权限、服务或开发环境限制。",
+      "links": ["P2"],
+      "items": ["experimental-auto-review", "experimental-forge-bundle"]
+    },
+    {
+      "kind": "rows",
+      "status": "upstream",
+      "title": "宿主默认关闭的控制工具",
+      "note": "上游默认关闭会话控制工具与文件观察策略行。会话列表和常规文件读写另有组件支持。",
+      "links": [],
+      "items": ["tool-session-control", "fs-observation-policy"]
+    },
+    {
+      "kind": "packages",
+      "status": "upstream",
+      "title": "全文搜索、Ralph 循环和 Live Share 默认不列出",
+      "note": "三个包在各自的 package.json 声明 listedByDefault 为 false。即使列入「更多」排序表，未启用、未单独安装且未运行时也不展示。常规会话索引仍保留。",
+      "links": ["P2"],
+      "items": ["experimental-session-search", "experimental-ralph-bundle", "experimental-liveshare"]
+    },
+    {
+      "kind": "packages",
+      "status": "upstream",
+      "title": "独立工作树工具与执行主机",
+      "note": "DSH 自身就隐藏这两张卡片。工作树相关功能可能由其他包提供，不能按卡片缺失判断被产品删除。",
+      "links": [],
+      "items": ["experimental-tool-worktree", "client-ui-exec-host"]
+    },
+    {
+      "kind": "packages",
+      "status": "upstream",
+      "title": "七个官方连接器",
+      "note": "飞书、企业微信、钉钉、腾讯会议、Notion、腾讯文档与 Linear 由上游单独分发。默认不随桌面端安装，产品还隐藏了官方目录和推荐入口。",
+      "links": ["UI10", "PL8"],
+      "items": ["feishu", "wecom", "dingtalk", "tencent-meeting", "notion", "tencent-docs", "linear"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "对话编辑、引用与会话导航",
+      "note": "保留消息引用、文件和会话引用、输入提示、斜杠命令、会话状态与标题生成。会话全文搜索另属可选包。",
+      "links": ["S1"],
+      "items": ["ui-conversation", "ui-chat", "ui-session", "ui-session-status", "ui-session-panel", "ui-input-trigger", "ui-commands", "commands", "message-quotes", "ui-reference", "session-reference", "file-reference-local", "session-title", "session-title-llm"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "导出、统计与轨迹",
+      "note": "保留会话下载、日志设置、统计、轮次大纲、轨迹展示和敏感值遮罩。导出与上传是两条路径。",
+      "links": ["S3"],
+      "items": ["session-log-download", "ui-settings-session-log", "session-stats", "session-turn-outline", "ui-trajectory", "ui-secret-mask"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "工作区、文件和交付物",
+      "note": "保留目录选择、工作区切换、变更列表、文件搜索、交付物与外部打开。工具范围由模型当前预设和权限决定。",
+      "links": ["T6"],
+      "items": ["workspace", "workspace-controller", "workspace-files", "workspace-changes", "working-directory", "working-directory-context", "ui-workspace", "directory-picker", "ui-directory-picker-browse", "ui-directory-picker-native", "ui-sidebar-files", "tool-fs", "tool-fs-search", "deliverable-file-references", "ui-deliverables", "open-in-app", "ui-open-in-app", "ui-file-actions", "present"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "目标、计划与提问",
+      "note": "保留目标和连续执行、计划、待办及用户提问。标准预设声明对应工具，纯聊天不提供这一整套工具。",
+      "links": [],
+      "items": ["goal", "goal-round-driver", "command-goal", "tool-goal", "ui-goal", "planning", "plan-mode", "ui-plan", "tool-todo", "user-questions", "tool-ask-user", "ui-user-questions"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "子智能体、团队与工作流",
+      "note": "保留委派、分叉、团队协作和工作流入口。PTC 预设单独禁用两项工作流行。团队协作与模型菜单的思考强度分开。",
+      "links": ["M13"],
+      "items": ["subagent", "agent-team", "tool-agent-team", "ui-agent-team", "ui-subagent", "delegation", "subagent-spawn-in-process", "subagent-fork-in-process", "tool-subagent-control", "tool-subagent", "tool-subagent-fork", "ptc-runtime", "workflow-ptc", "tool-workflow", "ui-workflow-run"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "终端、后台任务与环境",
+      "note": "保留 Bash、PowerShell、终端及后台任务。命令按平台选择，极简预设内持久终端与额外的终端插件分别配置。",
+      "links": ["IN5"],
+      "items": ["jobs", "job-controller", "ui-jobs", "tool-jobs", "shell-env", "subprocess", "tool-bash", "tool-pwsh", "terminal-controller", "ui-sidebar-terminal", "ui-settings-shell", "persistent-shell", "pty", "terminal-bash", "persistent-bash", "terminal-pwsh", "persistent-pwsh"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "权限、审批和沙箱",
+      "note": "保留权限模式、审批、文件与命令沙箱。自动审查为独立可选包，不能据此判断已开启。",
+      "links": ["IN5"],
+      "items": ["authorization", "approval", "permission", "ui-permission", "ui-approval", "sandbox", "sandbox-policy", "bash-sandbox", "pwsh-sandbox", "fs-sandbox", "remote-access"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "浏览器和设备信息",
+      "note": "保留桌面内置浏览器、共享纹理及设备信息服务。远程连接面板和设备管理界面另受远程连接组件影响。",
+      "links": ["UI7"],
+      "items": ["ui-sidebar-browser", "shared-texture", "device-hub", "ui-device-info"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "Computer Use",
+      "note": "上游通过桌面组合加载。Windows 和 macOS 有各自的提供程序，保留授权和平台限制，用户可关闭。与手机远程连接分开。",
+      "links": ["T8", "T9"],
+      "items": ["ui-cua", "cua-runtime", "cua-provider-registry", "cua-macos", "cua-windows", "frame-forwarding", "app-cast", "cua-animations"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "MCP 与连接器账号",
+      "note": "保留 MCP 服务端与资源组件。自定义管理和导入已作为可选功能恢复，产品连接中心独立维护。",
+      "links": ["PL8"],
+      "items": ["mcp-manager", "mcp-resources", "mcp-account", "ui-connector-account"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "会话预设与工具注册",
+      "note": "标准、PTC 和定制预设保留。预设编辑器、工具和运行界面仍有登记。可见项目随开发工具开关和当前预设变化。",
+      "links": ["UI1"],
+      "items": ["agent", "agent-preset-registry", "ui-agent-preset", "preset-standard", "preset-ptc", "preset-cordis", "tools", "tool-registry-native", "tool-registry-ptc", "ui-tool", "ui-cordis", "tool-cordis", "ui-settings-agent-loop"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "设置与配置服务",
+      "note": "设置框架和配置服务保留，模型、账号、插件和更新选项的变动另列。",
+      "links": ["UP5"],
+      "items": ["config-editor", "settings", "settings-controller", "ui-settings", "ui-settings-general"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "运行时与连接服务",
+      "note": "保留宿主、脚本环境、通信、资源、定时器和热重载注册。部分只适用于开发环境，底层模块保留不表示启用对外上报。",
+      "links": ["T6", "UI11"],
+      "items": ["timer", "hmr", "typert", "typert-loader", "typert-gateway", "cordis-host-runner", "web-startup", "webserver", "web-runtime", "client-hmr", "modules", "script-realm", "script-realm-iframe", "connection", "authentication-token", "api-remotes", "cordis-client-runner", "resources", "otel", "deepseek-llm-api-extensions"]
+    },
+    {
+      "kind": "rows",
+      "status": "kept",
+      "title": "长会话与工具结果",
+      "note": "保留检查点、长结果落盘和裁剪机制。压缩摘要质量与请求上限另查。",
+      "links": ["M6", "M7"],
+      "items": ["spill-local", "spill-policy", "session-checkpoint-policy"]
+    },
+    {
+      "kind": "desktop",
+      "status": "kept",
+      "title": "窗口、键盘与退出确认",
+      "note": "保留窗口布局、按键、单实例和退出确认模块。隔离验证时需覆盖多窗口、后台任务与重启。",
+      "links": ["UP2"],
+      "items": ["windows-layout.ts", "keyboard.ts", "keybindings.ts", "single-instance.ts", "quit-confirmation.ts"]
+    },
+    {
+      "kind": "desktop",
+      "status": "kept",
+      "title": "本机文件、浏览器与系统权限",
+      "note": "保留文件操作、目录选择、拖放、浏览器来宾页面和麦克风权限模块。保留麦克风权限不代表有语音输入卡片。",
+      "links": ["T7"],
+      "items": ["file-actions.ts", "file-drag.ts", "directory-picker.ts", "browser-guests.ts", "microphone-permissions.ts"]
+    }
+  ],
+  "featureAccess": [
+    {
+      "title": "本地语音输入",
+      "state": "可选开启",
+      "entry": "插件 → 已安装 → 内置插件设置 → 本地语音输入",
+      "scope": "首次下载 SenseVoice 并授权麦克风。音频在本机识别。"
+    },
+    {
+      "title": "自定义 MCP 管理和导入",
+      "state": "可选开启",
+      "entry": "内置插件设置 → 自定义 MCP → MCP 标签页",
+      "scope": "支持从 Codex 和 Claude Code 导入，保留风险确认。官方连接器目录仍关闭。"
+    },
+    {
+      "title": "AI 创建个性化界面",
+      "state": "已恢复",
+      "entry": "通用设置 → AI 创建个性化界面",
+      "scope": "用户点击创建后生成并安装可移除的本地插件。"
+    },
+    {
+      "title": "DeepSeek 历史聊天 ZIP 导入",
+      "state": "已恢复",
+      "entry": "通用设置 → 数据管理 → 导入 DeepSeek 会话",
+      "scope": "选择导出 ZIP 和工作区。仅允许所有者操作，不提供账号导入。"
+    },
+    {
+      "title": "朗读回答",
+      "state": "继续隐藏",
+      "entry": "未启用云端语音合成",
+      "scope": "原生服务需发送回答文字并按字符计费。"
+    },
+    {
+      "title": "AI 个性化推荐",
+      "state": "继续关闭",
+      "entry": "未启用官方插件和连接器推荐",
+      "scope": "官方目录与产品市场的授权和安装来源不同。"
+    }
+  ]
+}
