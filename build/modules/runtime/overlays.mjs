@@ -113,7 +113,90 @@ export function packagedHostOutput({ main, host }) {
   }
 }
 
+/** 电脑操作只需平台启用状态。完整清单在每个插件间交还事件循环，缓存只在本次清单内有效。 */
+export function cooperativeInventory(source) {
+  let text = replaceOnce(source, '   * @returns Current non-group Loader entries',
+    '   * @param entriesOnly - Skip display metadata and preset compositions for platform detection.\n   * @returns Current non-group Loader entries')
+  text = replaceOnce(text, 'async list()', 'async list(entriesOnly?: boolean)')
+  text = replaceOnce(text, '?.metaOf(specifier, parentURL))', '?.metaOf(specifier, parentURL), entriesOnly)')
+  text = insertAfter(text, '  metaOf: (specifier: string, parentURL: string) => PluginLocalizedMeta | undefined,\n',
+    '  entriesOnly = false,\n')
+  text = replaceOnce(text, 'if (presets === undefined)', 'if (entriesOnly || presets === undefined)')
+  text = insertAfter(text, '  const entries: PluginInventoryEntry[] = []\n', `  const metadata = new Map<string, PluginLocalizedMeta | undefined>()
+  async function readMeta(name: string, base: string | undefined) {
+    if (base === undefined) return undefined
+    const key = JSON.stringify([base, name])
+    if (!metadata.has(key)) {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      metadata.set(key, metaOf(name, base))
+    }
+    return metadata.get(key)
+  }
+`)
+  text = replaceOnce(text, 'for (const entry of ctx.loader.entries())', 'for (const entry of [...ctx.loader.entries()])')
+  text = replaceOnce(text, 'base === undefined ? undefined : metaOf(entry.options.name, base)', 'entriesOnly ? undefined : await readMeta(entry.options.name, base)')
+  return replaceOnce(text, `  const agentPresets: AgentPresetPluginGroup[] = (await presets.compositionInventory()).map(
+    composition => ({
+      ...composition,
+      rows: composition.rows.map(({ fiberState, ...row }) => {
+        const meta = ctx.baseUrl === undefined ? undefined : metaOf(row.moduleName, ctx.baseUrl)
+        return {
+          ...row,
+          fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],
+          ...meta === undefined ? {} : { meta },
+        }
+      }),
+    }),
+  )`, `  const agentPresets: AgentPresetPluginGroup[] = []
+  for (const composition of await presets.compositionInventory()) {
+    const rows = []
+    for (const { fiberState, ...row } of composition.rows) {
+      const meta = await readMeta(row.moduleName, ctx.baseUrl)
+      rows.push({
+        ...row,
+        fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],
+        ...meta === undefined ? {} : { meta },
+      })
+    }
+    agentPresets.push({ ...composition, rows })
+  }`)
+}
+
 export default [
+  {
+    id: 'runtime.desktop-host-fetch',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: {
+      document: 'apps/desktop/src/web-document.ts',
+      helper: { path: 'apps/desktop/src/tokenscowork-host-fetch.ts', optional: true },
+    },
+    apply: ({ document }) => ({
+      document: replaceOnce(insertAfter(document, "import { readFile } from 'node:fs/promises'\n",
+        "import { fetchLocalHost } from './tokenscowork-host-fetch.ts'\n"),
+      'await fetch(target, init)', 'await fetchLocalHost(target, init)'),
+      helper: readFileSync(resolve(assets, 'tokenscowork-host-fetch.ts'), 'utf8'),
+    }),
+    why: '桌面协议转发到本机宿主时，连接重置会导致未处理的 fetch 异常。只重试一次无请求体的 GET 或 HEAD，写请求由客户端决定如何恢复。',
+    retireWhen: '上游能处理本地宿主断开与取消、不重复提交写操作时删除。',
+  },
+  {
+    id: 'runtime.cooperative-inventory',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: {
+      inventory: 'packages/host/plugin-inventory/src/index.ts',
+      platforms: 'packages/computer-use/cua/src/client/native-provider.ts',
+    },
+    apply: ({ inventory, platforms }) => ({
+      inventory: cooperativeInventory(inventory),
+      platforms: replaceOnce(platforms, 'await inventory.list()', 'await inventory.list(true)'),
+    }),
+    why: '启动时探测电脑操作平台只取宿主插件状态。完整清单逐个读取展示信息并在同次查询内去重，避免阻塞本机事件流握手和模型设置读取。',
+    retireWhen: '上游清单读取改为异步或分批，慢盘冷启动下事件流和模型配置仍能及时返回时删除。',
+  },
   {
     id: 'runtime.preset-compaction-limit',
     phase: 'prepare',

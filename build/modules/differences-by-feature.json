@@ -2227,6 +2227,25 @@
           "title": "运行",
           "points": [
             {
+              "id": "IN10",
+              "kind": "workaround",
+              "title": "冷启动时保持本机连接和模型设置可用",
+              "requirements": [],
+              "technicalScope": "桌面宿主与本机请求转发",
+              "upstream": "读取插件清单时连续同步加载所有插件的名称、翻译和图标。本机连接重置时，桌面转发会直接抛出网络异常。",
+              "ours": "电脑操作启动时只查询插件状态，跳过翻译、图标和预设。打开完整清单时逐个读取展示信息，同一清单内的同路径插件只读一次。连接重置时只对无请求体的 GET 或 HEAD 重试一次。",
+              "why": "慢盘上的插件清单读取可能拖过连接握手和模型配置读取的超时期限。",
+              "ifUpstream": "上游清单读取不再阻塞握手、转发可处理连接重置时，移除对应覆盖并复测。",
+              "refs": [
+                "runtime.cooperative-inventory",
+                "runtime.desktop-host-fetch"
+              ],
+              "implementation": {
+                "status": "implemented",
+                "how": "只在单次清单内复用展示信息，重新查询仍读取当前插件状态。宿主暂不可用时返回 503，写请求不自动重发。"
+              }
+            },
+            {
               "id": "IN5",
               "kind": "workaround",
               "title": "Windows 上沙箱命令不闪黑窗、不报 0xC0000142",
