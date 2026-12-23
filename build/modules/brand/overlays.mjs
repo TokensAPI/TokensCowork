@@ -36,6 +36,7 @@ const shellFiles = stage => [
   'packages/computer-use/cua/src/first-use.ts',
   'packages/computer-use/cua/src/system-input-locales.ts',
   `${desktop}/tests/main-startup.spec.ts`,
+  `${desktop}/tests/fixtures/command-path.ps1`,
   `${desktop}/tests/expected/about-panel.json`,
   `${desktop}/tests/expected/application-menu-en-US.json`,
   `${desktop}/tests/expected/application-menu-zh-CN.json`,
@@ -91,10 +92,15 @@ export const PRODUCT_PERSONA = 'You are the AI agent inside TokensCowork, powere
  * the model guesses from the「DSH file policy / DSH sandbox」context and introduces itself as DeepSeek Harness
  * (2026-12-14 self-test). The customizing preset also names the upstream product.
  */
-export function presetPersona(source, label) {
-  let text = replaceOnce(source, PRESET_PERSONA, PRODUCT_PERSONA, `${label} persona`)
+export function presetPersona(source, name) {
+  const upstream = name === 'chat' ? '该助手为DeepSeek，由深度求索公司创造。'
+    : name === 'minimal' ? 'You are a helpful software engineer assistant.' : PRESET_PERSONA
+  // Chat and minimal own complete prompts. Keep their language and original role.
+  const identity = name === 'chat' ? '你是 TokensCowork 中的 AI 助手。'
+    : name === 'minimal' ? 'You are a helpful software engineer assistant inside TokensCowork.' : PRODUCT_PERSONA
+  let text = replaceOnce(source, upstream, identity, `${name} persona`)
   if (text.includes('You help the user customize DeepSeek Harness itself.')) {
-    text = replaceOnce(text, 'You help the user customize DeepSeek Harness itself.', 'You help the user customize TokensCowork itself.', `${label} customize line`)
+    text = replaceOnce(text, 'You help the user customize DeepSeek Harness itself.', 'You help the user customize TokensCowork itself.', `${name} customize line`)
   }
   return text
 }
@@ -185,15 +191,13 @@ export default [
     kind: 'customization',
     files: {
       standard: 'packages/bundle/web-app/presets/standard.patch.yml',
+      chat: 'packages/bundle/web-app/presets/chat.patch.yml',
+      minimal: 'packages/bundle/web-app/presets/minimal.patch.yml',
       ptc: 'packages/bundle/web-app/presets/ptc.patch.yml',
       cordis: 'packages/bundle/web-app/presets/cordis.patch.yml',
     },
-    apply: ({ standard, ptc, cordis }) => ({
-      standard: presetPersona(standard, 'standard preset'),
-      ptc: presetPersona(ptc, 'ptc preset'),
-      cordis: presetPersona(cordis, 'cordis preset'),
-    }),
-    why: 'DSH 0.2.3 的会话由 Agent 预设开头，预设自己的身份句「coding agent powered by the model」盖过了产品 bundle 给 system-prompt 的 TokensCowork 身份；模型从上下文里的「DSH 文件策略 / DSH 沙箱」猜成 DeepSeek Harness 自我介绍（2026-12-14 自测，需求 A5）。三个内置预设的身份句换成产品名，自定义预设里的「customize DeepSeek Harness」同改；minimal 预设不带产品名，不动。',
+    apply: sources => Object.fromEntries(Object.entries(sources).map(([name, source]) => [name, presetPersona(source, name)])),
+    why: '内置预设各自声明身份，聊天和极简模式还会使用独立的完整提示词。五种预设统一写明 TokensCowork，保留各自语言、职责与工具范围。',
     retireWhen: '不删除：产品身份。上游改动预设身份句时锚点失配，按新文案改写。',
   },
   {
