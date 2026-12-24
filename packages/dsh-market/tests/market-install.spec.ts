@@ -8,6 +8,7 @@ import { DSH_1024STORE_ADAPTER_ID, DSH_1024STORE_PROVIDER_ID } from '../src/adap
 import { MemoryMarketStateStore } from '../src/catalog/state-store.js'
 import type { CatalogHttpClient, CatalogSnapshot } from '../src/contracts/index.js'
 import { marketRoutes, registerMarketRoutes } from '../src/host/routes.js'
+import { MemoryMedium, createMemoryBackend } from './fixtures/memory-storage-backend.js'
 import {
   createNpmRegistryVerifier,
   MarketInstallService,
@@ -788,11 +789,76 @@ describe('catalog rescans during an install', () => {
     await expect(service.executePreview(preview.intent, signal)).resolves.toMatchObject({ action: 'install', packageName })
 
     const moved = snapshot()
-    moved.items[0] = { ...moved.items[0]!, package: { registry: 'npm', name: 'dsh-plugin-other' } }
+    const original = moved.items[0]
+    if (original === undefined) throw new Error('missing catalog test fixture')
+    const { repository, ...item } = original
+    moved.items[0] = {
+      ...item,
+      ...(repository === undefined ? {} : { repository }),
+      package: { registry: 'npm', name: 'dsh-plugin-other' },
+    }
     rescan = () => service.observeCatalog(moved)
     const other = new MarketInstallService(profile, manager(), { verify: vi.fn(async () => { rescan(); return { version } }) })
     service = other
     other.observeCatalog(snapshot())
     await expect(other.previewInstall('source-1', 'example/dsh-plugin-safe', signal)).rejects.toMatchObject({ code: 'not-available' })
+  })
+})
+
+describe('per-record memory fixture batch deletion', () => {
+  async function open(medium: MemoryMedium) {
+    const kv = createMemoryBackend(medium).kv
+    if (kv === undefined) throw new Error('memory fixture has no kv backend')
+    return kv.open({ name: 'market_fixture', version: 1, tables: ['records', 'other'], hasGlobal: true, layout: 'per-record' })
+  }
+
+  it('removes the whole batch across reopen, ignoring duplicates and missing keys without changing other records', async () => {
+    const medium = new MemoryMedium()
+    const unit = await open(medium)
+    await unit.putRecord('records', 'a', { value: 1 })
+    await unit.putRecord('records', 'b', { value: 2 })
+    await unit.putRecord('records', 'kept', { value: 3 })
+    await unit.putRecord('other', 'a', { value: 4 })
+    await unit.setGlobal({ label: 'kept' })
+    const keys: readonly string[] = ['a', 'b', 'missing', 'a']
+    await unit.deleteRecords('records', keys)
+    const unchanged = [...medium.documents]
+    await unit.deleteRecords('records', [])
+    await unit.deleteRecords('records', ['missing', 'missing'])
+    expect([...medium.documents]).toEqual(unchanged)
+    await unit.close()
+    const reopened = await open(medium)
+    expect(await reopened.loadAll()).toEqual({
+      tables: { records: { kept: { value: 3 } }, other: { a: { value: 4 } } }, global: { label: 'kept' },
+    })
+    await reopened.close()
+  })
+
+  it('rejects every invalid batch before deleting anything, including undeclared empty tables', async () => {
+    const medium = new MemoryMedium()
+    const unit = await open(medium)
+    await unit.putRecord('records', 'a', { value: 1 })
+    await unit.putRecord('records', 'b', { value: 2 })
+    const unchanged = [...medium.documents]
+    for (const unsafe of ['bad/key', '..', '']) {
+      await expect(unit.deleteRecords('records', ['a', unsafe, 'b'])).rejects.toThrow('unsafe record key')
+      expect([...medium.documents]).toEqual(unchanged)
+    }
+    await expect(unit.deleteRecords('undeclared', ['a'])).rejects.toThrow('undeclared table')
+    await expect(unit.deleteRecords('undeclared', [])).rejects.toThrow('undeclared table')
+    expect([...medium.documents]).toEqual(unchanged)
+    await unit.close()
+  })
+
+  it('rejects single, batch and empty deletes after close without changing storage', async () => {
+    const medium = new MemoryMedium()
+    const unit = await open(medium)
+    await unit.putRecord('records', 'a', { value: 1 })
+    const unchanged = [...medium.documents]
+    await unit.close()
+    await expect(unit.deleteRecords('records', ['a'])).rejects.toMatchObject({ code: 'closed' })
+    await expect(unit.deleteRecords('records', [])).rejects.toMatchObject({ code: 'closed' })
+    await expect(unit.deleteRecord('records', 'a')).rejects.toMatchObject({ code: 'closed' })
+    expect([...medium.documents]).toEqual(unchanged)
   })
 })

@@ -62,7 +62,7 @@
   },
   "scripts": {
     "build": "tsdown --config-loader native && tsc -p tsconfig.json && tsc -p tsconfig.client.json --emitDeclarationOnly",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "prepack": "pnpm run build"
   },
   "dependencies": {

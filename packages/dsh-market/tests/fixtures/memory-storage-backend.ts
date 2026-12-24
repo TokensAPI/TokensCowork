@@ -1,4 +1,4 @@
-import type { KvUnit, KvUnitDescriptor, StorageBackend } from '@deepseek-ai/dsh-storage'
+import { StorageError, type KvUnit, type KvUnitDescriptor, type StorageBackend } from '@deepseek-ai/dsh-storage'
 
 /**
  * A `per-record` storage backend whose medium is a plain string map, so one
@@ -38,7 +38,7 @@ class MemoryKvUnit implements KvUnit {
   ) {}
 
   private assertOpen(): void {
-    if (this.closed) throw new Error(`unit '${this.descriptor.name}' is closed`)
+    if (this.closed) throw new StorageError('closed', `unit '${this.descriptor.name}' is closed`)
   }
 
   private recordPath(table: string, key: string): string {
@@ -95,9 +95,16 @@ class MemoryKvUnit implements KvUnit {
     this.medium.documents.set(this.recordPath(table, key), JSON.stringify(stored))
   }
 
-  async deleteRecord(table: string, key: string): Promise<void> {
+  deleteRecord(table: string, key: string): Promise<void> {
+    return this.deleteRecords(table, [key])
+  }
+
+  async deleteRecords(table: string, keys: readonly string[]): Promise<void> {
     this.assertOpen()
-    this.medium.documents.delete(this.recordPath(table, key))
+    if (!this.descriptor.tables.includes(table)) throw new Error(`undeclared table '${table}'`)
+    // 整批校验通过后再同步删除，避免后面的非法键留下部分删除状态。
+    const paths = [...new Set(keys)].map(key => this.recordPath(table, key))
+    for (const path of paths) this.medium.documents.delete(path)
   }
 
   async backupRecord(table: string, key: string): Promise<string> {
