@@ -5,6 +5,15 @@ import { pathToFileURL } from 'node:url'
 import { root } from './paths.mjs'
 import { replaceOnce } from './anchors.mjs'
 
+// MEETING-HOST-02 stores its reference path in the probe itself. Exclude
+// only that field and compare JSON-escaped paths on Windows as well.
+export function containsResultPath(steps, fixture) {
+  const recorded = JSON.stringify(steps, function (key, value) {
+    return this === fixture && key === 'realResultDir' ? undefined : value
+  })
+  return recorded.includes(JSON.stringify(fixture.realResultDir).slice(1, -1))
+}
+
 export async function prepareFixture({ id, directory, stage, hostRoot, env }) {
   const meeting = id === 'tokens-meeting-transcription'
   if (!meeting && id !== 'tokens-plugin-check') return
@@ -55,6 +64,8 @@ async function executeFixtureCall(ctx, { name, callId, arguments: args, signal }
   if (!meeting) return
   edit('test/host-contract.test.js', source => {
     let result = "import { createRequire as fixtureRequire } from 'node:module'\nimport { realpathSync as fixtureRealpath } from 'node:fs'\n" + source
+    result = replaceOnce(result, 'JSON.stringify(report.steps).includes(fixture.realResultDir)',
+      'containsResultPath(report.steps, fixture)', id) + '\n' + containsResultPath.toString() + '\n'
     for (const [key, pkg] of [['dshTools', 'dsh-tools'], ['schemastery', 'schemastery']]) {
       result = replaceOnce(result, 'within(mount.hostRoot, mount.' + key + ')',
         "mount." + key + " === fixtureRealpath(fixtureRequire(join(mount.hostRoot, 'package.json')).resolve('@deepseek-ai/" + pkg + "'))", id)

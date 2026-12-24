@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { buildPlan, ciSummary, parseOptions, pinnedSource, pluginEnvironment, summarize } from './plugin-gate.mjs'
+import { containsResultPath } from './meeting-contract-fixture.mjs'
 import { readProduct, root } from './paths.mjs'
 
 const config = JSON.parse(readFileSync(resolve(root, 'build/pipeline/plugin-gate.json'), 'utf8'))
@@ -54,6 +55,17 @@ test('invalid sources, duplicate IDs and partial matches are errors', () => {
   const options = { product, config, pinned: true, mode: 'cases' }
   assert.throws(() => buildPlan({ ...options, config: { market: [entry, entry] } }), /Duplicate/u)
   assert.throws(() => buildPlan({ ...options, only: new Set([entry.id, 'unknown']) }), /Unknown/u)
+})
+
+test('meeting probe detects result paths outside the reference field on Linux and Windows', () => {
+  for (const realResultDir of ['/home/test/results', 'C:\\test\\results']) {
+    const fixture = { realResultDir, outputDir: 'temp' }
+    const steps = [{ id: 'fixture.containment', value: fixture }]
+    assert.equal(containsResultPath(steps, fixture), false)
+    assert.equal(containsResultPath([...steps, { value: { realResultDir } }], fixture), true)
+    fixture.outputDir = realResultDir + '/file'
+    assert.equal(containsResultPath(steps, fixture), true)
+  }
 })
 
 test('plugin processes do not inherit checkout secrets or Actions command files', () => {
