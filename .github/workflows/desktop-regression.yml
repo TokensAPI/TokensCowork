@@ -2,7 +2,7 @@ name: 检查 · 桌面与插件
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'ci/desktop-087-host-check']
     paths:
       - '.github/workflows/desktop-regression.yml'
       - '.github/workflows/release-desktop.yml'

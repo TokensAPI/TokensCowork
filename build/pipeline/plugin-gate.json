@@ -21,7 +21,7 @@
     },
     {
       "id": "tokens-plugin-check", "package": "@tokensapi/dsh-plugin-check", "local": "../tokens_DshPluginCheck_code",
-      "repository": "TokensAPI/tokens_DshPluginCheck_code", "commit": "38ff938e2eb4fe76e39e2971bf414a0e40402e53"
+      "repository": "TokensAPI/tokens_DshPluginCheck_code", "commit": "1fde16f8ae8379a3237c8b76d2f111be5c3ad43b"
     },
     {
       "id": "tokens-runzhou-report", "package": "@tokensapi/dsh-runzhou-report", "local": "../tokens_DshRunZhouReport_code",
