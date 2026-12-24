@@ -103,7 +103,7 @@
       "kind": "rows",
       "status": "partial",
       "title": "旧插件与个人设置",
-      "note": "用临时配置载入已停用插件，启用时读取原配置，停用后配置值和测试设置文件仍在。旧记录中润洲报告 0.3.37 可加载，连接中心 2.10.2 受版本限制。没有迁移真实账户或逐个升级用户插件。",
+      "note": "临时配置中启停插件后设置仍在。0.8.7 从隔离的 ~/.dsh 中读回 0.8.6 会话、模拟登录和模型设置。旧记录中润洲报告 0.3.37 可加载，连接中心 2.10.2 受版本限制。未逐个升级用户插件。",
       "links": ["IN8", "PL8", "PL11"],
       "items": ["plugin-inventory"],
       "result": "模拟配置保留，旧插件仍受版本限制",
@@ -111,12 +111,12 @@
     },
     {
       "kind": "rows",
-      "status": "partial",
+      "status": "verified",
       "title": "定时任务与技能",
-      "note": "四种主题已分别打开技能库并查看两项内置精选。调度测试覆盖重启保留目标、恢复与来源会话投递。没有启动用户旧任务，历史任务到点实际执行仍需独立验收。",
+      "note": "四种主题均可打开技能库并查看内置精选。0.8.6 合成任务在 0.8.7 隔离副本中按时投递到原会话，过期任务补发一次，重启不重复。使用模拟接收端，未运行用户任务。",
       "links": ["UI9", "UI13"],
       "items": ["schedule", "ui-schedule", "tool-schedule", "skill", "skill-filesystem", "tool-skill", "upstream-skills", "ui-skill"],
-      "result": "技能库四主题验收通过，历史任务待实测",
+      "result": "四种主题的技能库入口和已有任务投递均已验证",
       "evidence": "schedule/tests/target-restart.spec.ts、recovery.spec.ts、source-delivery.spec.ts，skill-filesystem.spec.ts，dsh-market/tests/browser-plugin.spec.ts，隔离宿主四主题点击及技能接口验证"
     },
     {
