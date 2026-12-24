@@ -54,7 +54,8 @@ async function executeFixtureCall(ctx, { name, callId, arguments: args, signal }
   }
   edit(prefix + 'live-host-probe' + ext, source => {
     const probe = adapt(source)
-    if (meeting) return probe
+    if (meeting) return replaceOnce(probe, 'realResultDir: defaultResultDir(),',
+      'realResultDir: process.env.MEETING_LIVE_REAL_RESULT_DIR,', id)
     // official-host is a junction facade, not the runtime manifest.
     const runtimeProbe = replaceOnce(probe, "readFileSync(join(HOST_ROOT, 'package.json'), 'utf8')).engines",
       "readFileSync(hostRequire.resolve('@deepseek-ai/dsh/package.json'), 'utf8')).engines", id)
@@ -62,8 +63,19 @@ async function executeFixtureCall(ctx, { name, callId, arguments: args, signal }
       replaceOnce(runtimeProbe, 'ctx.tools.executionMode(', 'new ToolExecutionPipeline(ctx, { get: name => ctx.tools.get(name) }).executionMode(', id)
   })
   if (!meeting) return
+  // Config({}) also records the OS default, independently of explicit outputDir.
+  // Sandbox that default in the child. Keep checking the parent's real path.
+  edit('test/live-host.js', source => replaceOnce(source, 'DSH_HOME: layout.home,', [
+    'DSH_HOME: layout.home,',
+    'MEETING_LIVE_REAL_RESULT_DIR: defaultResultDir(),',
+    'XDG_DATA_HOME: layout.home,',
+    'LOCALAPPDATA: layout.home,',
+    'HOME: layout.home,',
+  ].join('\n        '), id))
   edit('test/host-contract.test.js', source => {
     let result = "import { createRequire as fixtureRequire } from 'node:module'\nimport { realpathSync as fixtureRealpath } from 'node:fs'\n" + source
+    result = replaceOnce(result, 'assert.equal(schema.defaults.backend,',
+      "assert.ok(within(report.paths.home, schema.defaults.outputDir), '默认结果目录必须隔离');\n    assert.equal(schema.defaults.backend,", id)
     result = replaceOnce(result, 'JSON.stringify(report.steps).includes(fixture.realResultDir)',
       'containsResultPath(report.steps, fixture)', id) + '\n' + containsResultPath.toString() + '\n'
     for (const [key, pkg] of [['dshTools', 'dsh-tools'], ['schemastery', 'schemastery']]) {
