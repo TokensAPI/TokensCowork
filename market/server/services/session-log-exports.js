@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { sessionLogZip, MAX_ZIP_BYTES } from './session-log-zip.js'
+import { deflateZipEntry, sessionLogZipCompressed, zipEntryBytes, ZIP_END_BYTES, MAX_ZIP_BYTES, ZIP32_MAX_ENTRIES } from './session-log-zip.js'
 import { invalid } from './plugins.js'
 
 export const MAX_EXPORT_SESSIONS = 100000
+export const EXPORT_PART_BYTES = 500 * 1024 ** 2
 const managers = new WeakMap()
 const ROOT = join(tmpdir(), 'tokenscowork-session-exports')
 const TTL = 60 * 60 * 1000
@@ -43,15 +44,15 @@ export function startSessionLogExportCleanup({ intervalMs = 60000, ...options } 
 
 /** 后台生成完整文件再开放下载：内存只含地址清单、一份原文批次和流缓冲。 */
 export class SessionLogExports {
-  constructor({ root = ROOT, partBytes = 1024 ** 3, partEntries = 250, maxBytes = 8 * 1024 ** 3, ttl = TTL } = {}) {
-    Object.assign(this, { root, partBytes, partEntries, maxBytes, ttl })
+  constructor({ root = ROOT, partBytes = EXPORT_PART_BYTES, maxBytes = 8 * 1024 ** 3, ttl = TTL } = {}) {
+    Object.assign(this, { root, partBytes, maxBytes, ttl })
     this.jobs = new Map()
   }
 
   view(job) {
     return { id: job.id, scope: job.scope, state: job.state, total: job.rows.length, completed: job.completed, expiresAt: job.expiresAt,
       ...(job.error ? { error: job.error } : {}),
-      parts: job.state === 'ready' ? job.parts.map(({ number, filename, bytes, count, sha256 }) => ({ number, filename, bytes, count, sha256 })) : [] }
+      parts: job.state === 'ready' ? job.parts.map(({ number, filename, bytes, count, sha256, oversized }) => ({ number, filename, bytes, count, sha256, oversized })) : [] }
   }
 
   start(rows, chunks, { owner = 'fixture', scope = {}, filterKey } = {}) {
@@ -99,53 +100,60 @@ export class SessionLogExports {
     const { signal } = job.controller
     const budget = this.maxBytes - [...this.jobs.values()].filter(other => other !== job && other.state === 'ready')
       .reduce((sum, other) => sum + other.parts.reduce((bytes, part) => bytes + part.bytes, 0), 0)
-    let part = [], partSize = 0, used = 0
-    const flush = async (pendingBytes = 0) => {
+    let part = [], plannedBytes = ZIP_END_BYTES, used = 0
+    const spaceError = () => Object.assign(new Error('export space limit'), { exportMessage: '导出临时空间超过 8 GiB，请分次筛选导出。' })
+    const flush = async () => {
       if (!part.length) return
-      const number = job.parts.length + 1, filename = `session-logs-${String(number).padStart(3, '0')}.zip`
+      const number = job.parts.length + 1, filename = 'session-logs-' + String(number).padStart(3, '0') + '.zip'
       const path = join(job.dir, filename), hash = createHash('sha256')
       const files = part
       let bytes = 0
       async function* inputs() {
-        for (const item of files) yield { name: item.name, chunks: createReadStream(item.path, { highWaterMark: 64 * 1024 }) }
+        for (const entry of files) yield { ...entry, chunks: createReadStream(entry.path, { highWaterMark: 64 * 1024 }) }
       }
       async function* output() {
-        for await (const chunk of sessionLogZip(inputs())) {
+        for await (const chunk of sessionLogZipCompressed(inputs())) {
           bytes += chunk.length
-          if (used + pendingBytes + bytes > budget) throw Object.assign(new Error('export space limit'), { exportMessage: '导出临时空间超过 8 GiB，请分次筛选导出。' })
+          // 暂存压缩项与正在写的新卷共存，全部计入临时盘预算。
+          if (used + bytes > budget) throw spaceError()
           hash.update(chunk)
           yield chunk
         }
       }
       await pipeline(Readable.from(output()), createWriteStream(path + '.partial', { flags: 'wx', mode: 0o600 }), { signal })
-      // A complete archive is kept privately; it is not served until the entire job succeeds.
+      if (bytes !== plannedBytes) throw new Error('ZIP planned size mismatch')
       await rename(path + '.partial', path)
-      job.parts.push({ number, filename, path, bytes, count: files.length, sha256: hash.digest('hex'), rows: files.map(item => item.row) })
-      for (const file of files) { await rm(file.path); used -= file.bytes }
+      job.parts.push({ number, filename, path, bytes, count: files.length, sha256: hash.digest('hex'),
+        oversized: bytes > this.partBytes, rows: files.map(entry => entry.row) })
+      for (const entry of files) { await rm(entry.path); used -= entry.compressedSize }
       used += bytes
-      part = []; partSize = 0
+      part = []
+      plannedBytes = ZIP_END_BYTES
     }
     for (const [index, row] of job.rows.entries()) {
       signal.throwIfAborted()
-      const path = join(job.dir, `raw-${index}.json`)
-      let bytes = 0
-      async function* raw() {
-        for await (const chunk of chunks(row)) {
+      const entry = { row, name: String(index + 1).padStart(5, '0') + '-' + row.session_id + '-v' + row.format_version + '.json',
+        path: join(job.dir, 'entry-' + index + '.deflate'), size: 0, compressedSize: 0, checksum: 0 }
+      async function* compressed() {
+        for await (const chunk of deflateZipEntry(chunks(row), entry)) {
           signal.throwIfAborted()
-          const buffer = Buffer.from(chunk)
-          bytes += buffer.length
-          if (bytes > MAX_ZIP_BYTES || used + bytes > budget) throw Object.assign(new Error('export space limit'), {
-            exportMessage: '单会话超过 ZIP32 边界或导出临时空间超过 8 GiB，请缩小范围。',
-          })
-          yield buffer
+          if (used + entry.compressedSize > budget) throw spaceError()
+          yield chunk
         }
       }
-      await pipeline(Readable.from(raw()), createWriteStream(path, { flags: 'wx', mode: 0o600 }), { signal })
-      if (part.length && (partSize + bytes > this.partBytes || part.length >= this.partEntries)) await flush(bytes)
-      used += bytes
-      part.push({ row, path, bytes, name: `${String(index + 1).padStart(5, '0')}-${row.session_id}-v${row.format_version}.json` })
-      partSize += bytes
+      // 原文直接流经 DEFLATE，一次只暂存一个新压缩项，不堆积原始 JSON。
+      await pipeline(Readable.from(compressed()), createWriteStream(entry.path, { flags: 'wx', mode: 0o600 }), { signal })
+      used += entry.compressedSize
+      const cost = zipEntryBytes(entry.name, entry.compressedSize)
+      if (ZIP_END_BYTES + cost > MAX_ZIP_BYTES) throw Object.assign(new Error('single ZIP32 boundary'), {
+        exportMessage: '单个会话压缩后连同 ZIP 开销超过 ZIP32 技术边界，无法生成完整文件。',
+      })
+      if (part.length && (plannedBytes + cost > this.partBytes || plannedBytes + cost > MAX_ZIP_BYTES || part.length >= ZIP32_MAX_ENTRIES)) await flush()
+      part.push(entry)
+      plannedBytes += cost
       job.completed++
+      // 等于阈值不分卷；单个完整 JSON 超过阈值时独占一卷，并在清单明确标记。
+      if (plannedBytes > this.partBytes) await flush()
     }
     await flush()
     signal.throwIfAborted()
