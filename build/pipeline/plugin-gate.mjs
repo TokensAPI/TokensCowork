@@ -200,6 +200,10 @@ export function ciSummary(mode, results, incompatible = {}) {
 async function prepareMarket(context) {
   const { id, directory, env, stage, mode } = context
   if (id === 'tokens-meeting-transcription' || id === 'tokens-plugin-check') await prepareMeetingFixture(context)
+  if (id === 'tokens-meeting-transcription' && process.platform === 'linux' && env.GITHUB_ACTIONS === 'true') {
+    env.TOKENS_MEETING_FFMPEG = '/usr/bin/ffmpeg'
+    env.TOKENS_MEETING_FFPROBE = '/usr/bin/ffprobe'
+  }
   if (id === 'tokens-flight-booking') prepareWindowsHelper(directory, stage, id)
   if (id === 'tokens-dark-image-edit' && mode === 'cases') {
     // The plugin accepts an unpacked app directory. Use the exact SDK and
