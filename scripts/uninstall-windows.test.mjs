@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import { keepUserDataOnUninstall } from '../build/modules/platform/overlays.mjs'
 
 import {
   buildUninstallArguments,
@@ -115,39 +116,47 @@ test('rejects a directory holding a lookalike that is not the uninstaller', () =
   assert.equal(isUninstallComplete(['NotUninstall.exe'], true), false)
 })
 
-/* ---------------------- NSIS 覆盖升级保护 ---------------------- */
+/* ---------------------- 官方桌面安装器与产品覆盖 ---------------------- */
 
-const upgradeGuard = readFileSync(
-  resolve(import.meta.dirname, '..', 'build', 'modules', 'platform', 'assets', 'windows', 'installer', 'upgrade-guard.nsh'),
-  'utf8',
-)
+function readInstallerFile(path) {
+  return readFileSync(resolve(import.meta.dirname, '../deepseek-harness/apps/desktop', path), 'utf8')
+    .replaceAll('\r\n', '\n')
+}
 
-test('makes a failed updated uninstall return a non-zero exit code', () => {
-  assert.match(upgradeGuard, /!macro customRemoveFiles/u)
-  assert.match(upgradeGuard, /SetErrorLevel 2/u)
-  assert.match(upgradeGuard, /Call un\.restoreFiles/u)
+function nsisFunction(source, name) {
+  const body = source.split('Function ' + name + '\n')[1]?.split('\nFunctionEnd')[0]
+  assert.ok(body, 'missing NSIS function ' + name)
+  return body
+}
+
+test('keeps user data even on a manual uninstall and still cleans registration', () => {
+  const installer = readInstallerFile('scripts/installer.nsh')
+  const uninstall = keepUserDataOnUninstall(readInstallerFile('installer/uninstall.nsh'))
+  assert.match(installer, /!macro customUnInstall\s+Call un\.BeginCleanup\s+Call un\.CleanRegistration\s+Call un\.CleanData/u)
+  const cleanData = nsisFunction(uninstall, 'un.CleanData')
+  // 验证条件块外的提前返回，不能只匹配上游在升级时的条件返回。
+  const code = cleanData.replace(/;[^\n]*/gu, '')
+  assert.match(code, /^\s*\$\{If\} \$\{isUpdated\}\s+\$\{OrIf\} \$UnDirectoryOnly == 1\s+Return\s+\$\{EndIf\}\s+Return\s+\$\{GetParameters\}/u)
 })
 
-test('blocks installation when the previous directory survived uninstall', () => {
-  assert.match(upgradeGuard, /!macro customUnInstallCheck/u)
-  assert.match(upgradeGuard, /InstallLocation/u)
-  assert.match(upgradeGuard, /UninstallString/u)
-  assert.doesNotMatch(upgradeGuard, /\$installationDir/u)
-  assert.match(upgradeGuard, /Quit/u)
+test('rejects an unsafe uninstall directory before payload deletion and exits on cleanup failure', () => {
+  const begin = nsisFunction(readInstallerFile('installer/uninstall.nsh'), 'un.BeginCleanup')
+  assert.match(begin, /::UninstallPrepare[^\n]*\n\s*\$\{If\} \$0 != 0[^]*?SetErrorLevel 2\s+Quit[^]*?::UninstallPayload/u)
+  assert.match(begin, /::UninstallPayload[^\n]*\n\s*\$\{If\} \$0 != 0[^]*?Goto cleanupRetry[^]*?SetErrorLevel 2\s+Quit/u)
 })
 
-test('treats an empty leftover directory as a completed uninstall', () => {
-  // 空壳目录（根目录被外部句柄占住删不掉）不算卸载失败：安装器和
-  // 卸载器都必须用真实文件扫描代替 IfFileExists "目录\*.*" 判定。
-  assert.match(upgradeGuard, /Function \$\{UN\}hasSurvivingFiles/u)
-  assert.match(upgradeGuard, /Call hasSurvivingFiles/u)
-  assert.match(upgradeGuard, /Call un\.hasSurvivingFiles/u)
+test('backs up an occupied target and removes only an empty target before promotion', () => {
+  const promote = nsisFunction(readInstallerFile('scripts/installer-directories.nsh'), 'dshPromoteDirectories')
+  assert.match(promote, /"backup"[^]*?StrCpy \$dshOldMoved "1"\s+\$\{Else\}[^]*?"remove-empty"[^]*?"promote"/u)
+  for (const operation of ['backup', 'remove-empty', 'promote']) {
+    const failure = promote.split('"' + operation + '"')[1]
+    assert.match(failure, /^\s*\$\{If\} \$dshDirectoryError != 0\s+Call dshRollbackDirectories\s+!insertmacro dshReportDirectoryFailure\s+SetErrors\s+Return/u)
+  }
 })
 
-test('restores moved files before a failed updated uninstall quits', () => {
-  // 残留真实文件导致失败时必须先恢复应用，否则搬进临时目录的文件
-  // 会随卸载器进程退出被清理，用户的安装被整个删掉。
-  const removeFiles = upgradeGuard.slice(upgradeGuard.indexOf('!macro customRemoveFiles'))
-  const failureBranch = removeFiles.slice(removeFiles.indexOf('Call un.hasSurvivingFiles'))
-  assert.match(failureBranch, /Call un\.restoreFiles[\s\S]*?SetErrorLevel 2[\s\S]*?Quit/u)
+test('restores the old installation on rollback and keeps the backup if restoration fails', () => {
+  const rollback = nsisFunction(readInstallerFile('scripts/installer-directories.nsh'), 'dshRollbackDirectories')
+  assert.match(rollback, /\$\{If\} \$dshOldMoved == "1"\s+!insertmacro dshDirectoryOperation "\$dshOldDirectory" "\$dshFinalDirectory" \$dshRestoreError "restore"/u)
+  assert.match(rollback, /\$\{If\} \$dshRestoreError != 0[^]*?Return\s+\$\{EndIf\}\s+StrCpy \$dshOldMoved ""/u)
+  assert.doesNotMatch(rollback, /RMDir[^\n]*\$dshOldDirectory/u)
 })
