@@ -51,6 +51,66 @@ function fixture() {
   return { ...api, bindings, catalog, selected, errors, reads, open, notify, dispose }
 }
 
+function delayedHistory() {
+  let value
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    publish(next) {
+      value = { next }
+      for (const fn of listeners) fn()
+    },
+    listeners,
+  }
+}
+
+test('late session history activates the default once, unless a manual pick arrives with it', async () => {
+  for (const next of [null, { model: 'chosen' }]) {
+    const f = fixture()
+    const projected = delayedHistory()
+    f.open('new', { projected })
+    await flush()
+    assert.equal(projected.listeners.size, 1)
+    assert.deepEqual(f.selected, [])
+    projected.publish(next)
+    await flush()
+    assert.equal(projected.listeners.size, 0)
+    assert.deepEqual(f.selected, next ? [] : [['new', 'auto']])
+    f.dispose()
+  }
+})
+
+test('changing bindings and shutting down release the projection wait', async () => {
+  const f = fixture()
+  const a = delayedHistory(), b = delayedHistory()
+  f.open('same', { projected: a })
+  await flush()
+  f.open('same', { projected: b })
+  await flush()
+  assert.equal(a.listeners.size, 0)
+  assert.equal(b.listeners.size, 1)
+  f.dispose()
+  assert.equal(b.listeners.size, 0)
+  a.publish(null)
+  b.publish(null)
+  await flush()
+  assert.deepEqual(f.selected, [])
+  assert.deepEqual(f.errors, [])
+})
+
+test('a reusable blank follows the catalog without saving its default as a session choice', async () => {
+  const f = fixture()
+  const current = { provider: 'tokensapi', model: 'auto' }
+  f.open('blank', { isBlank: () => true, store: { getSnapshot: () => ({ ...f.catalog, current }) } })
+  await flush()
+  assert.deepEqual(f.selected, [])
+  f.open('missing', { isBlank: () => true, store: { getSnapshot: () => ({ ...f.catalog, current: null }) } })
+  await flush()
+  assert.deepEqual(f.selected, [['missing', 'auto']])
+  f.dispose()
+})
+
 test('session list churn after deletion does not re-open a released directory', async () => {
   const f = fixture()
   f.open('a')
