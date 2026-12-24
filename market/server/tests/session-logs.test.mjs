@@ -4,13 +4,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { crc32, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib'
+import { spawnSync } from 'node:child_process'
 import worker from '../_worker.js'
 import { createAssets, createD1Database } from '../runtime/adapters.mjs'
 import { createLocalObjectStore } from '../runtime/session-log-storage.mjs'
 import { fingerprint } from '../security/key-fingerprint.js'
 import { MIGRATIONS } from '../database/migrate.mjs'
 import { purgeExpiredSessionLogs } from '../services/session-logs.js'
+import { sessionLogZip } from '../services/session-log-zip.js'
 
 // Made-up sessions shaped like dsh_session_log batches (agent-hub/docs/session-log-upload-contract.md).
 // No real user data: every id, path, Key and message here is fiction.
@@ -231,6 +233,7 @@ test('only the platform administrator reads, deletes or configures session logs'
     ['GET', '/session-logs'], ['DELETE', '/session-logs', { to: Date.now() }], ['GET', '/session-logs/settings'],
     ['PUT', '/session-logs/settings', { retentionDays: 1 }], ['GET', `/session-logs/${SESSION_ID}/4`], ['DELETE', `/session-logs/${SESSION_ID}/4`],
     ['GET', `/session-logs/${SESSION_ID}/4/raw`], ['GET', `/session-logs/${SESSION_ID}/4/raw?format=jsonl`],
+    ['POST', '/session-logs/export', { filters: { from: String(CREATED) }, expectedCount: 1 }],
   ]
   for (const [method, path, data] of probes) assert.equal((await api(path, { method, data, cookie })).status, 403, `${method} ${path}`)
   assert.equal(market.database.prepare("SELECT COUNT(*) AS n FROM market_audit_events WHERE action LIKE 'session-log.%'").get().n, 0)
@@ -717,4 +720,197 @@ test('a deleted session never comes back from the cache, even when the same obje
   assert.equal(await purgeExpiredSessionLogs(env), 1)
   await upload(batch([text('third')]))
   assert.equal((await api(`/session-logs/${SESSION_ID}/4`)).json.events[0].data.content[0].text, 'third')
+})
+
+// Read the central directory independently of the writer and inflate with Node's standard zlib.
+function unzip(bytes) {
+  const end = bytes.length - 22
+  assert.equal(bytes.readUInt32LE(end), 0x06054b50)
+  const count = bytes.readUInt16LE(end + 10)
+  let cursor = bytes.readUInt32LE(end + 16)
+  assert.equal(cursor + bytes.readUInt32LE(end + 12), end)
+  const files = {}
+  for (let i = 0; i < count; i++) {
+    assert.equal(bytes.readUInt32LE(cursor), 0x02014b50)
+    assert.equal(bytes.readUInt16LE(cursor + 10), 8, 'must use DEFLATE')
+    const crc = bytes.readUInt32LE(cursor + 16), size = bytes.readUInt32LE(cursor + 20), rawSize = bytes.readUInt32LE(cursor + 24)
+    const nameSize = bytes.readUInt16LE(cursor + 28)
+    const name = bytes.subarray(cursor + 46, cursor + 46 + nameSize).toString('utf8')
+    const local = bytes.readUInt32LE(cursor + 42)
+    assert.equal(bytes.readUInt32LE(local), 0x04034b50)
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28)
+    const raw = inflateRawSync(bytes.subarray(start, start + size))
+    assert.equal(raw.length, rawSize)
+    assert.equal(crc32(raw), crc)
+    assert.equal(bytes.readUInt32LE(start + size), 0x08074b50)
+    assert.equal(bytes.readUInt32LE(start + size + 4), crc)
+    assert.equal(bytes.readUInt32LE(start + size + 8), size)
+    assert.equal(bytes.readUInt32LE(start + size + 12), rawSize)
+    assert.equal(files[name], undefined, 'duplicate filename')
+    files[name] = raw.toString('utf8')
+    cursor += 46 + nameSize + bytes.readUInt16LE(cursor + 30) + bytes.readUInt16LE(cursor + 32)
+  }
+  return files
+}
+// Additional independent acceptance when Python is available; the core suite remains Node-only.
+function checkWithPython(t, bytes, files) {
+  if (!process.env.MARKET_TEST_ZIP_PYTHON) return
+  const program = 'import sys,io,zipfile,json; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; print(json.dumps({n:z.read(n).decode("utf-8") for n in z.namelist()}))'
+  const result = spawnSync(process.env.MARKET_TEST_ZIP_PYTHON, ['-c', program], { input: bytes, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout), files)
+  t.diagnostic('Python zipfile.testzip() and extraction matched every JSON file')
+}
+const exportZip = (env, data, headers = {}) => worker.fetch(new Request(ORIGIN + '/api/v1/session-logs/export', {
+  method: 'POST', headers: { origin: ORIGIN, authorization: 'Bearer fixture-admin', ...headers }, body: JSON.stringify(data),
+}), env, {})
+
+test('filtered ZIP spans all pages, includes the start and excludes the end, and matches single JSON downloads with per-session audit', async t => {
+  const { env, upload, api, market } = await fixture(t)
+  env.MARKET_ORGANIZATIONS.searchUsers = async keyword => ({ items: [{ id: Number(keyword), name: 'Synthetic', organizationId: 7 }], total: 1 })
+  const filters = { from: String(CREATED), to: String(CREATED + 86400000), account: '9001', organization: '7',
+    model: 'zip-model', clientVersion: '0.7.8', key: KEY, tag: 'zip-test' }
+  const wanted = []
+  // More sessions than a 10-row page, plus rows just outside both date boundaries and other filters.
+  for (let i = 0; i < 16; i++) {
+    const id = `session-zip-${i}`
+    const createdAt = i === 12 ? CREATED - 1 : i === 13 ? CREATED + 86400000 : i === 11 ? CREATED + 86400000 - 1 : CREATED + i
+    const account = { id: i === 14 ? '9002' : '9001' }
+    const events = [event(0, 'model/selection', { model: i === 15 ? 'other-model' : 'zip-model' }), event(1)]
+    assert.equal((await upload(batch(events, { id, account, session: { createdAt } }))).status, 200)
+    assert.equal((await api(`/session-logs/${id}/4`, { method: 'PATCH', data: { tags: ['zip-test'] } })).status, 200)
+    if (i < 12) wanted.push(id)
+  }
+  // Cross the event paging boundary, with an overlapping upload de-duplicated by the existing protocol.
+  await upload(batch(Array.from({ length: 205 }, (_, i) => event(i + 1)), { id: wanted[0], afterSeq: 0 }))
+  const query = new URLSearchParams({ ...filters, pageSize: '10' })
+  const listed = (await api('/session-logs?' + query)).json
+  assert.equal(listed.total, 12)
+  assert.equal(listed.items.length, 10)
+  query.set('page', '2')
+  assert.equal((await api('/session-logs?' + query)).json.items.length, 2)
+  const before = market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n
+  const response = await exportZip(env, { filters, expectedCount: 12 })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'application/zip')
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const archive = Buffer.from(await response.arrayBuffer())
+  const files = unzip(archive)
+  checkWithPython(t, archive, files)
+  assert.ok(archive.length < Object.values(files).reduce((sum, text) => sum + Buffer.byteLength(text), 0), 'DEFLATE compresses synthetic logs')
+  assert.equal(Object.keys(files).length, 12)
+  assert.deepEqual(Object.values(files).map(text => JSON.parse(text).session.id).sort(), wanted.sort())
+  const audit = market.database.prepare("SELECT * FROM market_audit_events WHERE action='session-log.downloaded'").all()
+  assert.equal(audit.length - before, 12)
+  assert.deepEqual(audit.map(row => row.target).sort(), wanted.map(id => id + ':4').sort())
+  for (const [name, text] of Object.entries(files)) {
+    assert.match(name, /^\d{5}-session-zip-\d+-v4\.json$/)
+    const id = JSON.parse(text).session.id
+    const single = await worker.fetch(new Request(`${ORIGIN}/api/v1/session-logs/${id}/4/raw`, {
+      headers: { authorization: 'Bearer fixture-admin' },
+    }), env, {})
+    assert.equal(text, await single.text(), 'ZIP JSON must be byte-for-byte identical to single download')
+  }
+})
+
+test('ZIP refuses unbounded, empty, stale, excessive and malformed exports before reading raw logs or writing audit', async t => {
+  const { env, upload, market, index } = await fixture(t)
+  await upload(batch([event(0)]))
+  const filters = { from: String(CREATED), to: String(CREATED + 1) }
+  let reads = 0
+  const get = env.MARKET_SESSION_LOG_STORE.get.bind(env.MARKET_SESSION_LOG_STORE)
+  env.MARKET_SESSION_LOG_STORE.get = async key => { reads++; return get(key) }
+  for (const [data, status] of [
+    [{ filters: {}, expectedCount: 1 }, 400],
+    [{ filters: { account: '9001' }, expectedCount: 1 }, 400],
+    [{ filters, expectedCount: 0 }, 400],
+    [{ filters, expectedCount: 2 }, 409],
+    [{ filters: { ...filters, account: 'missing' }, expectedCount: 1 }, 409],
+    [{ filters: { ...filters, from: filters.to }, expectedCount: 1 }, 400],
+    [{ filters: { ...filters, to: '-1' }, expectedCount: 1 }, 400],
+    [{ filters: { ...filters, page: '1' }, expectedCount: 1 }, 400],
+    [{ filters: { ...filters, anonymous: 'yes' }, expectedCount: 1 }, 400],
+    [{ filters: [], expectedCount: 1 }, 400],
+    [{ filters, expectedCount: '1' }, 400],
+    [{ filters, expectedCount: 1, surprise: true }, 400],
+  ]) assert.equal((await exportZip(env, data)).status, status, JSON.stringify(data))
+  index.database.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000)
+    INSERT INTO session_log_sessions(session_id,format_version,object_prefix,first_received_at,last_received_at,created_at)
+    SELECT 'session-limit-'||x,4,'unused',${CREATED},${CREATED},${CREATED} FROM n`)
+  assert.equal((await exportZip(env, { filters, expectedCount: 1001 })).status, 409)
+  assert.equal(reads, 0)
+  assert.equal(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n, 0)
+})
+
+test('ZIP enforces authentication, same-origin cookie writes and configured storage', async t => {
+  const { env, upload } = await fixture(t)
+  await upload(batch([event(0)]))
+  const data = { filters: { from: String(CREATED) }, expectedCount: 1 }
+  assert.equal((await exportZip(env, data, { authorization: '' })).status, 401)
+  const login = await worker.fetch(new Request(ORIGIN + '/api/v1/session', { method: 'PUT', headers: { origin: ORIGIN },
+    body: JSON.stringify({ credential: 'fixture-admin' }) }), env, {})
+  const cookie = login.headers.get('set-cookie')?.split(';')[0]
+  assert.ok(cookie)
+  assert.equal((await exportZip(env, data, { authorization: '', cookie, origin: 'https://other.test' })).status, 403)
+  const allowed = await exportZip(env, data, { authorization: '', cookie })
+  assert.equal(allowed.status, 200)
+  await allowed.arrayBuffer()
+  env.MARKET_SESSION_LOG_STORE = null
+  assert.equal((await exportZip(env, data)).status, 503)
+})
+
+test('ZIP snapshots addresses, streams lazily, cancels without reading the remaining sessions and rejects oversized output', async t => {
+  const { env, upload, market } = await fixture(t)
+  await upload(batch([event(0)], { id: 'session-stream-a' }))
+  await upload(batch([event(0)], { id: 'session-stream-b' }))
+  let reads = 0
+  const get = env.MARKET_SESSION_LOG_STORE.get.bind(env.MARKET_SESSION_LOG_STORE)
+  env.MARKET_SESSION_LOG_STORE.get = async key => { reads++; return get(key) }
+  const response = await exportZip(env, { filters: { from: String(CREATED) }, expectedCount: 2 })
+  // Selection is fixed before the body is consumed; later matching sessions must not sneak in.
+  await upload(batch([event(0)], { id: 'session-stream-c' }))
+  await upload(batch([event(1)], { id: 'session-stream-a', afterSeq: 0 }))
+  const files = unzip(Buffer.from(await response.arrayBuffer()))
+  assert.equal(Object.keys(files).length, 2)
+  assert.ok(Object.values(files).every(text => JSON.parse(text).events.length === 1), 'new events beyond captured maxSeq are excluded')
+  reads = 0
+  const cancelled = await exportZip(env, { filters: { from: String(CREATED) }, expectedCount: 3 })
+  const reader = cancelled.body.getReader()
+  await reader.read()
+  await reader.cancel()
+  assert.ok(reads <= 1, 'cancel must not read the remaining sessions')
+  async function* inputs() {
+    yield { name: 'safe.json', chunks: ['x'.repeat(200)] }
+  }
+  await assert.rejects(async () => { for await (const _chunk of sessionLogZip(inputs(), { maxBytes: 100 })) {} }, /512 MiB/)
+  async function* unsafe() { yield { name: '../outside.json', chunks: ['bad'] } }
+  await assert.rejects(async () => { for await (const _chunk of sessionLogZip(unsafe())) {} }, /文件名/)
+  assert.ok(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n >= 2)
+})
+
+test('ZIP audits before reading any raw text, records interrupted reads, and stops completely when auditing fails', async t => {
+  const { env, upload, market } = await fixture(t)
+  await upload(batch(Array.from({ length: 250 }, (_, i) => event(i)), { id: 'session-audit-a' }))
+  await upload(batch([event(0)], { id: 'session-audit-b' }))
+  const get = env.MARKET_SESSION_LOG_STORE.get.bind(env.MARKET_SESSION_LOG_STORE)
+  let reads = 0
+  env.MARKET_SESSION_LOG_STORE.get = async key => {
+    reads++
+    const id = key.includes('session-audit-a') ? 'session-audit-a' : 'session-audit-b'
+    assert.equal(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded' AND target=?").get(id + ':4').n, 1)
+    return get(key)
+  }
+  const response = await exportZip(env, { filters: { from: String(CREATED) }, expectedCount: 2 })
+  const reader = response.body.getReader()
+  // local header, filename, first compressed bytes: that session must already be audited.
+  for (let i = 0; i < 3; i++) assert.equal((await reader.read()).done, false)
+  await reader.cancel()
+  assert.ok(reads >= 1)
+  assert.ok(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n >= 1)
+  reads = 0
+  env.MARKET_DB.batch = async () => { throw new Error('synthetic audit unavailable') }
+  const failed = await exportZip(env, { filters: { from: String(CREATED) }, expectedCount: 2 })
+  await assert.rejects(failed.arrayBuffer(), /synthetic audit unavailable/)
+  assert.equal(reads, 0, 'no raw object may be read when audit cannot be written')
 })

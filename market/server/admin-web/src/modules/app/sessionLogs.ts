@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { request } from '@/core/api'
+import { ApiError, request } from '@/core/api'
 
 /**
  * What the session-log page reads from /api/v1/session-logs, the account names it draws in, and the
@@ -132,10 +132,31 @@ export const readSessionLogRaw = async (id: string, formatVersion: number) => (a
 /** One whole session as a file, the same request the server records as a download. */
 export async function downloadSessionLog(id: string, formatVersion: number, format: 'json' | 'jsonl') {
   const response = await fetchRaw(id, formatVersion, format)
-  const url = URL.createObjectURL(await response.blob())
+  saveDownload(await response.blob(), `${id}.${format}`)
+}
+
+/** 跨所有页下载已生效的筛选；数量变化由服务端拒绝，不自动扩大导出范围。 */
+export async function downloadSessionLogZip(filters: Record<string, string>, expectedCount: number) {
+  const response = await fetch('/api/v1/session-logs/export', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filters, expectedCount }),
+  })
+  if (!response.ok) {
+    let message = 'ZIP 下载失败，请稍后重试。'
+    try { message = ((await response.json()) as { error?: string }).error || message } catch {}
+    throw new ApiError(message, response.status)
+  }
+  if (!response.headers.get('content-type')?.startsWith('application/zip')) throw new Error('服务未返回 ZIP 文件，请刷新后重试。')
+  // The server closes a failed stream; blob() must finish before a download link is offered.
+  const blob = await response.blob()
+  saveDownload(blob, 'session-logs.zip')
+}
+
+function saveDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${id}.${format}`
+  link.download = filename
   document.body.append(link)
   link.click()
   link.remove()

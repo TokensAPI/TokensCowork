@@ -2976,6 +2976,143 @@
         }
       }
     },
+    "/session-logs/export": {
+      "post": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "按已生效筛选跨所有页下载 ZIP（仅平台管理员）",
+        "description": "只接受列表已生效的筛选及对应 total，不接受 page/pageSize。必须包含 from，以防无范围全量导出。按相同筛选冻结匹配的会话地址及各会话当时的 maxSeq，事件按 seq 合并，每会话一个与单条 JSON 下载格式一致的文件。最多 1000 个会话；无结果、超过上限或数量变化返回 409，刷新列表并重新确认后再导出。ZIP32 流式 DEFLATE，原文总量和 ZIP 各不超过 512 MiB。响应无缓存；每会话读出原文前先写 session-log.downloaded（format=json），中途取消仍保留已开始会话的审计；审计失败停止输出。流开始后的失败会断开连接，不提供有效的部分 ZIP。目录原文缺失沿用单条下载的 unavailable 标记；不是数据库事务快照。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "filters",
+                  "expectedCount"
+                ],
+                "properties": {
+                  "filters": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "from"
+                    ],
+                    "properties": {
+                      "account": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "session": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "key": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "organization": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "clientVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tag": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^\\d+$",
+                        "description": "必填，会话创建时间下界（含），毫秒时间戳字符串。缺少 createdAt 时用 firstReceivedAt。"
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^\\d+$",
+                        "description": "可选，创建时间上界（不含），必须晚于 from。自定义结束日期由后台换算为次日零点。"
+                      },
+                      "anonymous": {
+                        "type": "string",
+                        "minLength": 1,
+                        "enum": [
+                          "true",
+                          "false"
+                        ]
+                      }
+                    }
+                  },
+                  "expectedCount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "最后一次成功列表响应的 total（不是本页 items 数量）。"
+                  }
+                }
+              },
+              "example": {
+                "filters": {
+                  "from": "1792425600000",
+                  "to": "1792512000000",
+                  "account": "9001"
+                },
+                "expectedCount": 12
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "附件 session-logs.zip；每会话一个 <序号>-<sessionId>-v<formatVersion>.json，不含用户指定路径。",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/session-logs/models": {
       "parameters": [
         {

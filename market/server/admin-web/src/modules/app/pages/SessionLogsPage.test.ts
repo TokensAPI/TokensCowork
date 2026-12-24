@@ -7,9 +7,9 @@ import { legacyHashHistory } from '@/core/history'
 import { state } from '@/core/session'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
-import { answer, dialogOf, fakeMarket, isOpen, settle } from '@/core/test-support'
+import { answer, deferred, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
 import RemoteSelect from '@/components/RemoteSelect.vue'
-import { ElSelect } from '@/core/ui'
+import { ElDatePicker, ElPagination, ElSelect } from '@/core/ui'
 
 const SESSION = {
   id: 'session-abc', formatVersion: 4, title: '整理 README', client: { version: '0.7.8', platform: 'win32' }, parentSession: null,
@@ -25,9 +25,10 @@ const EVENTS = [
 
 let router: Router | undefined
 let wrapper: VueWrapper | undefined
-function market(sessions = [SESSION]) {
+function market(sessions = [SESSION], options: { total?: number; export?: () => Reply | Promise<Reply> } = {}) {
   return fakeMarket((path, init) => {
-    if (path.startsWith('/api/v1/session-logs?')) return { body: { items: sessions, total: sessions.length, page: 1, pageSize: 50, storedBytes: 2048, keyDisplayReady: true } }
+    if (path.startsWith('/api/v1/session-logs?')) return { body: { items: sessions, total: options.total ?? sessions.length, page: Number(new URL(path, 'http://fixture').searchParams.get('page')), pageSize: 50, storedBytes: 2048, keyDisplayReady: true } }
+    if (path === '/api/v1/session-logs/export') return options.export?.() ?? { body: 'synthetic-zip', headers: { 'content-type': 'application/zip' } }
     if (path === '/api/v1/session-logs/settings') return { body: { retentionDays: 30 } }
     if (path.startsWith('/api/v1/organizations/lookup?')) return { body: { items: [{ id: 101, name: '测试组织', enabled: true }], total: 1, page: 1, pageSize: 20 } }
     if (path.startsWith('/api/v1/session-logs/models?')) return { body: { items: [{ value: 'demo-large', sessions: 3 }], total: 1, page: 1, pageSize: 20 } }
@@ -171,5 +172,188 @@ describe('the session-log page', () => {
     expect(calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual(['/api/v1/session-logs/session-abc/4'])
     expect(toast.message).toBe('会话日志已删除。')
     expect(page.find('.empty-title').text()).toBe('暂无会话日志')
+  })
+})
+
+async function chooseDates(page: VueWrapper, from = '2026-10-20', to = '2026-10-21') {
+  const pickers = page.findAllComponents(ElDatePicker)
+  pickers[0]!.vm.$emit('update:modelValue', from)
+  pickers[0]!.vm.$emit('change', from)
+  await settle()
+  pickers[1]!.vm.$emit('update:modelValue', to)
+  pickers[1]!.vm.$emit('change', to)
+  await settle()
+}
+function downloads() {
+  const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fixture-zip')
+  const clicked: string[] = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download) })
+  return { created, clicked }
+}
+
+describe('filtered session ZIP download', () => {
+  it('keeps the applied preset timestamp when downloading later', async () => {
+    const { calls } = market()
+    downloads()
+    const page = await start('#session-logs')
+    const timePicker = page.findAllComponents(ElSelect).find(select => select.props('placeholder') === '全部时间')!
+    timePicker.vm.$emit('update:modelValue', '7d')
+    timePicker.vm.$emit('change', '7d')
+    await settle()
+    const applied = new URL(calls.filter(call => call.path.startsWith('/api/v1/session-logs?')).at(-1)!.path, 'http://fixture').searchParams.get('from')
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    expect(calls.find(call => call.path.endsWith('/export'))!.body).toEqual({ filters: { from: applied }, expectedCount: 1 })
+  })
+
+  it('disables exporting during a list reload and keeps it disabled when that reload fails', async () => {
+    const { fetch, calls } = market()
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    const pending = deferred<Response>()
+    const original = fetch.getMockImplementation()!
+    fetch.mockImplementation((input, init) => String(input).startsWith('/api/v1/session-logs?') ? pending.promise : original(input, init))
+    await page.find('form.log-filters').trigger('submit')
+    await settle()
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    pending.resolve(Response.json({ error: 'synthetic list unavailable' }, { status: 503 }))
+    await settle()
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    expect(calls.some(call => call.path.endsWith('/export'))).toBe(false)
+  })
+
+  it('reports lost administrator permission without creating a download', async () => {
+    market([SESSION], { export: () => ({ status: 403, body: { error: '只有平台管理员可以执行此操作' } }) })
+    const saved = downloads()
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    expect(toast.message).toBe('只有平台管理员可以执行此操作')
+    expect(saved.created).not.toHaveBeenCalled()
+  })
+
+  it.each(['2026-03-08', '2026-11-01'])('uses the next local calendar midnight for the inclusive date %s, including DST changes', async date => {
+    const { calls } = market()
+    const saved = downloads()
+    const page = await start('#session-logs')
+    await chooseDates(page, date, date)
+    const beginning = new Date(date + 'T00:00:00')
+    const end = new Date(beginning)
+    end.setDate(end.getDate() + 1)
+    const lastQuery = new URL(calls.filter(call => call.path.startsWith('/api/v1/session-logs?')).at(-1)!.path, 'http://fixture').searchParams
+    expect(lastQuery.get('from')).toBe(String(beginning.getTime()))
+    expect(lastQuery.get('to')).toBe(String(end.getTime()))
+    expect(page.find('.tags-list').text()).toContain(`${beginning.toLocaleDateString('zh-CN')} 至 ${beginning.toLocaleDateString('zh-CN')}`)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    expect(calls.find(call => call.path.endsWith('/export'))!.body).toMatchObject({ filters: { from: String(beginning.getTime()), to: String(end.getTime()) } })
+    expect(saved.clicked).toHaveLength(1)
+    await page.find('[aria-label="会话日志 更多操作"]').trigger('click')
+    await settle()
+    await page.find('[aria-label="会话日志 按日期删除…"]').trigger('click')
+    await settle()
+    expect(dialogOf(page, 'confirm').text()).toContain(`删除创建于 ${beginning.toLocaleDateString('zh-CN')} 至 ${beginning.toLocaleDateString('zh-CN')}`)
+    await answer(page, false)
+    expect(calls.some(call => call.method === 'DELETE')).toBe(false)
+  })
+
+  it('requires applied dates, confirms the whole cross-page scope and sends the exact applied filters without pagination', async () => {
+    const { calls } = market([SESSION], { total: 63 })
+    const saved = downloads()
+    const page = await start('#session-logs')
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    await chooseDates(page)
+    await page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').setValue('5001')
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    expect(page.text()).toContain('未应用的修改')
+    await page.find('input[aria-label="按客户端版本筛选"]').setValue('0.7.8')
+    const pickers = page.findAllComponents(RemoteSelect)
+    pickers[0]!.vm.$emit('update:modelValue', '101')
+    pickers[1]!.vm.$emit('update:modelValue', 'demo-large')
+    pickers[2]!.vm.$emit('update:modelValue', '待跟进')
+    await page.find('form.log-filters').trigger('submit')
+    await settle()
+    page.findComponent(ElPagination).vm.$emit('current-change', 2)
+    await settle()
+    await page.find('.log-export').trigger('click')
+    await settle()
+    const confirmation = dialogOf(page, 'confirm')
+    expect(confirmation.text()).toContain('全部 63 个会话（包含所有页，不限于本页或勾选项）')
+    expect(confirmation.text()).toContain('原文未脱敏')
+    expect(confirmation.text()).toContain('512 MiB')
+    expect(calls.some(call => call.path.endsWith('/export'))).toBe(false)
+    await answer(page, false)
+    expect(calls.some(call => call.path.endsWith('/export'))).toBe(false)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    const applied = new URL(calls.filter(call => call.path.startsWith('/api/v1/session-logs?')).at(-1)!.path, 'https://fixture').searchParams
+    const expected = Object.fromEntries([...applied].filter(([key]) => !['page', 'pageSize'].includes(key)))
+    expect(calls.filter(call => call.path.endsWith('/export'))).toEqual([{ method: 'POST', path: '/api/v1/session-logs/export', body: { filters: expected, expectedCount: 63 } }])
+    expect(expected).toMatchObject({ account: '5001', organization: '101', model: 'demo-large', clientVersion: '0.7.8', tag: '待跟进',
+      from: String(new Date('2026-10-20T00:00:00').getTime()), to: String(new Date('2026-10-22T00:00:00').getTime()) })
+    expect(saved.created).toHaveBeenCalledOnce()
+    expect(saved.clicked).toEqual(['session-logs.zip'])
+  })
+
+  it.each([0, 1001])('refuses empty or excessive results (%i) after dates have been applied', async count => {
+    const { calls } = market(count ? [SESSION] : [], { total: count })
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    expect(page.text()).toContain(count ? '一次最多下载 1000' : '没有符合筛选条件的会话')
+    expect(calls.some(call => call.path.endsWith('/export'))).toBe(false)
+  })
+
+  it('does not export if filters change while confirmation is open', async () => {
+    const { calls } = market()
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    await page.find('.log-export').trigger('click')
+    await settle()
+    await page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').setValue('5002')
+    await answer(page, true)
+    expect(calls.some(call => call.path.endsWith('/export'))).toBe(false)
+    expect(toast.message).toContain('请重新核对')
+  })
+
+  it('locks only its download button, reports a changed count and refreshes without retrying the export', async () => {
+    const pending = deferred<Reply>()
+    const { calls } = market([SESSION], { export: () => pending.promise })
+    const saved = downloads()
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    expect(page.find('.log-export').attributes('disabled')).toBeDefined()
+    expect(page.find('input[aria-label="按账号 ID、会话 ID 或 Key 搜索"]').attributes('disabled')).toBeUndefined()
+    pending.resolve({ status: 409, body: { error: '匹配的会话数量已变化，请刷新列表后重试' } })
+    await settle()
+    expect(toast.message).toContain('数量已变化')
+    expect(calls.filter(call => call.path.endsWith('/export'))).toHaveLength(1)
+    expect(calls.at(-1)!.path).toContain('/session-logs?')
+    expect(saved.created).not.toHaveBeenCalled()
+    expect(page.find('.log-export').attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows a stream failure and never offers a partial download', async () => {
+    const { fetch } = market()
+    const saved = downloads()
+    const original = fetch.getMockImplementation()!
+    fetch.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/export')) return new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(new Uint8Array([80, 75]))
+        controller.error(new Error('连接中断，请重试'))
+      } }), { headers: { 'content-type': 'application/zip' } })
+      return original(input, init)
+    })
+    const page = await start('#session-logs')
+    await chooseDates(page)
+    await page.find('.log-export').trigger('click')
+    await answer(page, true)
+    expect(toast.kind).toBe('error')
+    expect(saved.created).not.toHaveBeenCalled()
+    expect(page.find('.log-export').attributes('disabled')).toBeUndefined()
   })
 })

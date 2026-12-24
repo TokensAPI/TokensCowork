@@ -135,7 +135,7 @@ async function fixture(t) {
     const raw = await response.text()
     let json = null
     try { json = JSON.parse(raw) } catch {}
-    return { status: response.status, json, headers: response.headers }
+    return { status: response.status, json, headers: response.headers, raw }
   }
   const tenant = (await call('PUT', '/api/v1/session', { token: null, data: { tokensapi: true, accessToken: 'owner', userId: 501 } }))
     .headers.get('set-cookie').split(';')[0]
@@ -154,7 +154,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 59)
+  assert.equal(paths.length, 60)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
@@ -168,7 +168,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 77)
+  assert.equal(checked, 78)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -310,6 +310,10 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/session-logs?page=0', '/session-logs', 400],
     ['GET', '/session-logs?pageSize=10&page=5&tag=x', '/session-logs', 200],
     ['GET', '/session-logs?pageSize=7', '/session-logs', 400],
+    ['POST', '/session-logs/export', '/session-logs/export', 400, {}],
+    ['POST', '/session-logs/export', '/session-logs/export', 200, { filters: { from: '0' }, expectedCount: 1 }],
+    ['POST', '/session-logs/export', '/session-logs/export', 409, { filters: { from: '0' }, expectedCount: 2 }],
+    ['POST', '/session-logs/export', '/session-logs/export', 403, { filters: { from: '0' }, expectedCount: 1 }, tenant],
     ['PATCH', '/session-logs/session-fixture/4', '/session-logs/{sessionId}/{formatVersion}', 200, { note: '复现中', tags: ['卡顿'] }],
     ['PATCH', '/session-logs/session-fixture/4', '/session-logs/{sessionId}/{formatVersion}', 400, { tags: 'x' }],
     ['PATCH', '/session-logs/session-none/4', '/session-logs/{sessionId}/{formatVersion}', 404, { note: 'x' }],
@@ -383,11 +387,18 @@ test('what the routes actually answer matches the schema documented for it', asy
   ]
   for (const [method, path, template, expected, data, session] of probes) {
     const auth = session === undefined ? {} : session === null ? { token: null } : { cookie: session }
-    const { status, json } = await call(method, '/api/v1' + path, { ...(data === undefined ? {} : { data }), ...auth })
+    const { status, json, headers, raw } = await call(method, '/api/v1' + path, { ...(data === undefined ? {} : { data }), ...auth })
     assert.equal(status, expected, `${method} ${path} → ${status} ${JSON.stringify(json)}`)
     const schema = spec.paths[template][method.toLowerCase()].responses[String(expected)]
     assert.ok(schema, `${method} ${template} does not document ${expected}`)
-    const documented = resolve(spec, schema).content['application/json'].schema
+    const media = headers.get('content-type').split(';')[0]
+    const documented = resolve(spec, schema).content[media].schema
+    if (media === 'application/zip') {
+      assert.equal(documented.format, 'binary')
+      assert.ok(raw.startsWith('PK'))
+      assert.equal(headers.get('content-disposition'), 'attachment; filename="session-logs.zip"')
+      continue
+    }
     check(spec, documented, json, `${method} ${template} ${expected}`, problems)
   }
   // 401 is the same envelope everywhere.
