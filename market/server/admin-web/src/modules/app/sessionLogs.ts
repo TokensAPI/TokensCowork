@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { ApiError, request } from '@/core/api'
+import { request } from '@/core/api'
 
 /**
  * What the session-log page reads from /api/v1/session-logs, the account names it draws in, and the
@@ -135,22 +135,20 @@ export async function downloadSessionLog(id: string, formatVersion: number, form
   saveDownload(await response.blob(), `${id}.${format}`)
 }
 
-/** 跨所有页下载已生效的筛选；数量变化由服务端拒绝，不自动扩大导出范围。 */
-export async function downloadSessionLogZip(filters: Record<string, string>, expectedCount: number) {
-  const response = await fetch('/api/v1/session-logs/export', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filters, expectedCount }),
-  })
-  if (!response.ok) {
-    let message = 'ZIP 下载失败，请稍后重试。'
-    try { message = ((await response.json()) as { error?: string }).error || message } catch {}
-    throw new ApiError(message, response.status)
-  }
-  if (!response.headers.get('content-type')?.startsWith('application/zip')) throw new Error('服务未返回 ZIP 文件，请刷新后重试。')
-  // The server closes a failed stream; blob() must finish before a download link is offered.
-  const blob = await response.blob()
-  saveDownload(blob, 'session-logs.zip')
+export interface SessionLogExport {
+  id: string
+  scope: Record<string, string>
+  state: 'preparing' | 'ready' | 'failed'
+  total: number
+  completed: number
+  expiresAt: number
+  error?: string
+  parts: { number: number; filename: string; bytes: number; count: number; sha256: string }[]
 }
+export const sessionExportPath = (id: string) => '/api/v1/session-logs/export/' + encodeURIComponent(id)
+/** 只请求生成任务；ZIP 由浏览器下载完整临时文件，不在前端累积 Blob。 */
+export const downloadSessionLogZip = (filters: Record<string, string>, expectedCount: number) =>
+  request<SessionLogExport>('/api/v1/session-logs/export', { filters, expectedCount, prepare: true }, 'POST')
 
 function saveDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)

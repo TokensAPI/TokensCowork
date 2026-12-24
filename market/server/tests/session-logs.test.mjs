@@ -13,6 +13,12 @@ import { fingerprint } from '../security/key-fingerprint.js'
 import { MIGRATIONS } from '../database/migrate.mjs'
 import { purgeExpiredSessionLogs } from '../services/session-logs.js'
 import { sessionLogZip } from '../services/session-log-zip.js'
+import { SessionLogExports, closeSessionLogExports, cleanupExpiredSessionLogExports, startSessionLogExportCleanup } from '../services/session-log-exports.js'
+import { mkdir, utimes, readdir, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
 // Made-up sessions shaped like dsh_session_log batches (agent-hub/docs/session-log-upload-contract.md).
 // No real user data: every id, path, Key and message here is fiction.
@@ -29,7 +35,7 @@ async function fixture(t, extra = {}, { onDisk = false } = {}) {
   const market = createD1Database(':memory:', MIGRATIONS)
   const index = createD1Database(onDisk ? resolve(dir, 'index.sqlite') : ':memory:', resolve(import.meta.dirname, '../database/session-log-migrations'))
   market.database.exec("INSERT INTO market_organizations(id,name,enabled) VALUES(7,'Seven',1)")
-  t.after(async () => { market.close(); index.close(); await rm(dir, { recursive: true, force: true }) })
+  t.after(async () => { await closeSessionLogExports(env); market.close(); index.close(); await rm(dir, { recursive: true, force: true }) })
   const env = {
     MARKET_ADMIN_TOKEN: 'fixture-admin', MARKET_HMAC_SECRET: 'fixture-hmac', MARKET_KEY_ENCRYPTION_SECRET: 'fixture-vault',
     MARKET_DB: market, MARKET_SESSION_LOG_DB: index, MARKET_SESSION_LOG_STORE: createLocalObjectStore(resolve(dir, 'objects')),
@@ -814,7 +820,7 @@ test('filtered ZIP spans all pages, includes the start and excludes the end, and
   }
 })
 
-test('ZIP refuses unbounded, empty, stale, excessive and malformed exports before reading raw logs or writing audit', async t => {
+test('ZIP refuses empty, stale and malformed exports before reading raw logs or writing audit', async t => {
   const { env, upload, market, index } = await fixture(t)
   await upload(batch([event(0)]))
   const filters = { from: String(CREATED), to: String(CREATED + 1) }
@@ -822,8 +828,6 @@ test('ZIP refuses unbounded, empty, stale, excessive and malformed exports befor
   const get = env.MARKET_SESSION_LOG_STORE.get.bind(env.MARKET_SESSION_LOG_STORE)
   env.MARKET_SESSION_LOG_STORE.get = async key => { reads++; return get(key) }
   for (const [data, status] of [
-    [{ filters: {}, expectedCount: 1 }, 400],
-    [{ filters: { account: '9001' }, expectedCount: 1 }, 400],
     [{ filters, expectedCount: 0 }, 400],
     [{ filters, expectedCount: 2 }, 409],
     [{ filters: { ...filters, account: 'missing' }, expectedCount: 1 }, 409],
@@ -835,12 +839,14 @@ test('ZIP refuses unbounded, empty, stale, excessive and malformed exports befor
     [{ filters, expectedCount: '1' }, 400],
     [{ filters, expectedCount: 1, surprise: true }, 400],
   ]) assert.equal((await exportZip(env, data)).status, status, JSON.stringify(data))
+  assert.equal(reads, 0)
+  assert.equal(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n, 0)
   index.database.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000)
     INSERT INTO session_log_sessions(session_id,format_version,object_prefix,first_received_at,last_received_at,created_at)
     SELECT 'session-limit-'||x,4,'unused',${CREATED},${CREATED},${CREATED} FROM n`)
-  assert.equal((await exportZip(env, { filters, expectedCount: 1001 })).status, 409)
-  assert.equal(reads, 0)
-  assert.equal(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n, 0)
+  const moreThan1000 = await exportZip(env, { filters, expectedCount: 1001, prepare: true })
+  assert.equal(moreThan1000.status, 202)
+  await closeSessionLogExports(env)
 })
 
 test('ZIP enforces authentication, same-origin cookie writes and configured storage', async t => {
@@ -883,7 +889,7 @@ test('ZIP snapshots addresses, streams lazily, cancels without reading the remai
   async function* inputs() {
     yield { name: 'safe.json', chunks: ['x'.repeat(200)] }
   }
-  await assert.rejects(async () => { for await (const _chunk of sessionLogZip(inputs(), { maxBytes: 100 })) {} }, /512 MiB/)
+  await assert.rejects(async () => { for await (const _chunk of sessionLogZip(inputs(), { maxBytes: 100 })) {} }, /ZIP32/)
   async function* unsafe() { yield { name: '../outside.json', chunks: ['bad'] } }
   await assert.rejects(async () => { for await (const _chunk of sessionLogZip(unsafe())) {} }, /文件名/)
   assert.ok(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n >= 2)
@@ -913,4 +919,368 @@ test('ZIP audits before reading any raw text, records interrupted reads, and sto
   const failed = await exportZip(env, { filters: { from: String(CREATED) }, expectedCount: 2 })
   await assert.rejects(failed.arrayBuffer(), /synthetic audit unavailable/)
   assert.equal(reads, 0, 'no raw object may be read when audit cannot be written')
+})
+
+const exportStatus = (env, id, { method = 'GET', part = '', headers = {} } = {}) => worker.fetch(new Request(
+  `${ORIGIN}/api/v1/session-logs/export/${id}${part ? '/' + part : ''}`, {
+    method, headers: { origin: ORIGIN, authorization: 'Bearer fixture-admin', ...headers },
+  }), env, {})
+async function prepared(env, filters, expectedCount) {
+  const response = await exportZip(env, { filters, expectedCount, prepare: true })
+  assert.equal(response.status, 202, await response.clone().text())
+  const initial = await response.json()
+  const deadline = Date.now() + 120000
+  while (Date.now() < deadline) {
+    const status = await exportStatus(env, initial.id)
+    assert.equal(status.status, 200)
+    const job = await status.json()
+    if (job.state !== 'preparing') return job
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw new Error('synthetic export did not complete')
+}
+
+test('all-session and end-only prepared exports match the same list, fail closed and keep completed downloads retryable', async t => {
+  const { env, upload, api, market } = await fixture(t)
+  for (let i = 0; i < 3; i++) assert.equal((await upload(batch([event(0)], { id: `session-all-${i}`, session: { createdAt: CREATED + i } }))).status, 200)
+  for (const filters of [{}, { to: String(CREATED + 2) }, { account: '9001' }]) {
+    const listed = (await api('/session-logs?' + new URLSearchParams(filters))).json
+    const job = await prepared(env, filters, listed.total)
+    assert.equal(job.state, 'ready', job.error)
+    assert.equal(job.total, listed.total)
+    assert.equal(job.parts.reduce((sum, part) => sum + part.count, 0), listed.total)
+    const file = await exportStatus(env, job.id, { part: '1' })
+    const bytes = Buffer.from(await file.arrayBuffer())
+    assert.equal(Number(file.headers.get('content-length')), bytes.length)
+    const decoded = unzip(bytes)
+    checkWithPython(t, bytes, decoded)
+    assert.deepEqual(Object.values(decoded).map(text => JSON.parse(text).session.id).sort(), listed.items.map(item => item.id).sort())
+    const etag = file.headers.get('etag')
+    const resumed = await exportStatus(env, job.id, { part: '1', headers: { range: 'bytes=20-', 'if-range': etag } })
+    assert.equal(resumed.status, 206)
+    assert.deepEqual(Buffer.from(await resumed.arrayBuffer()), bytes.subarray(20))
+    const denied = await exportStatus(env, job.id, { part: '1', headers: { authorization: '' } })
+    assert.equal(denied.status, 401)
+    assert.equal((await exportStatus(env, job.id, { part: '999' })).status, 404)
+    assert.equal((await exportStatus(env, job.id, { part: '1', headers: { range: 'bytes=99999999-' } })).status, 416)
+    assert.equal((await exportStatus(env, job.id, { method: 'DELETE' })).status, 200)
+    assert.equal((await exportStatus(env, job.id)).status, 410)
+  }
+  assert.ok(market.database.prepare("SELECT COUNT(*) n FROM market_audit_events WHERE action='session-log.downloaded'").get().n > 0)
+  assert.equal((await exportZip(env, { filters: { to: String(CREATED) }, expectedCount: 1, prepare: true })).status, 409)
+})
+
+test('prepared archives do not expose partial output when a source or audit fails; volume and quota boundaries are explicit', async t => {
+  const { env, upload, api } = await fixture(t)
+  await upload(batch([event(0)]))
+  const store = env.MARKET_SESSION_LOG_STORE
+  const get = store.get.bind(store)
+  store.get = async () => null
+  const missing = await prepared(env, {}, 1)
+  assert.equal(missing.state, 'failed')
+  assert.equal(missing.parts.length, 0)
+  assert.equal((await exportStatus(env, missing.id, { part: '1' })).status, 409)
+  await exportStatus(env, missing.id, { method: 'DELETE' })
+  store.get = get
+  env.MARKET_DB.batch = async () => { throw new Error('synthetic audit unavailable') }
+  const failed = await prepared(env, {}, 1)
+  assert.equal(failed.state, 'failed')
+  assert.equal(failed.parts.length, 0)
+
+  const manager = new SessionLogExports({ partBytes: 10, partEntries: 2, maxBytes: 4096 })
+  t.after(() => manager.close())
+  const rows = Array.from({ length: 3 }, (_, i) => ({ session_id: 'synthetic-' + i, format_version: 4 }))
+  const first = await manager.start(rows, async function* () { yield '{}\n' })
+  const retry = await manager.start(rows, async function* () { throw new Error('duplicate must not regenerate') })
+  assert.equal(retry.id, first.id)
+  await manager.get(first.id).done
+  const ready = manager.view(manager.get(first.id))
+  assert.equal(ready.parts.length, 2)
+  assert.deepEqual(ready.parts.map(part => part.count), [2, 1])
+  await manager.remove(first.id)
+  const quota = await manager.start(rows, async function* () { yield 'x'.repeat(4097) })
+  await manager.get(quota.id).done
+  assert.equal(manager.view(manager.get(quota.id)).state, 'failed')
+  assert.deepEqual(manager.view(manager.get(quota.id)).parts, [])
+  assert.equal((await api('/session-logs')).json.total, 1)
+})
+
+test('1001 real synthetic uploads export every session into complete independent volumes', async t => {
+  const { env, upload } = await fixture(t, { MARKET_SESSION_LOG_RATE_PER_MINUTE: '10000' })
+  for (let i = 0; i < 1001; i++) assert.equal((await upload(batch([event(0)], { id: 'session-many-' + i }))).status, 200)
+  const job = await prepared(env, {}, 1001)
+  assert.equal(job.state, 'ready', job.error)
+  assert.equal(job.parts.length, 5)
+  const ids = new Set()
+  for (const part of job.parts) {
+    const file = await exportStatus(env, job.id, { part: String(part.number) })
+    assert.equal(file.status, 200)
+    const bytes = Buffer.from(await file.arrayBuffer()), decoded = unzip(bytes)
+    checkWithPython(t, bytes, decoded)
+    assert.equal(Object.keys(decoded).length, part.count)
+    for (const text of Object.values(decoded)) {
+      const id = JSON.parse(text).session.id
+      assert.equal(ids.has(id), false)
+      ids.add(id)
+    }
+  }
+  assert.equal(ids.size, 1001)
+})
+
+test('more than 512 MiB of JSON streams through DEFLATE without the former raw-size abort', async t => {
+  const unit = 'x'.repeat(1024 * 1024), count = 513
+  async function* chunks() { for (let i = 0; i < count; i++) yield unit }
+  async function* files() { yield { name: 'large.json', chunks: chunks() } }
+  const encoded = []
+  for await (const chunk of sessionLogZip(files())) encoded.push(chunk)
+  const zip = Buffer.concat(encoded)
+  const directory = zip.readUInt32LE(zip.length - 22 + 16)
+  assert.equal(zip.readUInt32LE(directory + 24), count * 1024 * 1024)
+  assert.ok(zip.length < 1024 * 1024)
+  if (process.env.MARKET_TEST_ZIP_PYTHON) {
+    const result = spawnSync(process.env.MARKET_TEST_ZIP_PYTHON, ['-c', 'import sys,io,zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert z.testzip() is None; assert z.infolist()[0].file_size==513*1024*1024; print("513 MiB independently verified")'], { input: zip, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    t.diagnostic(result.stdout.trim())
+  }
+})
+
+test('real loopback HTTP prepares all logs, serves complete files and resumes an interrupted download', async t => {
+  const { env } = await fixture(t)
+  let lostId
+  let receivedLostPost
+  const lostPost = new Promise(resolve => { receivedLostPost = resolve })
+  const server = createServer(async (incoming, outgoing) => {
+    try {
+      const chunks = []
+      for await (const chunk of incoming) chunks.push(chunk)
+      const origin = `http://127.0.0.1:${server.address().port}`
+      const request = new Request(origin + incoming.url, { method: incoming.method, headers: incoming.headers,
+        ...(['GET', 'HEAD'].includes(incoming.method) ? {} : { body: Buffer.concat(chunks) }) })
+      const response = await worker.fetch(request, env, {})
+      if (incoming.url.includes('slow=1')) {
+        lostId = (await response.clone().json()).id
+        receivedLostPost()
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers))
+      if (incoming.url.includes('interrupt=1')) {
+        outgoing.flushHeaders()
+        const reader = response.body.getReader()
+        const chunk = await reader.read()
+        outgoing.write(chunk.value.subarray(0, 20))
+        await reader.cancel()
+        setTimeout(() => outgoing.destroy(), 20)
+        return
+      }
+      if (response.body) await pipeline(Readable.fromWeb(response.body), outgoing)
+      else outgoing.end()
+    } catch { outgoing.destroy() }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve) }))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  const auth = { authorization: 'Bearer fixture-admin', origin }
+  const response = await fetch(origin + '/v1/session-logs', { method: 'POST', headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+    body: gzipSync(JSON.stringify(batch(Array.from({ length: 100 }, (_, i) => event(i)), { id: 'session-http' }))) })
+  assert.equal(response.status, 200)
+  const list = await (await fetch(origin + '/api/v1/session-logs', { headers: auth })).json()
+  const created = await fetch(origin + '/api/v1/session-logs/export', { method: 'POST', headers: auth,
+    body: JSON.stringify({ filters: {}, expectedCount: list.total, prepare: true }) })
+  assert.equal(created.status, 202)
+  const initial = await created.json()
+  const controller = new AbortController()
+  const abandoned = fetch(origin + '/api/v1/session-logs/export?slow=1', { method: 'POST', headers: auth,
+    body: JSON.stringify({ filters: {}, expectedCount: list.total, prepare: true }), signal: controller.signal }).catch(error => error)
+  await lostPost
+  controller.abort()
+  assert.ok((await abandoned) instanceof Error)
+  const retry = await (await fetch(origin + '/api/v1/session-logs/export', { method: 'POST', headers: auth,
+    body: JSON.stringify({ filters: {}, expectedCount: list.total, prepare: true }) })).json()
+  assert.equal(retry.id, lostId)
+  assert.equal(retry.id, initial.id)
+  let status
+  for (let i = 0; i < 500; i++) {
+    status = await (await fetch(origin + '/api/v1/session-logs/export/' + initial.id, { headers: auth })).json()
+    if (status.state !== 'preparing') break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(status.state, 'ready', status.error)
+  const url = origin + '/api/v1/session-logs/export/' + initial.id + '/1'
+  await assert.rejects(async () => {
+    const broken = await fetch(url + '?interrupt=1', { headers: auth })
+    await broken.arrayBuffer()
+  })
+  const interrupted = await fetch(url, { headers: { ...auth, range: 'bytes=0-19' } })
+  assert.equal(interrupted.status, 206)
+  const reader = interrupted.body.getReader()
+  const first = await reader.read()
+  await reader.cancel()
+  const resumed = await fetch(url, { headers: { ...auth, range: `bytes=${first.value.length}-` } })
+  // Small fixtures can arrive in one chunk; otherwise verify a true HTTP 206 resume.
+  let bytes
+  if (first.value.length < status.parts[0].bytes) {
+    assert.equal(resumed.status, 206)
+    bytes = Buffer.concat([Buffer.from(first.value), Buffer.from(await resumed.arrayBuffer())])
+  } else {
+    assert.equal(resumed.status, 416)
+    bytes = Buffer.from(first.value)
+  }
+  const files = unzip(bytes)
+  checkWithPython(t, bytes, files)
+  assert.equal(JSON.parse(Object.values(files)[0]).events.length, 100)
+})
+
+test('prepared exports isolate actor reuse/list/status/delete/download and distinguish platform login sessions', async t => {
+  const { env, upload } = await fixture(t)
+  await upload(batch([event(0)]))
+  const actorA = { 'x-tokensapi-operator-id': '501' }, actorB = { 'x-tokensapi-operator-id': '502' }
+  const initial = await exportZip(env, { filters: {}, expectedCount: 1, prepare: true }, actorA)
+  assert.equal(initial.status, 202)
+  const job = await initial.json()
+  const own = await exportZip(env, { filters: {}, expectedCount: 1, prepare: true }, actorA)
+  assert.equal((await own.json()).id, job.id)
+  const list = headers => worker.fetch(new Request(ORIGIN + '/api/v1/session-logs/export', { headers: { authorization: 'Bearer fixture-admin', ...headers } }), env, {})
+  assert.equal((await (await list(actorA)).json()).items[0].id, job.id)
+  assert.deepEqual((await (await list(actorB)).json()).items, [])
+  for (const options of [{}, { part: '1' }, { method: 'DELETE' }])
+    assert.equal((await exportStatus(env, job.id, { ...options, headers: actorB })).status, 403)
+  await exportStatus(env, job.id, { method: 'DELETE', headers: actorA })
+  const login = async () => (await worker.fetch(new Request(ORIGIN + '/api/v1/session', { method: 'PUT', headers: { origin: ORIGIN }, body: JSON.stringify({ credential: 'fixture-admin' }) }), env, {})).headers.get('set-cookie').split(';')[0]
+  const first = await login(), second = await login()
+  const cookieJob = await exportZip(env, { filters: {}, expectedCount: 1, prepare: true }, { authorization: '', cookie: first })
+  const cookieId = (await cookieJob.json()).id
+  assert.equal((await exportStatus(env, cookieId, { headers: { authorization: '', cookie: second } })).status, 403)
+  assert.equal((await exportStatus(env, cookieId, { headers: { authorization: '', cookie: first } })).status, 200)
+})
+
+test('failed or expired tasks cannot fill slots permanently, and startup/periodic sweep touches only expired export directories', async t => {
+  const root = await mkdtemp(resolve(tmpdir(), 'session-export-cleanup-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const manager = new SessionLogExports({ root })
+  t.after(() => manager.close())
+  const rows = [{ session_id: 'session-slots', format_version: 4 }]
+  for (let i = 0; i < 3; i++) {
+    const failed = await manager.start(rows, async function* () { throw new Error('synthetic failure') }, { owner: 'a' })
+    await manager.get(failed.id, 'a').done
+    assert.equal(manager.get(failed.id, 'a').state, 'failed')
+  }
+  const good = await manager.start(rows, async function* () { yield '{}\n' }, { owner: 'a', scope: { account: '1' } })
+  await manager.get(good.id, 'a').done
+  assert.deepEqual(manager.view(manager.get(good.id, 'a')).scope, { account: '1' })
+  manager.get(good.id, 'a').expiresAt = Date.now() - 1
+  assert.deepEqual(await manager.list('a'), [])
+  const old = resolve(root, 'job-expired'), fresh = resolve(root, 'job-fresh'), unrelated = resolve(root, 'other-user-data')
+  for (const path of [old, fresh, unrelated]) { await mkdir(path); await writeFile(resolve(path, 'sensitive.txt'), 'synthetic only') }
+  const ago = new Date(Date.now() - 7200000)
+  await utimes(old, ago, ago); await utimes(unrelated, ago, ago)
+  await cleanupExpiredSessionLogExports({ root })
+  assert.deepEqual((await readdir(root)).sort(), ['job-fresh', 'other-user-data'])
+  const periodic = resolve(root, 'job-periodic')
+  const timer = startSessionLogExportCleanup({ root, intervalMs: 10 })
+  t.after(() => clearInterval(timer))
+  await mkdir(periodic); await utimes(periodic, ago, ago)
+  for (let i = 0; i < 100 && (await readdir(root)).includes('job-periodic'); i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual((await readdir(root)).sort(), ['job-fresh', 'other-user-data'])
+  // The same sweeper is called by the real runtime on startup and once per minute.
+  const runtime = await readFile(new URL('../runtime/server.mjs', import.meta.url), 'utf8')
+  assert.match(runtime, /startSessionLogExportCleanup\(\)/)
+})
+
+test('the actual runtime server boots with isolated synthetic storage, uploads, lists, prepares and downloads a valid ZIP', async t => {
+  const dir = await mkdtemp(resolve(tmpdir(), 'session-runtime-http-'))
+  const orphan = resolve(dir, 'tokenscowork-session-exports', 'job-crashed')
+  await mkdir(orphan, { recursive: true })
+  await writeFile(resolve(orphan, 'synthetic.txt'), 'synthetic only')
+  const old = new Date(Date.now() - 7200000)
+  await utimes(orphan, old, old)
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../runtime/server.mjs', import.meta.url))], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: dir, TMP: dir,
+      MARKET_HOST_DATA_DIR: resolve(dir, 'data'), MARKET_HOST_PORT: '0', MARKET_HOST_PUBLIC_ORIGIN: 'https://synthetic.invalid',
+      MARKET_ADMIN_TOKEN: 'synthetic-admin', MARKET_HMAC_SECRET: 'synthetic-hmac', MARKET_KEY_ENCRYPTION_SECRET: 'synthetic-vault',
+      MARKET_TARBALL_CACHE_MAX_BYTES: '0' },
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(async () => { child.kill(); await new Promise(resolve => child.exitCode !== null ? resolve() : child.once('exit', resolve)); await rm(dir, { recursive: true, force: true }) })
+  let output = ''
+  child.stdout.on('data', data => { output += data })
+  child.stderr.on('data', data => { output += data })
+  // runtime prints its listening address (port 0 must be resolved from the actual listener).
+  for (let i = 0; i < 400 && !output.includes('listening'); i++) {
+    if (child.exitCode !== null) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const match = /listening on ([1-9]\d*)/.exec(output)
+  assert.ok(match, output)
+  for (let i = 0; i < 100 && (await readdir(resolve(dir, 'tokenscowork-session-exports'))).includes('job-crashed'); i++)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(await readdir(resolve(dir, 'tokenscowork-session-exports')), [])
+  const origin = 'http://127.0.0.1:' + match[1]
+  const headers = { authorization: 'Bearer synthetic-admin', origin }
+  assert.equal((await fetch(origin + '/v1/session-logs', { method: 'POST', body: JSON.stringify(batch([event(0)], { id: 'session-real-runtime' })) })).status, 200)
+  const listed = await (await fetch(origin + '/api/v1/session-logs', { headers })).json()
+  const created = await fetch(origin + '/api/v1/session-logs/export', { method: 'POST', headers, body: JSON.stringify({ filters: {}, expectedCount: listed.total, prepare: true }) })
+  assert.equal(created.status, 202)
+  const job = await created.json()
+  let status
+  for (let i = 0; i < 500; i++) {
+    status = await (await fetch(origin + '/api/v1/session-logs/export/' + job.id, { headers })).json()
+    if (status.state !== 'preparing') break
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  assert.equal(status.state, 'ready', JSON.stringify(status))
+  const response = await fetch(origin + '/api/v1/session-logs/export/' + job.id + '/1', { headers })
+  const bytes = Buffer.from(await response.arrayBuffer()), files = unzip(bytes)
+  checkWithPython(t, bytes, files)
+  assert.equal(JSON.parse(Object.values(files)[0]).session.id, 'session-real-runtime')
+  assert.equal((await fetch(origin + '/api/v1/session-logs/export/' + job.id, { method: 'DELETE', headers })).status, 200)
+})
+
+test('default volumes keep 250 synthetic sessions and over 512 MiB of JSON in one complete ZIP, with distinct scopes', async t => {
+  const manager = new SessionLogExports()
+  t.after(() => manager.close())
+  assert.equal(manager.partBytes, 1024 ** 3)
+  assert.equal(manager.partEntries, 250)
+  const rows = Array.from({ length: 250 }, (_, i) => ({ session_id: 'large-batch-' + i, format_version: 4, max_seq: 0, event_count: 1 }))
+  const text = JSON.stringify({ synthetic: 'x'.repeat(2300 * 1024) })
+  const first = await manager.start(rows, async function* () { yield text }, { owner: 'synthetic', scope: { from: '1' } })
+  await manager.get(first.id, 'synthetic').done
+  const job = manager.view(manager.get(first.id, 'synthetic'))
+  assert.equal(job.state, 'ready', job.error)
+  assert.equal(job.parts.length, 1)
+  assert.equal(job.parts[0].count, 250)
+  const path = manager.get(first.id, 'synthetic').parts[0].path
+  const bytes = await readFile(path)
+  const directory = bytes.readUInt32LE(bytes.length - 22 + 16)
+  let at = directory, rawTotal = 0
+  for (let i = 0; i < 250; i++) {
+    rawTotal += bytes.readUInt32LE(at + 24)
+    at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
+  }
+  assert.ok(rawTotal > 512 * 1024 ** 2)
+  if (process.env.MARKET_TEST_ZIP_PYTHON) {
+    const result = spawnSync(process.env.MARKET_TEST_ZIP_PYTHON, ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert len(z.infolist())==250; assert sum(i.file_size for i in z.infolist())>512*1024*1024; assert z.testzip() is None; print("250 sessions / >512 MiB independently verified in one ZIP")', path], { encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    t.diagnostic(result.stdout.trim())
+  }
+  const different = await manager.start(rows, async function* () { yield '{}\n' }, { owner: 'synthetic', scope: { account: '1' } })
+  assert.notEqual(different.id, first.id)
+  await manager.get(different.id, 'synthetic').done
+  assert.deepEqual(manager.view(manager.get(first.id, 'synthetic')).scope, { from: '1' })
+  assert.deepEqual(manager.view(manager.get(different.id, 'synthetic')).scope, { account: '1' })
+})
+
+test('different Key filters never reuse a task even when masking and matching sessions are identical', async t => {
+  const { env, upload } = await fixture(t)
+  await upload(batch([event(0)]), { key: KEY })
+  await upload(batch([event(1)]), { key: OTHER_KEY })
+  const firstKey = (await fingerprint(KEY, 'fixture-hmac')).slice(0, 4)
+  const otherKey = (await fingerprint(OTHER_KEY, 'fixture-hmac')).slice(0, 4)
+  assert.notEqual(firstKey, otherKey)
+  const first = await prepared(env, { key: firstKey }, 1)
+  const second = await prepared(env, { key: otherKey }, 1)
+  assert.equal(first.state, 'ready', first.error)
+  assert.equal(second.state, 'ready', second.error)
+  assert.equal(first.scope.key, second.scope.key)
+  assert.notEqual(first.id, second.id)
 })

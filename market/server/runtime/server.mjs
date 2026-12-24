@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { startSessionLogExportCleanup } from '../services/session-log-exports.js'
 import worker from '../_worker.js'
 import { createAssets, createD1Database, createTarballCache } from './adapters.mjs'
 import { createSessionLogBindings } from './session-log-storage.mjs'
@@ -49,6 +50,8 @@ const env = {
   // from market.sqlite. MARKET_SESSION_LOG_STORAGE picks the object store.
   ...createSessionLogBindings(process.env, dataDir, resolve(serverRoot, 'database/session-log-migrations')),
 }
+// 启动即清理崩溃遗留的逾期导出，此后每分钟清理，无需等待下一次下载。
+startSessionLogExportCleanup()
 
 // The retention job. Nothing is removed while no retention is set (keep forever, the default).
 const purgeSessionLogs = () => purgeExpiredSessionLogs(env).catch(error => console.error('session-log retention failed:', error?.code ?? error?.name))
@@ -129,5 +132,5 @@ const server = createServer(async (incoming, outgoing) => {
 })
 
 server.listen(port, '0.0.0.0', () => {
-  console.log(`tokenscowork-market-host listening on ${port} for ${publicOrigin.origin}`)
+  console.log(`tokenscowork-market-host listening on ${server.address().port} for ${publicOrigin.origin}`)
 })

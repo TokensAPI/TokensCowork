@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { closeSessionLogExports } from '../services/session-log-exports.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -81,7 +82,7 @@ async function fixture(t) {
   db.exec('PRAGMA foreign_keys=ON')
   const migrations = new URL('../database/migrations/', import.meta.url)
   for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(file, migrations), 'utf8'))
-  t.after(() => db.close())
+  t.after(async () => { await closeSessionLogExports(env); db.close() })
   const metadata = { id: 'beta', category: 'optional', package: '@fixture/beta', displayName: 'Beta', summary: 'Fixture plugin',
     repository: 'https://github.com/fixture/beta', version: '1.0.0', npm: false, installSource: { kind: 'github', commit: 'a'.repeat(40) } }
   db.prepare("INSERT INTO market_plugins(id,visibility,state,metadata,version_mode,reviewed_version) VALUES('beta','restricted','published',?,'pinned','1.0.0')").run(JSON.stringify(metadata))
@@ -154,11 +155,11 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
   const { db, call, key } = await fixture(t)
   const before = db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get()
   const paths = Object.entries(document().paths)
-  assert.equal(paths.length, 60)
+  assert.equal(paths.length, 62)
   let checked = 0
   for (const [template, item] of paths) {
     const path = '/api/v1' + template.replace('{pluginId}', 'beta').replace('{orgId}', '7').replace('{fingerprint}', key).replace('{userId}', '102')
-      .replace('{sessionId}', 'session-fixture').replace('{formatVersion}', '4').replace('{docId}', '1').replace('{version}', '0.8.0').replace('{pluginVersion}', '1.0.0').replace('{ruleId}', '1')
+      .replace('{sessionId}', 'session-fixture').replace('{formatVersion}', '4').replace('{docId}', '1').replace('{version}', '0.8.0').replace('{pluginVersion}', '1.0.0').replace('{ruleId}', '1').replace('{exportId}', 'missing-export').replace('{part}', '1')
     for (const method of Object.keys(item).filter(name => name !== 'parameters')) {
       // Deleting the fixture Key or the session is a real change rather than a probe. Every plugin
       // write carries a stale revision, so the optimistic lock rejects it without changing anything.
@@ -168,7 +169,7 @@ test('every operation in the OpenAPI document reaches a real route', async t => 
       checked++
     }
   }
-  assert.equal(checked, 78)
+  assert.equal(checked, 81)
   assert.deepEqual(db.prepare("SELECT * FROM market_plugins WHERE id='beta'").get(), before)
 })
 
@@ -311,6 +312,12 @@ test('what the routes actually answer matches the schema documented for it', asy
     ['GET', '/session-logs?pageSize=10&page=5&tag=x', '/session-logs', 200],
     ['GET', '/session-logs?pageSize=7', '/session-logs', 400],
     ['POST', '/session-logs/export', '/session-logs/export', 400, {}],
+    ['POST', '/session-logs/export', '/session-logs/export', 202, { filters: {}, expectedCount: 1, prepare: true }],
+    ['GET', '/session-logs/export', '/session-logs/export', 200],
+    ['GET', '/session-logs/export/missing-export', '/session-logs/export/{exportId}', 410],
+    ['GET', '/session-logs/export/missing-export/1', '/session-logs/export/{exportId}/{part}', 410],
+    ['GET', '/session-logs/export/missing-export', '/session-logs/export/{exportId}', 403, undefined, tenant],
+    ['DELETE', '/session-logs/export/missing-export', '/session-logs/export/{exportId}', 200],
     ['POST', '/session-logs/export', '/session-logs/export', 200, { filters: { from: '0' }, expectedCount: 1 }],
     ['POST', '/session-logs/export', '/session-logs/export', 409, { filters: { from: '0' }, expectedCount: 2 }],
     ['POST', '/session-logs/export', '/session-logs/export', 403, { filters: { from: '0' }, expectedCount: 1 }, tenant],

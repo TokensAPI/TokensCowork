@@ -8,7 +8,8 @@ import { organizationPlugins, setOrganizationPlugin } from '../services/access.j
 import { listKeys, getKey, addKey, updateKey, deleteKey, lookupKeys } from '../services/keys.js'
 import { listUsers, getUser, saveUser, deleteUser, userAccess, userNames, lookupDirectoryUsers } from '../services/users.js'
 import { auditLog, environment } from '../services/audit.js'
-import { listSessionLogs, exportSessionLogs, sessionLogDetail, sessionLogRaw, deleteSessionLog, deleteSessionLogs, annotateSessionLog, sessionLogSettings, saveSessionLogSettings, sessionLogValues } from '../services/session-logs.js'
+import { listSessionLogs, exportSessionLogs, sessionLogExport, sessionLogDetail, sessionLogRaw, deleteSessionLog, deleteSessionLogs, annotateSessionLog, sessionLogSettings, saveSessionLogSettings, sessionLogValues } from '../services/session-logs.js'
+import { sessionLogExportOwner } from '../services/session-log-exports.js'
 import { npmPackage } from '../integrations/npm-registry.js'
 import { isPrivateNpmReference, privateNpmPackage } from '../private-registry/package.mjs'
 import { resolveNpmVersions } from '../services/npm-version-service.js'
@@ -333,8 +334,13 @@ async function dispatch(request, env, url, principal) {
       return method === 'GET' ? listSessionLogs(env, url) : deleteSessionLogs(env, await payload(request), actor)
     }
     if (second === 'export' && !third) {
-      methods(method, ['POST'])
-      return exportSessionLogs(env, await payload(request), actor)
+      methods(method, ['GET', 'POST'])
+      const owner = sessionLogExportOwner(request, env, principal)
+      return method === 'POST' ? exportSessionLogs(env, await payload(request), actor, owner) : sessionLogExport(env, undefined, undefined, request, actor, owner)
+    }
+    if (second === 'export' && third) {
+      methods(method, fourth ? ['GET'] : ['GET', 'DELETE'])
+      return sessionLogExport(env, third, fourth, request, actor, sessionLogExportOwner(request, env, principal))
     }
     // The filters' search: the models and the tags the indexed sessions carry (read-only).
     if (second === 'models' && !third) {
@@ -483,7 +489,7 @@ export async function apiRoute(request, env) {
     // A download builds its own Response; everything else is wrapped in the JSON envelope.
     return result instanceof Response ? result : reply(result)
   } catch (error) {
-    if ([400, 403, 404, 405, 409, 502, 503].includes(error?.status)) return reply({ error: error.message }, error.status)
+    if ([400, 403, 404, 405, 409, 410, 413, 429, 502, 503].includes(error?.status)) return reply({ error: error.message }, error.status)
     if (/revision conflict|UNIQUE constraint failed: market_plugins/u.test(error?.message ?? '')) return reply({ error: '此插件已被其他操作修改或 ID 已存在，请刷新后重试' }, 409)
     return reply({ error: '市场服务暂时不可用' }, 503)
   }

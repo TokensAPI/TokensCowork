@@ -111,7 +111,9 @@
 | GET / PUT | `/session-logs/settings` | ✗ |
 | GET / DELETE | `/session-logs/:sessionId/:formatVersion` | ✗ |
 | GET | `/session-logs/:sessionId/:formatVersion/raw?format=` | ✗ |
-| POST | `/session-logs/export` | ✗ |
+| GET / POST | `/session-logs/export` | ✗ |
+| GET / DELETE | `/session-logs/export/:exportId` | ✗ |
+| GET | `/session-logs/export/:exportId/:part` | ✗ |
 | GET / POST | `/app-releases` | ✗ |
 | GET | `/app-releases/available` | ✗ |
 | GET | `/app-releases/info` | ✗ |
@@ -402,7 +404,9 @@ PUT /api/v1/users/102/grants
 | GET | `/session-logs?account=&key=&clientVersion=&model=&session=&tag=&anonymous=true&organization=&from=&to=&page=&pageSize=` | 只查索引 → `{ items, total, storedBytes, page, pageSize, keyDisplayReady }`，按最近上传倒序。`storedBytes` 是符合筛选的全部会话（不只本页）已写入的 gzip 字节数之和，与 `total` 同一次查询从索引统计，无结果为 `0`。`pageSize` 为 10 / 20 / 50（缺省）/ 100，其他值 `400`；`page` 超过末页时按末页返回（以响应里的 `page` 为准）。每项另带后台加的 `note`、`tags`、`annotatedAt`；`tag` 精确匹配一个标签。每项的 `key` 是最近一把 Key 的原文（没存原文时为 `null`）。`key` 筛选可给完整 Key、已加密保存的 Key 的开头或指纹前缀，匹配会话用过的任意一把；`from`/`to` 为毫秒时间戳，按会话创建时间筛选。`organization=<组织号>` 或 `organization=none` 按上报账号**当前**所属组织筛选（未核验）：索引里全部数字账号经 TokensAPI 解析（与 `/users/names` 共用 5 分钟缓存和 4 并发上限）后以 `account_id IN (…)` 过滤，匿名会话、非数字账号和 TokensAPI 查无此人的账号都不匹配；账号超过 200 个回 `409`（请改用账号筛选），TokensAPI 未配置或有账号查不到回 `503`，不返回不完整结果；`total`、`storedBytes` 跟随该筛选 |
 | GET | `/session-logs/:sessionId/:formatVersion?after=-1&limit=200` | `{ session, keys, keyDisplayReady, events, next }`：`keys` 是会话用过的全部 Key（`key` 原文、`fingerprint`、`label`、首末次使用时间）；从原文对象读出 `after` 之后的事件，按 seq 合并去重；`next` 非空时还有下一页。第一页（不带 `after`）另带 `header`（最新一批上传的 `{ version, sessionFormatVersion, session, client, account }`），**并写一条 `session-log.viewed` 操作记录**；之后翻页不重复记录 |
 | GET | `/session-logs/:sessionId/:formatVersion/raw?format=json` | 下载整个会话（`Content-Disposition: attachment`）：`format=json`（缺省）为 `{ version, sessionFormatVersion, session, client, account, events }`，头部与详情第一页的 `header` 相同，`events` 按 seq 合并去重，缩进 2 格，文件名 `<sessionId>.json`；`format=jsonl` 为一行一条事件，文件名 `<sessionId>.jsonl`。原文对象缺失的事件只有 `seq`、`time`、`type` 和 `unavailable: true`。**每次下载写一条 `session-log.downloaded` 操作记录（含格式）** |
-| POST | `/session-logs/export` | `{ filters: { from, to?, account?, session?, key?, organization?, model?, clientVersion?, tag?, anonymous? }, expectedCount }` → `application/zip` 附件 `session-logs.zip`。筛选值是列表请求里的字符串，`expectedCount` 为最后成功列表响应的 `total`（正整数），不接受 `page` / `pageSize` 或未知字段。必须有 `from`（含）；`to` 可省略，提供时为不含上界且必须晚于 `from`。筛选语义与列表完全共用，组织归属仍按当前 TokensAPI 查询。无结果、匹配条数变化或超过 1000 个会话返回 `409`，刷新并重新确认，绝不自动重试导出。只有平台管理员可用，Cookie 写请求必须同源。 |
+| POST | `/session-logs/export` | `{ filters: { from?, to?, account?, session?, key?, organization?, model?, clientVersion?, tag?, anonymous? }, expectedCount, prepare?: true }`。筛选值与列表相同，可为空（全部）或仅含结束日期；不接受分页或未知字段。数量变化 / 无结果返回 `409`，不静默扩大范围。控制台传 `prepare: true`，立即返回 `202` 任务状态 `{ id, scope, state, total, completed, expiresAt, parts, error? }`。同一 actor、同一原始筛选及同一地址/maxSeq/事件数快照重复创建返回同一任务，可安全重试丢失的创建响应。至多 100000 个会话，超限 `413`；同时一个生成任务、每 actor 最多两个临时任务（全局最多 16 个），繁忙 `429`。省略 prepare 保留直接 ZIP 响应兼容（建议改用后台任务；ZIP32 最多 60000 项和约 4 GiB 边界），不再强制开始日期和 1000 条 / 512 MiB 限制。 |
+| GET / DELETE | `/session-logs/export/:exportId` | 查询进度或取消并删除临时文件。状态为 `preparing` / `ready` / `failed`；仅 ready 才返回完整分卷清单，每卷 `{ number, filename, bytes, count, sha256 }`，count 总和等于 total。原文缺失、审计失败、索引变化或磁盘不足等返回 failed 和可读原因，清理部分产物；不提供可下载的半批。任务到期或进程重启返回 `410`，请重新生成。DELETE 幂等。 |
+| GET | `/session-logs/export/:exportId/:part` | 下载已经完整生成的独立 ZIP，返回 `Content-Length`、`ETag`（SHA-256）、`Accept-Ranges: bytes`。支持单段 `Range: bytes=start-end`、`If-Range`，有效范围 `206`，无效 `416`。每次下载或续传前按该卷会话逐条审计，失败则不输出文件。所有任务接口都仅平台管理员可用，Cookie 写请求必须同源，无缓存。 |
 | PATCH | `/session-logs/:sessionId/:formatVersion` | `{ note?, tags? }`：后台给会话加的备注（最多 2000 字，空串或 `null` 清除）和标签（最多 10 个，每个 1-32 字，不含逗号和换行，去首尾空白并去重），可只给其一 → `{ note, tags, annotatedAt }`。日志内容不变，之后的上传也不覆盖。写一条 `session-log.annotated`（记标签和是否有备注，不记备注原文） |
 | DELETE | `/session-logs/:sessionId/:formatVersion` | 删除一个会话（先删原文对象，再删索引，**硬删除**，不可恢复），写操作记录 |
 | DELETE | `/session-logs` | 两种请求体：`{ sessions: [{ id, formatVersion }] }` 删除勾选的 1-100 个会话 → `{ ok, count, missing }`（已不存在的计入 `missing`），每删一个写一条 `session-log.deleted`；`{ from?, to }` 删除创建时间落在 `[from, to)` 的全部会话，写一条记录（含 `from`、`to`）。后台对每种删除都先弹窗确认 |
@@ -410,9 +414,13 @@ PUT /api/v1/users/102/grants
 | GET | `/session-logs/tags?keyword=&page=&pageSize=` | 只读：后台标签筛选用，会话上的标签去重，返回与参数同上 |
 | GET / PUT | `/session-logs/settings` | `{ retentionDays }`：`null` 为永久保留（默认），或 1-36500 天；服务每小时删除最近上传早于该天数的会话，并写 `session-log.purged` 记录 |
 
-后台列表的「下载筛选结果 ZIP」导出**已生效筛选的所有页**，不受本页和勾选项限制。须先选择时间范围（含开始日期）；筛选尚有未应用的修改、列表加载中/失败、空结果或超过 1000 条时不可导出。确认框列出筛选与数量，提醒原文含敏感内容。下载过程中只锁定下载按钮；列表或筛选在确认期间变化须重新确认。自定义日期按浏览器本地日历换算，界面结束日包含当天，接口上界为次日零点。近 24 小时等预设沿用列表已生效的时间戳，不在导出时重新计算。
+后台「下载全部日志 ZIP / 下载筛选结果 ZIP」始终使用**列表已生效条件的所有页**，不受本页、勾选项限制。未筛选时明确确认全部下载；只填结束日期也可导出。未应用的输入显示提醒，下载仍沿用旧条件；真正应用筛选或刷新列表后，须重新确认。加载中/失败、空结果不能生成。日期按本地日历计算次日零点作为不含上界，支持夏令时；预设日期不在下载时重算。数量变化返回 409 并刷新列表，请重新确认，不自动按更大数量重试。
 
-服务在流开始前固定会话地址及各会话的 `maxSeq`，每会话一个 `<五位序号>-<sessionId>-v<formatVersion>.json`，格式与单条 JSON 下载相同（不含后台备注），ZIP32 流式 DEFLATE 压缩。分页读事件、每次只持有一页索引和一个原文批次，不汇总所有会话正文；最多 1000 个会话，原文总量与生成 ZIP 各限 512 MiB。浏览器完整接收 Blob 后才提供下载链接，不保存部分文件。每个会话**读出原文前**写一条 `session-log.downloaded`（`format=json`），审计不保存原文或筛选中的 Key；取消后已开始会话的记录保留，审计失败不输出该会话原文。流中失败（包括超大小上限、会话被删除）会断开连接，客户端报下载失败，应缩小范围/刷新后重试；不会返回有效的部分 ZIP。原文对象缺失仍沿用单条下载的 `unavailable: true`，不是事务级内容快照；同数量替换、并发补传旧 seq 和并发删除不能靠 `expectedCount` 完全检测。原上传协议不变。
+任务复用、找回、状态、删除和下载都按实际平台 principal.actor 隔离；Cookie 平台登录额外按认证会话隔离。Bearer 代操作按 actor.id/组织区分；共享同一个 Bearer 且未声明代操作身份的调用，按现有身份契约属于同一个 token actor。任务 scope 固定为创建时的筛选（Key 打码），即便当前列表筛选改变，仍显示原范围。同一批会话但筛选不同会生成不同任务。失败后可直接重新生成；页面刷新后自动找回本人任务，也可点“找回我的导出任务”。
+
+后台任务先固定地址、maxSeq 和事件数，再分页读事件、逐会话写私有临时 JSON，流式 DEFLATE 生成独立 ZIP。每卷目标为 1 GiB 原文或 250 个会话；单个会话不拆 JSON，可能独占更大一卷（仍须小于 ZIP32 单文件边界）。在生成新卷过程中，现存 ZIP、未压缩暂存与新卷合计预算为 8 GiB（同一服务实例的在管任务）；空间不足明确失败并清理，不承诺无限量。一个会话只保留一份 JSON，格式同单条下载，保留原上传协议。任务完整生成后才提供**全部卷**的链接、条数与 SHA-256，单卷直接显示“下载 ZIP”，多卷需逐卷下载。浏览器原生下载与续传，不在页面堆积 Blob，也不把“已生成”误报为“已下载”。真实代理/网络仍可能中断下载，可在 1 小时有效期内重试同一完整卷；状态查询出错可单独刷新，无须重复生成。
+
+临时文件权限为私有，正常完成后保留 1 小时供重试，手动清除/取消立即删除，失败删除部分产物；生产服务启动即清理逾期崩溃遗留目录，此后每分钟清理，只处理专用临时目录内匹配的过期导出目录；新任务也执行清理。进程重启不保留任务元数据（410），残留目录按保留期清理；生产仍需监测临时盘容量，崩溃/多进程遗留不计入本实例在管预算。每会话**读取原文前**写 session-log.downloaded（format=json），下载/续传前再次按卷审计；取消保留已开始记录，审计失败不泄露原文。沿用最多 5000 条操作记录的现有保留规则，不是长期合规账本。后台分卷严格拒绝缺失原文或生成中事件数变化，避免静默提供缺项档案；兼容直出接口仍沿用单条下载的 unavailable 标记。固定 maxSeq 不是数据库事务快照，同条数替换、并发回填等仍需按错误重试。
 
 会话摘要里 `missingEvents` = `maxSeq + 1 - eventCount`，即中间没收到的事件数（客户端不会回补缺口）。
 
