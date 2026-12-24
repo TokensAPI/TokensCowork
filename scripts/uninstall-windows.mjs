@@ -22,7 +22,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** electron-builder 将 appId 映射为 GUID 键，因此按产品记录发现而不是猜测键名。 */
@@ -60,7 +60,7 @@ export function buildUninstallArguments(installDirectory, options = {}) {
   const args = ['/S']
   if (options.deleteAppData === true) args.push('--delete-app-data')
   // NSIS 只认末位的 _?=，且自带路径解析——加引号会被当成路径的一部分。
-  args.push(`_?=${resolve(installDirectory)}`)
+  args.push(`_?=${win32.resolve(installDirectory)}`)
   return args
 }
 
@@ -115,8 +115,8 @@ export function normalizeInstallInfo(record) {
   const configuredLocation = typeof record?.InstallLocation === 'string'
     ? record.InstallLocation.trim()
     : ''
-  const installLocation = configuredLocation === '' ? dirname(uninstallString) : configuredLocation
-  return { installLocation: resolve(installLocation), uninstallString }
+  const installLocation = configuredLocation === '' ? win32.dirname(uninstallString) : configuredLocation
+  return { installLocation: win32.resolve(installLocation), uninstallString }
 }
 
 /* ====================================================================

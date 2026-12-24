@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { resolve, win32 } from 'node:path'
 import test from 'node:test'
 import { keepUserDataOnUninstall } from '../build/modules/platform/overlays.mjs'
 
@@ -15,7 +15,7 @@ import {
 
 test('puts _?= last so NSIS parses it as the in-place directory', () => {
   const args = buildUninstallArguments('C:\\Apps\\TokensCowork', { deleteAppData: true })
-  assert.equal(args.at(-1), `_?=${resolve('C:\\Apps\\TokensCowork')}`)
+  assert.equal(args.at(-1), `_?=${win32.resolve('C:\\Apps\\TokensCowork')}`)
   assert.deepEqual(args.slice(0, -1), ['/S', '--delete-app-data'])
 })
 
@@ -23,12 +23,12 @@ test('leaves the _?= path unquoted because NSIS takes quotes literally', () => {
   const args = buildUninstallArguments('C:\\Program Files\\TokensCowork')
   const flag = args.at(-1)
   assert.ok(!flag.includes('"'), `path must stay unquoted, got ${flag}`)
-  assert.equal(flag, `_?=${resolve('C:\\Program Files\\TokensCowork')}`)
+  assert.equal(flag, `_?=${win32.resolve('C:\\Program Files\\TokensCowork')}`)
 })
 
 test('keeps user data by default because deletion is opt-in', () => {
   const args = buildUninstallArguments('C:\\Apps\\TokensCowork')
-  assert.deepEqual(args, ['/S', `_?=${resolve('C:\\Apps\\TokensCowork')}`])
+  assert.deepEqual(args, ['/S', `_?=${win32.resolve('C:\\Apps\\TokensCowork')}`])
 })
 
 test('keeps user data when the caller explicitly declines deletion', () => {
@@ -46,7 +46,7 @@ test('never emits /KEEP_APP_DATA, which the uninstaller does not parse', () => {
 
 test('resolves a relative directory so NSIS never receives an ambiguous path', () => {
   const args = buildUninstallArguments('.\\stage')
-  assert.equal(args.at(-1), `_?=${resolve('.\\stage')}`)
+  assert.equal(args.at(-1), `_?=${win32.resolve('.\\stage')}`)
 })
 
 test('rejects an empty or non-string install directory', () => {
@@ -78,7 +78,7 @@ test('derives the install directory when electron-builder omits InstallLocation'
       UninstallString: '"C:\\Users\\tester\\AppData\\Local\\Programs\\TokensCowork\\Uninstall TokensCowork.exe" /currentuser',
     }),
     {
-      installLocation: resolve('C:\\Users\\tester\\AppData\\Local\\Programs\\TokensCowork'),
+      installLocation: win32.resolve('C:\\Users\\tester\\AppData\\Local\\Programs\\TokensCowork'),
       uninstallString: 'C:\\Users\\tester\\AppData\\Local\\Programs\\TokensCowork\\Uninstall TokensCowork.exe',
     },
   )
@@ -90,7 +90,7 @@ test('prefers a populated InstallLocation from the registry', () => {
       InstallLocation: 'C:\\Apps\\TokensCowork',
       UninstallString: '"C:\\Elsewhere\\Uninstall TokensCowork.exe" /currentuser',
     }).installLocation,
-    resolve('C:\\Apps\\TokensCowork'),
+    win32.resolve('C:\\Apps\\TokensCowork'),
   )
 })
 
