@@ -249,10 +249,12 @@ describe('filtered session ZIP download', () => {
     expect(dialogOf(page, 'confirm').text()).toContain('下载全部会话日志 ZIP？')
     expect(dialogOf(page, 'confirm').text()).toContain('未筛选：全部会话日志')
     expect(dialogOf(page, 'confirm').text()).toContain('全部 1001 个会话')
+    expect(dialogOf(page, 'confirm').text()).toContain('按压缩后 ZIP 大小分卷，每卷最多 500 MB，单个超大文件除外')
     await answer(page, true)
     expect(calls.find(call => call.path.endsWith('/export') && call.method === 'POST')!.body).toEqual({ filters: {}, expectedCount: 1001, prepare: true })
     expect(page.find('a[download="session-logs-001.zip"]').exists()).toBe(true)
     expect(page.find('a[download="session-logs-001.zip"]').text()).toContain('下载 ZIP')
+    expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain('按压缩后 ZIP 大小分卷，每卷最多 500 MB，单个超大文件除外')
   })
 
   it('allows an end-only date range with the same next-midnight upper bound as the list', async () => {
@@ -297,6 +299,7 @@ describe('filtered session ZIP download', () => {
     await page.findAll('button').find(button => button.text() === '刷新导出状态')!.trigger('click')
     await settle()
     expect(page.find('[aria-label="ZIP 导出任务"]').findAll('a')).toHaveLength(2)
+    expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain('每卷最多 500 MB')
     expect(page.text()).toContain('请下载全部卷')
     expect(calls.filter(call => call.path.endsWith('/export') && call.method === 'POST')).toHaveLength(1)
     expect(saved.created).not.toHaveBeenCalled()

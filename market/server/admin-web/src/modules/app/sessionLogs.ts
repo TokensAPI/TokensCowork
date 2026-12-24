@@ -143,7 +143,7 @@ export interface SessionLogExport {
   completed: number
   expiresAt: number
   error?: string
-  parts: { number: number; filename: string; bytes: number; count: number; sha256: string }[]
+  parts: { number: number; filename: string; bytes: number; count: number; sha256: string; oversized?: boolean }[]
 }
 export const sessionExportPath = (id: string) => '/api/v1/session-logs/export/' + encodeURIComponent(id)
 /** 只请求生成任务；ZIP 由浏览器下载完整临时文件，不在前端累积 Blob。 */

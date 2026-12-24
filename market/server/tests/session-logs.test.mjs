@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { crc32, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib'
+import { crc32, deflateRawSync, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib'
+import { randomBytes } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import worker from '../_worker.js'
 import { createAssets, createD1Database } from '../runtime/adapters.mjs'
@@ -12,8 +13,8 @@ import { createLocalObjectStore } from '../runtime/session-log-storage.mjs'
 import { fingerprint } from '../security/key-fingerprint.js'
 import { MIGRATIONS } from '../database/migrate.mjs'
 import { purgeExpiredSessionLogs } from '../services/session-logs.js'
-import { sessionLogZip } from '../services/session-log-zip.js'
-import { SessionLogExports, closeSessionLogExports, cleanupExpiredSessionLogExports, startSessionLogExportCleanup } from '../services/session-log-exports.js'
+import { sessionLogZip, zipEntryBytes, ZIP_END_BYTES, MAX_ZIP_ENTRIES, ZIP32_MAX_ENTRIES } from '../services/session-log-zip.js'
+import { SessionLogExports, EXPORT_PART_BYTES, closeSessionLogExports, cleanupExpiredSessionLogExports, startSessionLogExportCleanup } from '../services/session-log-exports.js'
 import { mkdir, utimes, readdir, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -987,7 +988,7 @@ test('prepared archives do not expose partial output when a source or audit fail
   assert.equal(failed.state, 'failed')
   assert.equal(failed.parts.length, 0)
 
-  const manager = new SessionLogExports({ partBytes: 10, partEntries: 2, maxBytes: 4096 })
+  const manager = new SessionLogExports({ partBytes: ZIP_END_BYTES + 2 * zipEntryBytes('00001-synthetic-0-v4.json', deflateRawSync('{}\n').length), maxBytes: 4096 })
   t.after(() => manager.close())
   const rows = Array.from({ length: 3 }, (_, i) => ({ session_id: 'synthetic-' + i, format_version: 4 }))
   const first = await manager.start(rows, async function* () { yield '{}\n' })
@@ -998,19 +999,21 @@ test('prepared archives do not expose partial output when a source or audit fail
   assert.equal(ready.parts.length, 2)
   assert.deepEqual(ready.parts.map(part => part.count), [2, 1])
   await manager.remove(first.id)
-  const quota = await manager.start(rows, async function* () { yield 'x'.repeat(4097) })
+  const quota = await manager.start(rows, async function* () { yield JSON.stringify({ value: randomBytes(8192).toString('hex') }) })
   await manager.get(quota.id).done
   assert.equal(manager.view(manager.get(quota.id)).state, 'failed')
   assert.deepEqual(manager.view(manager.get(quota.id)).parts, [])
   assert.equal((await api('/session-logs')).json.total, 1)
 })
 
-test('1001 real synthetic uploads export every session into complete independent volumes', async t => {
+test('1001 real synthetic uploads fit one volume and download audits are bounded batches with fail-closed output', async t => {
   const { env, upload } = await fixture(t, { MARKET_SESSION_LOG_RATE_PER_MINUTE: '10000' })
   for (let i = 0; i < 1001; i++) assert.equal((await upload(batch([event(0)], { id: 'session-many-' + i }))).status, 200)
   const job = await prepared(env, {}, 1001)
   assert.equal(job.state, 'ready', job.error)
-  assert.equal(job.parts.length, 5)
+  assert.equal(job.parts.length, 1)
+  const auditTransaction = env.MARKET_DB.batch.bind(env.MARKET_DB), batches = []
+  env.MARKET_DB.batch = async statements => { batches.push(statements.length); return auditTransaction(statements) }
   const ids = new Set()
   for (const part of job.parts) {
     const file = await exportStatus(env, job.id, { part: String(part.number) })
@@ -1025,6 +1028,14 @@ test('1001 real synthetic uploads export every session into complete independent
     }
   }
   assert.equal(ids.size, 1001)
+  assert.equal(batches.length, 11)
+  assert.ok(batches.every(length => length <= 101), 'at most 100 inserts and one retention cleanup per transaction')
+  let auditBatch = 0
+  env.MARKET_DB.batch = async statements => { if (++auditBatch === 2) throw new Error('synthetic audit failure'); return auditTransaction(statements) }
+  const denied = await exportStatus(env, job.id, { part: '1' })
+  assert.equal(denied.status, 503)
+  assert.match(denied.headers.get('content-type'), /application\/json/)
+  assert.equal(denied.headers.get('content-disposition'), null)
 })
 
 test('more than 512 MiB of JSON streams through DEFLATE without the former raw-size abort', async t => {
@@ -1236,30 +1247,37 @@ test('the actual runtime server boots with isolated synthetic storage, uploads, 
   assert.equal((await fetch(origin + '/api/v1/session-logs/export/' + job.id, { method: 'DELETE', headers })).status, 200)
 })
 
-test('default volumes keep 250 synthetic sessions and over 512 MiB of JSON in one complete ZIP, with distinct scopes', async t => {
-  const manager = new SessionLogExports()
+test('over 1 GiB of original JSON fits one small compressed volume without raw accumulation or duplicate compression', { skip: !process.env.MARKET_TEST_HEAVY_EXPORTS }, async t => {
+  const manager = new SessionLogExports({ maxBytes: 32 * 1024 ** 2 })
   t.after(() => manager.close())
-  assert.equal(manager.partBytes, 1024 ** 3)
-  assert.equal(manager.partEntries, 250)
-  const rows = Array.from({ length: 250 }, (_, i) => ({ session_id: 'large-batch-' + i, format_version: 4, max_seq: 0, event_count: 1 }))
-  const text = JSON.stringify({ synthetic: 'x'.repeat(2300 * 1024) })
-  const first = await manager.start(rows, async function* () { yield text }, { owner: 'synthetic', scope: { from: '1' } })
+  assert.equal(manager.partBytes, EXPORT_PART_BYTES)
+  assert.equal(EXPORT_PART_BYTES, 500 * 1024 ** 2)
+  assert.equal(manager.partEntries, undefined)
+  const rows = Array.from({ length: 251 }, (_, i) => ({ session_id: 'large-batch-' + i, format_version: 4, max_seq: 0, event_count: 1 }))
+  const text = JSON.stringify({ synthetic: 'x'.repeat(5 * 1024 ** 2) })
+  const reads = new Set()
+  const first = await manager.start(rows, async function* (row) {
+    assert.equal(reads.has(row.session_id), false); reads.add(row.session_id)
+    if (reads.size > 1) assert.ok((await readdir(manager.get(first.id, 'synthetic').dir)).every(name => !name.endsWith('.json')), 'no accumulated raw JSON')
+    yield text
+  }, { owner: 'synthetic', scope: { from: '1' } })
   await manager.get(first.id, 'synthetic').done
   const job = manager.view(manager.get(first.id, 'synthetic'))
   assert.equal(job.state, 'ready', job.error)
   assert.equal(job.parts.length, 1)
-  assert.equal(job.parts[0].count, 250)
+  assert.equal(job.parts[0].count, 251)
+  assert.equal(reads.size, 251)
   const path = manager.get(first.id, 'synthetic').parts[0].path
   const bytes = await readFile(path)
   const directory = bytes.readUInt32LE(bytes.length - 22 + 16)
   let at = directory, rawTotal = 0
-  for (let i = 0; i < 250; i++) {
+  for (let i = 0; i < 251; i++) {
     rawTotal += bytes.readUInt32LE(at + 24)
     at += 46 + bytes.readUInt16LE(at + 28) + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
   }
-  assert.ok(rawTotal > 512 * 1024 ** 2)
+  assert.ok(rawTotal > 1024 ** 3)
   if (process.env.MARKET_TEST_ZIP_PYTHON) {
-    const result = spawnSync(process.env.MARKET_TEST_ZIP_PYTHON, ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert len(z.infolist())==250; assert sum(i.file_size for i in z.infolist())>512*1024*1024; assert z.testzip() is None; print("250 sessions / >512 MiB independently verified in one ZIP")', path], { encoding: 'utf8' })
+    const result = spawnSync(process.env.MARKET_TEST_ZIP_PYTHON, ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert len(z.infolist())==251; assert sum(i.file_size for i in z.infolist())>1024*1024*1024; assert z.testzip() is None; print("251 sessions / >1 GiB independently verified in one small ZIP")', path], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
     t.diagnostic(result.stdout.trim())
   }
@@ -1283,4 +1301,86 @@ test('different Key filters never reuse a task even when masking and matching se
   assert.equal(second.state, 'ready', second.error)
   assert.equal(first.scope.key, second.scope.key)
   assert.notEqual(first.id, second.id)
+})
+
+test('251 small sessions fit one volume without an entry-count split or duplicate reads', async t => {
+  const manager = new SessionLogExports()
+  t.after(() => manager.close())
+  const rows = Array.from({ length: 251 }, (_, i) => ({ session_id: 'session-251-' + i, format_version: 4 }))
+  const reads = new Set()
+  const initial = await manager.start(rows, async function* (row) {
+    assert.equal(reads.has(row.session_id), false)
+    reads.add(row.session_id)
+    yield JSON.stringify({ session: { id: row.session_id }, events: [] })
+  })
+  await manager.get(initial.id).done
+  const ready = manager.view(manager.get(initial.id))
+  assert.equal(ready.state, 'ready', ready.error)
+  assert.equal(ready.parts.length, 1)
+  assert.equal(ready.parts[0].count, 251)
+  assert.equal(reads.size, 251)
+  const bytes = await readFile(manager.get(initial.id).parts[0].path)
+  assert.equal(Object.keys(unzip(bytes)).length, 251)
+  checkWithPython(t, bytes, unzip(bytes))
+})
+
+test('volume split is exact at compressed ZIP size including both names, descriptors, central directory and EOCD', async t => {
+  assert.equal(MAX_ZIP_ENTRIES, 60000, 'legacy direct API cap remains unchanged')
+  assert.equal(ZIP32_MAX_ENTRIES, 65534)
+  const rows = Array.from({ length: 3 }, (_, i) => ({ session_id: 'boundary-' + i, format_version: 4 }))
+  const json = row => JSON.stringify({ id: row.session_id, events: [{ text: 'a'.repeat(2048) }] })
+  const compressed = rows.map(row => deflateRawSync(json(row)))
+  const expected = ZIP_END_BYTES + rows.reduce((sum, row, i) => sum + zipEntryBytes(`${String(i + 1).padStart(5, '0')}-${row.session_id}-v4.json`, compressed[i].length), 0)
+  for (const delta of [-1, 0, 1]) {
+    const manager = new SessionLogExports({ partBytes: expected + delta })
+    t.after(() => manager.close())
+    const calls = new Map()
+    const initial = await manager.start(rows, async function* (row) {
+      calls.set(row.session_id, (calls.get(row.session_id) ?? 0) + 1)
+      yield json(row)
+    })
+    await manager.get(initial.id).done
+    const ready = manager.view(manager.get(initial.id))
+    assert.equal(ready.state, 'ready', ready.error)
+    assert.equal(ready.parts.length, delta < 0 ? 2 : 1)
+    if (delta >= 0) assert.equal(ready.parts[0].bytes, expected, 'all ZIP overhead must be exact')
+    const seen = new Set()
+    for (const part of manager.get(initial.id).parts) {
+      const bytes = await readFile(part.path)
+      assert.equal(bytes.length, part.bytes)
+      assert.ok(bytes.length <= expected + delta)
+      const files = unzip(bytes)
+      checkWithPython(t, bytes, files)
+      for (const name of Object.keys(files)) { assert.equal(seen.has(name), false); seen.add(name) }
+    }
+    assert.equal(seen.size, rows.length)
+    assert.ok([...calls.values()].every(count => count === 1), 'no read or compression retry to find a boundary')
+  }
+})
+
+test('one oversized complete JSON gets its own flagged ZIP; temporary compressed data and archive copies both consume budget', async t => {
+  const manager = new SessionLogExports({ partBytes: 400, maxBytes: 16384 })
+  t.after(() => manager.close())
+  const rows = ['large', 'small-a', 'small-b'].map(id => ({ session_id: id, format_version: 4 }))
+  const large = JSON.stringify({ synthetic: randomBytes(1024).toString('hex') })
+  const initial = await manager.start(rows, async function* (row) { yield row.session_id === 'large' ? large : '{}\n' })
+  await manager.get(initial.id).done
+  const ready = manager.view(manager.get(initial.id))
+  assert.equal(ready.state, 'ready', ready.error)
+  assert.deepEqual(ready.parts.map(part => [part.count, part.oversized]), [[1, true], [2, false]])
+  assert.ok(ready.parts[0].bytes > 400)
+  for (const part of manager.get(initial.id).parts) {
+    const bytes = await readFile(part.path), files = unzip(bytes)
+    checkWithPython(t, bytes, files)
+    if (part.oversized) assert.equal(Object.values(files)[0], large)
+  }
+  // Budget fits the compressed entry but not the entry plus its archive copy: must fail closed.
+  const compressedBytes = deflateRawSync(large).length
+  const limited = new SessionLogExports({ maxBytes: compressedBytes + 10 })
+  t.after(() => limited.close())
+  const failed = await limited.start([rows[0]], async function* () { yield large })
+  await limited.get(failed.id).done
+  assert.equal(limited.get(failed.id).state, 'failed')
+  assert.deepEqual(limited.view(limited.get(failed.id)).parts, [])
+  assert.deepEqual(await readdir(limited.root).then(names => names.filter(name => name === limited.get(failed.id).dir.split(/[\\/]/u).at(-1))), [])
 })

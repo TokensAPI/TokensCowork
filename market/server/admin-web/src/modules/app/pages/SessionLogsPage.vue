@@ -295,7 +295,7 @@ async function exportZip() {
       title: selection.labels.length ? '下载筛选结果 ZIP？' : '下载全部会话日志 ZIP？', ok: '生成 ZIP', danger: false,
       text: `下载当前已生效筛选匹配的全部 ${selection.count} 个会话（包含所有页，不限于本页或勾选项），每个会话一个 JSON 文件。`,
       items: selection.labels.length ? selection.labels : ['未筛选：全部会话日志'],
-      note: '使用列表已生效的条件，未应用的修改不包含在内。原文未脱敏，可能含文件内容、命令输出与密钥；每个会话均写操作记录。后台生成完整文件后提供下载；大范围会生成多个独立 ZIP，需下载全部卷。',
+      note: '使用列表已生效的条件，未应用的修改不包含在内。原文未脱敏，可能含文件内容、命令输出与密钥；每个会话均写操作记录。后台生成完整文件后提供下载；大范围会生成多个独立 ZIP，需下载全部卷。按压缩后 ZIP 大小分卷，每卷最多 500 MB，单个超大文件除外。',
     }))) return
     if (selection !== exportSelection.value || exportReason.value) return notify('筛选或列表已变化，请重新核对后下载。', 'error')
     await runAction(async () => {
@@ -632,9 +632,11 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
               <p v-else-if="exportJob.state === 'failed'" role="alert">{{ exportJob.error }}</p>
               <template v-else>
                 <p>已生成 {{ exportJob.total }} 个会话，共 {{ exportJob.parts.length }} 卷。每卷是独立 ZIP，请下载全部卷；浏览器完成下载后才算成功，中断可重试同一链接。有效至 {{ time(exportJob.expiresAt) }}。</p>
+                <p class="text-secondary">按压缩后 ZIP 大小分卷，每卷最多 500 MB，单个超大文件除外。</p>
                 <div v-for="part in exportJob.parts" :key="part.number" class="mb-2">
                   <a class="btn btn-primary" :href="sessionExportPath(exportJob.id) + '/' + part.number" :download="part.filename">{{ exportJob.parts.length === 1 ? '下载 ZIP' : `下载第 ${part.number} 卷` }}（{{ part.count }} 个会话 · {{ sizeText(part.bytes) }}）</a>
                   <small class="d-block text-secondary text-break">SHA-256：{{ part.sha256 }}</small>
+                  <small v-if="part.oversized" class="d-block text-warning">单个会话连同 ZIP 开销超过 500 MB，已单独成卷；请完整下载该卷。</small>
                 </div>
               </template>
               <ElButton :loading="rowBusy.has('export-status')" @click="checkExport">刷新导出状态</ElButton>

@@ -662,7 +662,13 @@ export async function sessionLogExport(env, id, part, request, actor, owner) {
   if (request.method === 'DELETE') { await manager.remove(id, owner); return { ok: true } }
   if (!part) return manager.view(manager.get(id, owner))
   return manager.download(id, part, request, async rows => {
-    await env.MARKET_DB.batch(rows.flatMap(row => auditStatements(env, 'session-log.downloaded', target(row.session_id, row.format_version), { format: 'json' }, actor)))
+    // 会话数不再决定分卷，审计按 100 项分批，全部成功后才开放响应正文。
+    for (let offset = 0; offset < rows.length; offset += 100) {
+      const statements = rows.slice(offset, offset + 100).map(row => auditStatements(env, 'session-log.downloaded', target(row.session_id, row.format_version), { format: 'json' }, actor))
+      // 同一事务内只做一次既有的 5000 条保留清理，避免每条审计都扫描历史。
+      await env.MARKET_DB.batch([...statements.map(group => group[0]), statements[0][1]])
+      await new Promise(resolve => setImmediate(resolve))
+    }
   }, owner)
 }
 
