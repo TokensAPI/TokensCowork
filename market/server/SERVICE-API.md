@@ -111,6 +111,7 @@
 | GET / PUT | `/session-logs/settings` | ✗ |
 | GET / DELETE | `/session-logs/:sessionId/:formatVersion` | ✗ |
 | GET | `/session-logs/:sessionId/:formatVersion/raw?format=` | ✗ |
+| POST | `/session-logs/export` | ✗ |
 | GET / POST | `/app-releases` | ✗ |
 | GET | `/app-releases/available` | ✗ |
 | GET | `/app-releases/info` | ✗ |
@@ -401,12 +402,17 @@ PUT /api/v1/users/102/grants
 | GET | `/session-logs?account=&key=&clientVersion=&model=&session=&tag=&anonymous=true&organization=&from=&to=&page=&pageSize=` | 只查索引 → `{ items, total, storedBytes, page, pageSize, keyDisplayReady }`，按最近上传倒序。`storedBytes` 是符合筛选的全部会话（不只本页）已写入的 gzip 字节数之和，与 `total` 同一次查询从索引统计，无结果为 `0`。`pageSize` 为 10 / 20 / 50（缺省）/ 100，其他值 `400`；`page` 超过末页时按末页返回（以响应里的 `page` 为准）。每项另带后台加的 `note`、`tags`、`annotatedAt`；`tag` 精确匹配一个标签。每项的 `key` 是最近一把 Key 的原文（没存原文时为 `null`）。`key` 筛选可给完整 Key、已加密保存的 Key 的开头或指纹前缀，匹配会话用过的任意一把；`from`/`to` 为毫秒时间戳，按会话创建时间筛选。`organization=<组织号>` 或 `organization=none` 按上报账号**当前**所属组织筛选（未核验）：索引里全部数字账号经 TokensAPI 解析（与 `/users/names` 共用 5 分钟缓存和 4 并发上限）后以 `account_id IN (…)` 过滤，匿名会话、非数字账号和 TokensAPI 查无此人的账号都不匹配；账号超过 200 个回 `409`（请改用账号筛选），TokensAPI 未配置或有账号查不到回 `503`，不返回不完整结果；`total`、`storedBytes` 跟随该筛选 |
 | GET | `/session-logs/:sessionId/:formatVersion?after=-1&limit=200` | `{ session, keys, keyDisplayReady, events, next }`：`keys` 是会话用过的全部 Key（`key` 原文、`fingerprint`、`label`、首末次使用时间）；从原文对象读出 `after` 之后的事件，按 seq 合并去重；`next` 非空时还有下一页。第一页（不带 `after`）另带 `header`（最新一批上传的 `{ version, sessionFormatVersion, session, client, account }`），**并写一条 `session-log.viewed` 操作记录**；之后翻页不重复记录 |
 | GET | `/session-logs/:sessionId/:formatVersion/raw?format=json` | 下载整个会话（`Content-Disposition: attachment`）：`format=json`（缺省）为 `{ version, sessionFormatVersion, session, client, account, events }`，头部与详情第一页的 `header` 相同，`events` 按 seq 合并去重，缩进 2 格，文件名 `<sessionId>.json`；`format=jsonl` 为一行一条事件，文件名 `<sessionId>.jsonl`。原文对象缺失的事件只有 `seq`、`time`、`type` 和 `unavailable: true`。**每次下载写一条 `session-log.downloaded` 操作记录（含格式）** |
+| POST | `/session-logs/export` | `{ filters: { from, to?, account?, session?, key?, organization?, model?, clientVersion?, tag?, anonymous? }, expectedCount }` → `application/zip` 附件 `session-logs.zip`。筛选值是列表请求里的字符串，`expectedCount` 为最后成功列表响应的 `total`（正整数），不接受 `page` / `pageSize` 或未知字段。必须有 `from`（含）；`to` 可省略，提供时为不含上界且必须晚于 `from`。筛选语义与列表完全共用，组织归属仍按当前 TokensAPI 查询。无结果、匹配条数变化或超过 1000 个会话返回 `409`，刷新并重新确认，绝不自动重试导出。只有平台管理员可用，Cookie 写请求必须同源。 |
 | PATCH | `/session-logs/:sessionId/:formatVersion` | `{ note?, tags? }`：后台给会话加的备注（最多 2000 字，空串或 `null` 清除）和标签（最多 10 个，每个 1-32 字，不含逗号和换行，去首尾空白并去重），可只给其一 → `{ note, tags, annotatedAt }`。日志内容不变，之后的上传也不覆盖。写一条 `session-log.annotated`（记标签和是否有备注，不记备注原文） |
 | DELETE | `/session-logs/:sessionId/:formatVersion` | 删除一个会话（先删原文对象，再删索引，**硬删除**，不可恢复），写操作记录 |
 | DELETE | `/session-logs` | 两种请求体：`{ sessions: [{ id, formatVersion }] }` 删除勾选的 1-100 个会话 → `{ ok, count, missing }`（已不存在的计入 `missing`），每删一个写一条 `session-log.deleted`；`{ from?, to }` 删除创建时间落在 `[from, to)` 的全部会话，写一条记录（含 `from`、`to`）。后台对每种删除都先弹窗确认 |
 | GET | `/session-logs/models?keyword=&page=&pageSize=` | 只读：后台模型筛选用，索引里会话用过的模型去重 → `{ items: [{ value, sessions }], total, page, pageSize }`，按会话数从多到少、再按名称排序；`keyword` 为片段（不区分大小写，可省略，最多 100 字），`pageSize` 1-50（缺省 20） |
 | GET | `/session-logs/tags?keyword=&page=&pageSize=` | 只读：后台标签筛选用，会话上的标签去重，返回与参数同上 |
 | GET / PUT | `/session-logs/settings` | `{ retentionDays }`：`null` 为永久保留（默认），或 1-36500 天；服务每小时删除最近上传早于该天数的会话，并写 `session-log.purged` 记录 |
+
+后台列表的「下载筛选结果 ZIP」导出**已生效筛选的所有页**，不受本页和勾选项限制。须先选择时间范围（含开始日期）；筛选尚有未应用的修改、列表加载中/失败、空结果或超过 1000 条时不可导出。确认框列出筛选与数量，提醒原文含敏感内容。下载过程中只锁定下载按钮；列表或筛选在确认期间变化须重新确认。自定义日期按浏览器本地日历换算，界面结束日包含当天，接口上界为次日零点。近 24 小时等预设沿用列表已生效的时间戳，不在导出时重新计算。
+
+服务在流开始前固定会话地址及各会话的 `maxSeq`，每会话一个 `<五位序号>-<sessionId>-v<formatVersion>.json`，格式与单条 JSON 下载相同（不含后台备注），ZIP32 流式 DEFLATE 压缩。分页读事件、每次只持有一页索引和一个原文批次，不汇总所有会话正文；最多 1000 个会话，原文总量与生成 ZIP 各限 512 MiB。浏览器完整接收 Blob 后才提供下载链接，不保存部分文件。每个会话**读出原文前**写一条 `session-log.downloaded`（`format=json`），审计不保存原文或筛选中的 Key；取消后已开始会话的记录保留，审计失败不输出该会话原文。流中失败（包括超大小上限、会话被删除）会断开连接，客户端报下载失败，应缩小范围/刷新后重试；不会返回有效的部分 ZIP。原文对象缺失仍沿用单条下载的 `unavailable: true`，不是事务级内容快照；同数量替换、并发补传旧 seq 和并发删除不能靠 `expectedCount` 完全检测。原上传协议不变。
 
 会话摘要里 `missingEvents` = `maxSeq + 1 - eventCount`，即中间没收到的事件数（客户端不会回补缺口）。
 

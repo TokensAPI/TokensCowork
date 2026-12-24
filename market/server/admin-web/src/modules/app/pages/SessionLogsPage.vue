@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { request } from '@/core/api'
+import { ApiError, request } from '@/core/api'
 import { notify, runAction } from '@/core/feedback'
 import { confirmAction } from '@/core/confirm'
 import { formatTime, shell, useRefresh } from '@/core/shell'
@@ -20,7 +20,7 @@ import {
 } from '@/lib/session-log-format.js'
 import { maskKey } from '@/lib/key-mask.js'
 import {
-  accountOf, copyText, downloadSessionLog, lookupNames, organizationText, sessionPath, titleOf,
+  accountOf, copyText, downloadSessionLog, downloadSessionLogZip, lookupNames, organizationText, sessionPath, titleOf,
   type SessionList, type SessionSummary,
 } from '@/modules/app/sessionLogs'
 
@@ -32,7 +32,7 @@ import {
  * filters match; ticked-row and date-range deletion, each confirmed first; a note and tags per
  * session; the retention setting. Platform administrators only.
  *
- * Nothing here locks the page (T0101): reads disable nothing and only the latest answer is shown,
+ * Nothing here locks the page (T0101): reads leave filters and navigation available; only the latest answer is shown,
  * so a late one never replaces a newer one; while the list reloads only the table dims. A change
  * locks just the button or dialog it came from. An opened session has its own address
  * (#session-logs/<session>/<format version>); the back button, 「← 会话日志」 and Esc return to the
@@ -41,7 +41,6 @@ import {
 const view = NAV.sessionLogs
 const route = useRoute()
 const router = useRouter()
-const DAY = 24 * 60 * 60 * 1000
 const time = (value?: number | null) => (value ? formatTime(value) : '—')
 const nameOf = (item: SessionSummary) => `${item.id}:${item.formatVersion}`
 
@@ -49,6 +48,7 @@ const nameOf = (item: SessionSummary) => `${item.id}:${item.formatVersion}`
 const form = reactive({ search: '', organization: '', model: '', time: '', from: '', to: '', version: '', tag: '' })
 const moreOpen = ref(false)
 let filters: Record<string, string> = {}
+let appliedForm = JSON.stringify(form)
 const filtering = () => Object.values(filters).some(Boolean)
 // The organization chosen in its filter, named for the filter's tag (the list itself is searched by the market).
 const organization = shallowRef<PickerItem | null>(null)
@@ -56,7 +56,12 @@ const organization = shallowRef<PickerItem | null>(null)
 // The search box fills exactly one of account / session / key; a preset time reaches back from now,
 // a custom one is the two dates under 「更多筛选」 (end date inclusive).
 function readFilters() {
-  const day = (value: string, offset = 0) => (value ? String(new Date(value + 'T00:00:00').getTime() + offset) : '')
+  const day = (value: string, next = false) => {
+    if (!value) return ''
+    const date = new Date(value + 'T00:00:00')
+    if (next) date.setDate(date.getDate() + 1)
+    return String(date.getTime())
+  }
   const search = classifySearch(form.search)
   const preset = (TIME_PRESETS as Record<string, number>)[form.time]
   return {
@@ -64,11 +69,12 @@ function readFilters() {
     key: search?.field === 'key' ? search.value : '', organization: form.organization,
     model: form.model.trim(), clientVersion: form.version.trim(), tag: form.tag.trim(),
     from: preset ? String(Date.now() - preset) : form.time === 'custom' ? day(form.from) : '',
-    to: form.time === 'custom' ? day(form.to, DAY) : '',
+    to: form.time === 'custom' ? day(form.to, true) : '',
   }
 }
 function apply() {
   filters = readFilters()
+  appliedForm = JSON.stringify(form)
   page.value = 1
   void read(loadList)
 }
@@ -92,6 +98,7 @@ function onSearch() {
 function reset() {
   Object.assign(form, { search: '', organization: '', model: '', time: '', from: '', to: '', version: '', tag: '' })
   filters = {}
+  appliedForm = JSON.stringify(form)
   page.value = 1
   void read(loadList)
 }
@@ -114,7 +121,7 @@ function renderChips() {
   if (filters.model) list.push({ label: `模型：${filters.model}`, clear: () => (form.model = '') })
   if (filters.from || filters.to) {
     const text = form.time === 'custom'
-      ? `${filters.from ? day(filters.from) : '最早'} 至 ${filters.to ? day(Number(filters.to) - DAY) : '现在'}`
+      ? `${filters.from ? day(filters.from) : '最早'} 至 ${filters.to ? day(Number(filters.to) - 1) : '现在'}`
       : TIME_NAMES[form.time] ?? ''
     list.push({ label: `时间：${text}`, clear: () => Object.assign(form, { time: '', from: '', to: '' }) })
   }
@@ -138,14 +145,25 @@ const listLoaded = ref(false)
 const listLoading = ref(false)
 let listTurn = 0
 const selected = reactive(new Map<string, SessionSummary>())
+const exportSelection = shallowRef<{ filters: Record<string, string>; count: number; labels: string[] } | null>(null)
+const exportReason = computed(() => {
+  if (listLoading.value || !exportSelection.value) return '请先成功加载筛选结果'
+  if (JSON.stringify(form) !== appliedForm) return '筛选有未应用的修改，请先按回车应用筛选'
+  if (!exportSelection.value.filters.from) return '请先选择并应用时间范围（需开始日期）'
+  if (!exportSelection.value.count) return '没有符合筛选条件的会话'
+  if (exportSelection.value.count > 1000) return '一次最多下载 1000 个会话，请缩小日期范围'
+  return ''
+})
 
-/** A read reports its error like any operation but disables nothing. */
+/** A read reports its error without locking filters or navigation. */
 const read = (fn: () => Promise<unknown>, success?: string) => runAction(fn, { success })
 
 async function loadList() {
   const turn = ++listTurn
-  const query = new URLSearchParams({ ...Object.fromEntries(Object.entries(filters).filter(([, value]) => value)), page: String(page.value), pageSize: String(pageSize.value) })
+  const requestedFilters = Object.fromEntries(Object.entries(filters).filter(([, value]) => value))
+  const query = new URLSearchParams({ ...requestedFilters, page: String(page.value), pageSize: String(pageSize.value) })
   listLoading.value = true
+  exportSelection.value = null
   let result: SessionList
   try {
     result = await request<SessionList>('/api/v1/session-logs?' + query)
@@ -166,6 +184,7 @@ async function loadList() {
   lookupNames(result.items.map((item) => item.accountId))
   shell.lastRefresh = Date.now()
   renderChips()
+  exportSelection.value = { filters: requestedFilters, count: result.total, labels: chips.value.map(chip => chip.label) }
 }
 const summary = computed(() => `${filtering() ? '符合筛选的' : '共'} ${total.value} 个会话 · ${sizeText(storedBytes.value)}`)
 const emptyTitle = computed(() => (filtering() ? '没有符合条件的会话' : '暂无会话日志'))
@@ -215,6 +234,28 @@ const rowMenu = (item: SessionSummary) => [
 ]
 const copyKey = (key: string) => read(() => copyText(key, '浏览器不允许复制，请打开会话详情复制。'), 'Key 已复制。')
 
+// ── Filtered ZIP download ──────────────────────────────────────────────────
+async function exportZip() {
+  if (exportReason.value) return notify(exportReason.value, 'error')
+  const selection = exportSelection.value!
+  await withLock('export', async () => {
+    if (!(await confirmAction({
+      title: '下载筛选结果 ZIP？', ok: '下载 ZIP', danger: false,
+      text: `下载当前已生效筛选匹配的全部 ${selection.count} 个会话（包含所有页，不限于本页或勾选项），每个会话一个 JSON 文件。`,
+      items: selection.labels,
+      note: '原文未脱敏，可能含文件内容、命令输出与密钥。请妥善保管；每个会话的下载都会写入操作记录。ZIP 最大 512 MiB。',
+    }))) return
+    if (selection !== exportSelection.value || exportReason.value) return notify('筛选或列表已变化，请重新核对后下载。', 'error')
+    await runAction(() => downloadSessionLogZip(selection.filters, selection.count), {
+      success: 'ZIP 已下载，每个会话均已记录下载操作。',
+      onError: (_message, error) => {
+        // A changed count must be shown and confirmed again, never retried automatically.
+        if (error instanceof ApiError && error.status === 409) void loadList().catch(() => {})
+      },
+    })
+  })
+}
+
 // ── Deletion ───────────────────────────────────────────────────────────────
 // Every deletion asks first: what goes, how many, and that it cannot be undone.
 const confirmDelete = (text: string, sessions: SessionSummary[] = []) =>
@@ -245,7 +286,7 @@ async function removeRange() {
   const { from, to, ...others } = filters
   if (!from || !to || form.time !== 'custom') return notify('请先在「时间」选「自定义」，在「更多筛选」填好起止日期并应用筛选。', 'error')
   if (Object.values(others).some(Boolean)) return notify('按日期删除会删掉该时段内所有账号的会话：请先清空其他筛选条件，或勾选后用「删除所选」。', 'error')
-  const span = `${new Date(Number(from)).toLocaleDateString('zh-CN')} 至 ${new Date(Number(to) - DAY).toLocaleDateString('zh-CN')}`
+  const span = `${new Date(Number(from)).toLocaleDateString('zh-CN')} 至 ${new Date(Number(to) - 1).toLocaleDateString('zh-CN')}`
   if (!(await confirmDelete(`删除创建于 ${span} 的全部 ${total.value} 个会话日志？`, total.value <= items.value.length ? items.value : []))) return
   await withLock('range', () =>
     runAction(async () => {
@@ -510,6 +551,8 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
                 <span v-if="listLoaded && !keyDisplayReady" class="text-warning small ms-2">未配置 Key 加密（服务端缺 MARKET_KEY_ENCRYPTION_SECRET），只能看到 Key 指纹</span>
               </div>
               <span class="d-flex flex-wrap align-items-center gap-2">
+                <span v-if="exportReason" class="text-secondary small">{{ exportReason }}</span>
+                <ElButton type="primary" class="log-export" :loading="rowBusy.has('export')" :disabled="!!exportReason" :title="exportReason || '下载筛选结果的所有页，每个会话一个 JSON'" @click="exportZip">下载筛选结果 ZIP</ElButton>
                 <template v-if="selected.size">
                   <span class="text-secondary">已选 {{ selected.size }} 个</span>
                   <ElButton type="danger" plain size="small" :loading="rowBusy.has('bulk')" @click="removeSelected">删除所选</ElButton>

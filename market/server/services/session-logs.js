@@ -4,6 +4,7 @@ import { fingerprint } from '../security/key-fingerprint.js'
 import { openKey, sealKey } from '../security/key-vault.js'
 import { auditStatements } from './audit.js'
 import { cacheFor } from './session-log-cache.js'
+import { sessionLogZipStream, MAX_ZIP_ENTRIES } from './session-log-zip.js'
 import { invalid } from './plugins.js'
 import { accountOrganizations, ORGANIZATION_FILTER_LIMIT } from './users.js'
 
@@ -336,11 +337,10 @@ async function organizationFilter(env, value, where, values) {
   values.push(...matched)
 }
 
-export async function listSessionLogs(env, url) {
-  ready(env)
+async function sessionLogFilter(env, params) {
   const where = [], values = []
   const filter = (name, sql, check = value => value.length <= 200) => {
-    const value = url.searchParams.get(name)?.trim()
+    const value = params.get(name)?.trim()
     if (!value) return
     if (!check(value)) throw invalid(`筛选条件 ${name} 无效`)
     where.push(sql)
@@ -348,7 +348,7 @@ export async function listSessionLogs(env, url) {
   }
   filter('account', 'account_id=?')
   // Any Key the session used, not only its latest one.
-  const key = url.searchParams.get('key')?.trim()
+  const key = params.get('key')?.trim()
   if (key) {
     if (key.length > 300) throw invalid('筛选条件 key 无效')
     const prints = await keysMatching(env, key)
@@ -359,17 +359,25 @@ export async function listSessionLogs(env, url) {
   filter('clientVersion', 'client_version=?')
   filter('model', 'EXISTS (SELECT 1 FROM json_each(models) WHERE value=?)')
   filter('session', 'session_id=?', value => SESSION_ID.test(value))
-  const from = timestamp(url.searchParams.get('from'), 'from'), to = timestamp(url.searchParams.get('to'), 'to')
+  const from = timestamp(params.get('from'), 'from'), to = timestamp(params.get('to'), 'to')
+  if (from !== null && to !== null && from >= to) throw invalid('开始时间必须早于结束时间')
   if (from !== null) { where.push(`${sessionTime}>=?`); values.push(from) }
   if (to !== null) { where.push(`${sessionTime}<?`); values.push(to) }
   filter('tag', 'EXISTS (SELECT 1 FROM json_each(tags) WHERE value=?)', value => value.length <= 32)
-  if (url.searchParams.get('anonymous') === 'true') where.push('key_fingerprint IS NULL')
+  if (params.get('anonymous') === 'true') where.push('key_fingerprint IS NULL')
+  await organizationFilter(env, params.get('organization')?.trim(), where, values)
+  return { clause: where.length ? ' WHERE ' + where.join(' AND ') : '', values }
+}
+
+const sessionOrder = ' ORDER BY last_received_at DESC,session_id,format_version'
+
+export async function listSessionLogs(env, url) {
+  ready(env)
   const requested = Number(url.searchParams.get('page') || '1')
   if (!Number.isSafeInteger(requested) || requested < 1 || requested > 100000) throw invalid('页码无效')
   const pageSize = Number(url.searchParams.get('pageSize') || PAGE_SIZE)
   if (!PAGE_SIZES.includes(pageSize)) throw invalid(`每页条数应为 ${PAGE_SIZES.join('、')} 之一`)
-  await organizationFilter(env, url.searchParams.get('organization')?.trim(), where, values)
-  const clause = where.length ? ' WHERE ' + where.join(' AND ') : ''
+  const { clause, values } = await sessionLogFilter(env, url.searchParams)
   const db = env.MARKET_SESSION_LOG_DB
   // The size is what the index recorded per session -- gzip bytes actually written -- summed in the
   // same query as the count, so no object store is touched.
@@ -379,7 +387,7 @@ export async function listSessionLogs(env, url) {
   // answered with the last page, so the console never shows "page 4 of 3" with nothing on it.
   const page = Math.min(requested, Math.max(1, Math.ceil(total / pageSize)))
   // format_version breaks the last tie, so a page boundary never repeats or skips a row.
-  const { results } = await db.prepare(`SELECT * FROM session_log_sessions${clause} ORDER BY last_received_at DESC,session_id,format_version LIMIT ? OFFSET ?`)
+  const { results } = await db.prepare(`SELECT * FROM session_log_sessions${clause}${sessionOrder} LIMIT ? OFFSET ?`)
     .bind(...values, pageSize, (page - 1) * pageSize).all()
   const keys = await describeKeys(env, results.map(row => row.key_fingerprint))
   return { items: results.map(row => sessionView(row, keys)), total, storedBytes, page, pageSize, keyDisplayReady: keyDisplayReady(env) }
@@ -549,6 +557,81 @@ export async function sessionLogRaw(env, segments, url, actor) {
       'content-type': format === 'json' ? 'application/json; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
       // The session id is [A-Za-z0-9._-] only, so it is safe in the header as it is.
       'content-disposition': `attachment; filename="${id}.${format}"`,
+      'cache-control': 'no-store',
+      'vary': 'Authorization, Cookie',
+    },
+  })
+}
+
+const exportFields = new Set(['account', 'session', 'key', 'organization', 'model', 'clientVersion', 'tag', 'from', 'to', 'anonymous'])
+
+/** 与单条下载相同的 JSON，事件分页读取，每次只持有一个解压批次及一页索引。 */
+async function* sessionJsonChunks(env, id, formatVersion, maxSeq, actor) {
+  await sessionRow(env, id, formatVersion)
+  // 必须先写审计再读/输出原文：下载中断也留下记录，审计失败则不泄出原文。
+  await env.MARKET_DB.batch(auditStatements(env, 'session-log.downloaded', target(id, formatVersion), { format: 'json' }, actor))
+  let key = (await env.MARKET_SESSION_LOG_DB.prepare(
+    'SELECT object_key FROM session_log_events WHERE session_id=? AND format_version=? AND seq<=? ORDER BY seq DESC LIMIT 1',
+  ).bind(id, formatVersion, maxSeq).first())?.object_key ?? null
+  let object = key ? await readObject(env, key) : null
+  const header = object?.header ?? { version: null, sessionFormatVersion: formatVersion, session: { id } }
+  const prefix = JSON.stringify({ ...header, events: [] }, null, 2)
+  yield prefix.slice(0, -4) // replace the final [] and closing } with streamed events
+  yield '['
+  let after = -1, first = true
+  while (true) {
+    const { results } = await env.MARKET_SESSION_LOG_DB.prepare(
+      'SELECT seq,object_key,time,type FROM session_log_events WHERE session_id=? AND format_version=? AND seq>? AND seq<=? ORDER BY seq LIMIT 200',
+    ).bind(id, formatVersion, after, maxSeq).all()
+    if (!results.length) break
+    for (const row of results) {
+      if (row.object_key !== key) {
+        key = row.object_key
+        object = await readObject(env, key)
+      }
+      const event = object?.events.get(row.seq) ?? { seq: row.seq, time: row.time, type: row.type, unavailable: true }
+      yield (first ? '\n' : ',\n') + JSON.stringify(event, null, 2).split('\n').map(line => '    ' + line).join('\n')
+      first = false
+      after = row.seq
+    }
+  }
+  yield (first ? '' : '\n  ') + ']\n}\n'
+}
+
+export async function exportSessionLogs(env, data, actor) {
+  ready(env)
+  const { filters, expectedCount } = data ?? {}
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)
+    || !Number.isSafeInteger(expectedCount) || expectedCount < 1
+    || Object.keys(data).some(name => !['filters', 'expectedCount'].includes(name)))
+    throw invalid('请提供筛选条件和会话数量')
+  for (const [name, value] of Object.entries(filters)) {
+    if (!exportFields.has(name) || typeof value !== 'string' || !value.trim()
+      || (name === 'anonymous' && !['true', 'false'].includes(value))
+      || (['from', 'to'].includes(name) && !/^\d+$/u.test(value)))
+      throw invalid('导出筛选条件无效')
+  }
+  if (!filters.from) throw invalid('请先应用包含开始日期的时间筛选，再下载 ZIP')
+  const { clause, values } = await sessionLogFilter(env, new URLSearchParams(filters))
+  // Freeze the matching addresses before streaming. Paging a live list can skip or duplicate sessions.
+  const { results } = await env.MARKET_SESSION_LOG_DB.prepare(
+    `SELECT session_id,format_version,max_seq FROM session_log_sessions${clause}${sessionOrder} LIMIT ?`,
+  ).bind(...values, MAX_ZIP_ENTRIES + 1).all()
+  if (results.length > MAX_ZIP_ENTRIES) throw invalid('会话过多，请缩小日期范围后重试', 409)
+  if (!results.length) throw invalid('没有符合筛选条件的会话，请刷新列表', 409)
+  if (results.length !== expectedCount) throw invalid('匹配的会话数量已变化，请刷新列表后重试', 409)
+
+  async function* files() {
+    for (const [index, row] of results.entries()) {
+      const { id, formatVersion } = address(row.session_id, row.format_version)
+      const name = `${String(index + 1).padStart(5, '0')}-${id}-v${formatVersion}.json`
+      yield { name, chunks: sessionJsonChunks(env, id, formatVersion, row.max_seq, actor) }
+    }
+  }
+  return new Response(sessionLogZipStream(files()), {
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="session-logs.zip"',
       'cache-control': 'no-store',
       'vary': 'Authorization, Cookie',
     },

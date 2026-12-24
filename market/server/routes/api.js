@@ -8,7 +8,7 @@ import { organizationPlugins, setOrganizationPlugin } from '../services/access.j
 import { listKeys, getKey, addKey, updateKey, deleteKey, lookupKeys } from '../services/keys.js'
 import { listUsers, getUser, saveUser, deleteUser, userAccess, userNames, lookupDirectoryUsers } from '../services/users.js'
 import { auditLog, environment } from '../services/audit.js'
-import { listSessionLogs, sessionLogDetail, sessionLogRaw, deleteSessionLog, deleteSessionLogs, annotateSessionLog, sessionLogSettings, saveSessionLogSettings, sessionLogValues } from '../services/session-logs.js'
+import { listSessionLogs, exportSessionLogs, sessionLogDetail, sessionLogRaw, deleteSessionLog, deleteSessionLogs, annotateSessionLog, sessionLogSettings, saveSessionLogSettings, sessionLogValues } from '../services/session-logs.js'
 import { npmPackage } from '../integrations/npm-registry.js'
 import { isPrivateNpmReference, privateNpmPackage } from '../private-registry/package.mjs'
 import { resolveNpmVersions } from '../services/npm-version-service.js'
@@ -331,6 +331,10 @@ async function dispatch(request, env, url, principal) {
     if (!second) {
       methods(method, ['GET', 'DELETE'])
       return method === 'GET' ? listSessionLogs(env, url) : deleteSessionLogs(env, await payload(request), actor)
+    }
+    if (second === 'export' && !third) {
+      methods(method, ['POST'])
+      return exportSessionLogs(env, await payload(request), actor)
     }
     // The filters' search: the models and the tags the indexed sessions carry (read-only).
     if (second === 'models' && !third) {
