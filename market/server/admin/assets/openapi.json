@@ -2981,8 +2981,8 @@
         "tags": [
           "会话日志"
         ],
-        "summary": "按已生效筛选跨所有页下载 ZIP（仅平台管理员）",
-        "description": "只接受列表已生效的筛选及对应 total，不接受 page/pageSize。必须包含 from，以防无范围全量导出。按相同筛选冻结匹配的会话地址及各会话当时的 maxSeq，事件按 seq 合并，每会话一个与单条 JSON 下载格式一致的文件。最多 1000 个会话；无结果、超过上限或数量变化返回 409，刷新列表并重新确认后再导出。ZIP32 流式 DEFLATE，原文总量和 ZIP 各不超过 512 MiB。响应无缓存；每会话读出原文前先写 session-log.downloaded（format=json），中途取消仍保留已开始会话的审计；审计失败停止输出。流开始后的失败会断开连接，不提供有效的部分 ZIP。目录原文缺失沿用单条下载的 unavailable 标记；不是数据库事务快照。",
+        "summary": "按当前列表条件导出全部会话（后台生成完整分卷）",
+        "description": "筛选与列表共用：可为空或只包含结束日期。expectedCount 必须等于当前匹配总数，变化返回 409 并重新确认，不静默扩大范围。prepare=true 返回 202，异步生成后 GET 状态获取全部下载卷；最多 100000 个会话、同时 1 个生成任务、每 actor 至多 2 个临时任务，本实例在管任务的磁盘占用总上限 8 GiB（包含未压缩暂存及压缩卷），保留 1 小时。每卷最多 250 个会话或目标 1 GiB 原文；单个会话不拆 JSON，可能单独超过该目标但不得超 ZIP32 边界。相同地址/maxSeq/事件数快照重复创建返回同一个任务，可安全重试丢失的 POST 答案。完整任务成功前不开放任何部分卷；生成失败返回 failed 状态与可读原因。每个会话读取原文前、每次下载/续传前均审计。未传 prepare 时保持直接 ZIP 响应，最多 60000 项，ZIP32 大小边界；建议统一改用后台任务以避免代理长连接中断。 复用、查看、删除和下载均绑定创建 actor；Cookie 额外绑定认证会话，Bearer 代操作按已认证 principal.actor（含组织）区分。共享同一 Bearer 且不声明代操作身份的调用按现有认证契约视为同一 token actor。GET /export 可恢复本人任务。每 actor 最多两个临时任务、全局最多16个；失败和过期任务会自动腾出位置。生产服务启动即清理过期崩溃目录，并每分钟清理。",
         "requestBody": {
           "required": true,
           "content": {
@@ -2998,9 +2998,7 @@
                   "filters": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": [
-                      "from"
-                    ],
+                    "required": [],
                     "properties": {
                       "account": {
                         "type": "string",
@@ -3034,7 +3032,7 @@
                         "type": "string",
                         "minLength": 1,
                         "pattern": "^\\d+$",
-                        "description": "必填，会话创建时间下界（含），毫秒时间戳字符串。缺少 createdAt 时用 firstReceivedAt。"
+                        "description": "可选，下界（含）；与列表相同的毫秒时间戳字符串。无任何筛选时是全部会话。"
                       },
                       "to": {
                         "type": "string",
@@ -3056,6 +3054,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "最后一次成功列表响应的 total（不是本页 items 数量）。"
+                  },
+                  "prepare": {
+                    "type": "boolean",
+                    "description": "控制台传 true：后台先生成全部完整独立 ZIP，立即返回 202 任务状态。省略或 false 保留直接 ZIP 流兼容接口。"
                   }
                 }
               },
@@ -3095,6 +3097,16 @@
               }
             }
           },
+          "202": {
+            "description": "后台生成任务，需轮询状态；尚未提供下载文件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLogExport"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -3106,6 +3118,64 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "description": "请求被拒绝，error 为可读原因",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求被拒绝，error 为可读原因",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "找回当前平台 actor / 登录会话自己的导出任务",
+        "responses": {
+          "200": {
+            "description": "只包含自己的未过期任务，可逐个清除；failed 可重建，不占住生成名额",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SessionLogExport"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -5598,6 +5668,180 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/session-logs/export/{exportId}": {
+      "parameters": [
+        {
+          "name": "exportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "查询 ZIP 生成进度及完整分卷清单",
+        "responses": {
+          "200": {
+            "description": "任务状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLogExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "410": {
+            "description": "请求被拒绝，error 为可读原因",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "description": " 任务按平台 actor 隔离；Cookie 平台登录还按实际会话隔离。跨 actor / 会话访问、下载或删除返回 403。"
+      },
+      "delete": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "取消生成并清除临时导出（幂等）",
+        "responses": {
+          "200": {
+            "description": "已清除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "description": " 任务按平台 actor 隔离；Cookie 平台登录还按实际会话隔离。跨 actor / 会话访问、下载或删除返回 403。"
+      }
+    },
+    "/session-logs/export/{exportId}/{part}": {
+      "parameters": [
+        {
+          "name": "exportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "part",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "会话日志"
+        ],
+        "summary": "下载或按 Range 重试完整独立 ZIP 卷",
+        "description": "平台管理员；每次下载/续传前按该卷会话逐条写审计，失败则不输出原文。返回 Content-Length、ETag（SHA-256）、Accept-Ranges: bytes；支持单段 bytes=start-end、If-Range。过期/进程重启需重新生成（410）。浏览器原生下载，不累积整个 Blob。 任务按平台 actor 隔离；Cookie 平台登录还按实际会话隔离。跨 actor / 会话访问、下载或删除返回 403。",
+        "parameters": [
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完整 ZIP 卷",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "可续传的 ZIP 字节范围",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "410": {
+            "description": "请求被拒绝，error 为可读原因",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "无效范围，Content-Range: bytes */size"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -8741,6 +8985,130 @@
                     null
                   ]
                 }
+              }
+            }
+          }
+        }
+      },
+      "SessionLogExport": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "total",
+          "completed",
+          "expiresAt",
+          "parts",
+          "scope"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "preparing",
+              "ready",
+              "failed"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "毫秒时间戳，任务到期后删除临时原文和 ZIP。"
+          },
+          "error": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "description": "仅 ready 时返回全部分卷，否则为空。所有卷的 count 之和等于 total。",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "filename",
+                "bytes",
+                "count",
+                "sha256"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "filename": {
+                  "type": "string"
+                },
+                "bytes": {
+                  "type": "integer"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            }
+          },
+          "scope": {
+            "type": "object",
+            "description": "任务创建时的原始生效筛选，Key 已打码；不随后来页面筛选变化。",
+            "properties": {
+              "account": {
+                "type": "string",
+                "minLength": 1
+              },
+              "session": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "organization": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "clientVersion": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tag": {
+                "type": "string",
+                "minLength": 1
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\d+$",
+                "description": "可选，下界（含）；与列表相同的毫秒时间戳字符串。无任何筛选时是全部会话。"
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\d+$",
+                "description": "可选，创建时间上界（不含），必须晚于 from。自定义结束日期由后台换算为次日零点。"
+              },
+              "anonymous": {
+                "type": "string",
+                "minLength": 1,
+                "enum": [
+                  "true",
+                  "false"
+                ]
               }
             }
           }

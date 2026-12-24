@@ -5,6 +5,7 @@ import { openKey, sealKey } from '../security/key-vault.js'
 import { auditStatements } from './audit.js'
 import { cacheFor } from './session-log-cache.js'
 import { sessionLogZipStream, MAX_ZIP_ENTRIES } from './session-log-zip.js'
+import { sessionLogExports, MAX_EXPORT_SESSIONS } from './session-log-exports.js'
 import { invalid } from './plugins.js'
 import { accountOrganizations, ORGANIZATION_FILTER_LIMIT } from './users.js'
 
@@ -566,19 +567,25 @@ export async function sessionLogRaw(env, segments, url, actor) {
 const exportFields = new Set(['account', 'session', 'key', 'organization', 'model', 'clientVersion', 'tag', 'from', 'to', 'anonymous'])
 
 /** 与单条下载相同的 JSON，事件分页读取，每次只持有一个解压批次及一页索引。 */
-async function* sessionJsonChunks(env, id, formatVersion, maxSeq, actor) {
+async function* sessionJsonChunks(env, id, formatVersion, maxSeq, actor, expectedEvents) {
   await sessionRow(env, id, formatVersion)
   // 必须先写审计再读/输出原文：下载中断也留下记录，审计失败则不泄出原文。
-  await env.MARKET_DB.batch(auditStatements(env, 'session-log.downloaded', target(id, formatVersion), { format: 'json' }, actor))
+  try {
+    await env.MARKET_DB.batch(auditStatements(env, 'session-log.downloaded', target(id, formatVersion), { format: 'json' }, actor))
+  } catch (error) {
+    if (expectedEvents !== undefined) error.exportMessage = '操作记录写入失败，导出已停止且未开放下载；请联系管理员后重试。'
+    throw error
+  }
   let key = (await env.MARKET_SESSION_LOG_DB.prepare(
     'SELECT object_key FROM session_log_events WHERE session_id=? AND format_version=? AND seq<=? ORDER BY seq DESC LIMIT 1',
   ).bind(id, formatVersion, maxSeq).first())?.object_key ?? null
   let object = key ? await readObject(env, key) : null
+  if (expectedEvents !== undefined && key && !object) throw Object.assign(new Error('export source unavailable'), { exportMessage: '部分原文缺失或损坏，未生成下载文件；请联系管理员核对日志存储。' })
   const header = object?.header ?? { version: null, sessionFormatVersion: formatVersion, session: { id } }
   const prefix = JSON.stringify({ ...header, events: [] }, null, 2)
   yield prefix.slice(0, -4) // replace the final [] and closing } with streamed events
   yield '['
-  let after = -1, first = true
+  let after = -1, first = true, seen = 0
   while (true) {
     const { results } = await env.MARKET_SESSION_LOG_DB.prepare(
       'SELECT seq,object_key,time,type FROM session_log_events WHERE session_id=? AND format_version=? AND seq>? AND seq<=? ORDER BY seq LIMIT 200',
@@ -590,20 +597,24 @@ async function* sessionJsonChunks(env, id, formatVersion, maxSeq, actor) {
         object = await readObject(env, key)
       }
       const event = object?.events.get(row.seq) ?? { seq: row.seq, time: row.time, type: row.type, unavailable: true }
+      if (expectedEvents !== undefined && event.unavailable) throw Object.assign(new Error('export source unavailable'), { exportMessage: '部分原文缺失或损坏，未生成下载文件；请联系管理员核对日志存储。' })
       yield (first ? '\n' : ',\n') + JSON.stringify(event, null, 2).split('\n').map(line => '    ' + line).join('\n')
       first = false
       after = row.seq
+      seen++
     }
   }
+  if (expectedEvents !== undefined && seen !== expectedEvents) throw Object.assign(new Error('export event count changed'), { exportMessage: '生成期间会话内容发生变化，未开放下载；请刷新列表后重新生成。' })
   yield (first ? '' : '\n  ') + ']\n}\n'
 }
 
-export async function exportSessionLogs(env, data, actor) {
+export async function exportSessionLogs(env, data, actor, owner) {
   ready(env)
   const { filters, expectedCount } = data ?? {}
   if (!filters || typeof filters !== 'object' || Array.isArray(filters)
     || !Number.isSafeInteger(expectedCount) || expectedCount < 1
-    || Object.keys(data).some(name => !['filters', 'expectedCount'].includes(name)))
+    || Object.keys(data).some(name => !['filters', 'expectedCount', 'prepare'].includes(name))
+    || (data.prepare !== undefined && typeof data.prepare !== 'boolean'))
     throw invalid('请提供筛选条件和会话数量')
   for (const [name, value] of Object.entries(filters)) {
     if (!exportFields.has(name) || typeof value !== 'string' || !value.trim()
@@ -611,15 +622,20 @@ export async function exportSessionLogs(env, data, actor) {
       || (['from', 'to'].includes(name) && !/^\d+$/u.test(value)))
       throw invalid('导出筛选条件无效')
   }
-  if (!filters.from) throw invalid('请先应用包含开始日期的时间筛选，再下载 ZIP')
   const { clause, values } = await sessionLogFilter(env, new URLSearchParams(filters))
   // Freeze the matching addresses before streaming. Paging a live list can skip or duplicate sessions.
   const { results } = await env.MARKET_SESSION_LOG_DB.prepare(
-    `SELECT session_id,format_version,max_seq FROM session_log_sessions${clause}${sessionOrder} LIMIT ?`,
-  ).bind(...values, MAX_ZIP_ENTRIES + 1).all()
-  if (results.length > MAX_ZIP_ENTRIES) throw invalid('会话过多，请缩小日期范围后重试', 409)
+    `SELECT session_id,format_version,max_seq,event_count FROM session_log_sessions${clause}${sessionOrder} LIMIT ?`,
+  ).bind(...values, MAX_EXPORT_SESSIONS + 1).all()
+  if (results.length > MAX_EXPORT_SESSIONS) throw invalid('一次导出最多 100000 个会话，请分次筛选导出', 413)
   if (!results.length) throw invalid('没有符合筛选条件的会话，请刷新列表', 409)
   if (results.length !== expectedCount) throw invalid('匹配的会话数量已变化，请刷新列表后重试', 409)
+  if (data.prepare) return reply(await sessionLogExports(env).start(results, row => sessionJsonChunks(
+    env, row.session_id, row.format_version, row.max_seq, actor, row.event_count,
+  ), { owner, filterKey: await fingerprint('session-log-export-filter\0' + JSON.stringify(Object.entries(filters).sort(([a], [b]) => a.localeCompare(b))), env.MARKET_HMAC_SECRET),
+    scope: Object.fromEntries(Object.entries(filters).map(([name, value]) => [name,
+    name === 'key' ? (value.length > 12 ? value.slice(0, 6) + '…' + value.slice(-4) : '（已隐藏 Key）') : value])) }), 202)
+  if (results.length > MAX_ZIP_ENTRIES) throw invalid('大范围导出请使用 prepare=true 生成独立分卷', 409)
 
   async function* files() {
     for (const [index, row] of results.entries()) {
@@ -636,6 +652,18 @@ export async function exportSessionLogs(env, data, actor) {
       'vary': 'Authorization, Cookie',
     },
   })
+}
+
+/** 已生成的临时 ZIP：所有操作仍在平台管理员路由内，每次下载均逐会话审计。 */
+export async function sessionLogExport(env, id, part, request, actor, owner) {
+  ready(env)
+  const manager = sessionLogExports(env)
+  if (!id) return { items: await manager.list(owner) }
+  if (request.method === 'DELETE') { await manager.remove(id, owner); return { ok: true } }
+  if (!part) return manager.view(manager.get(id, owner))
+  return manager.download(id, part, request, async rows => {
+    await env.MARKET_DB.batch(rows.flatMap(row => auditStatements(env, 'session-log.downloaded', target(row.session_id, row.format_version), { format: 'json' }, actor)))
+  }, owner)
 }
 
 // Objects first: a failure then leaves an index row to retry the deletion from, never an orphan.

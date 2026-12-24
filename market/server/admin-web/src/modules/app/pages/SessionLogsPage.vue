@@ -20,8 +20,8 @@ import {
 } from '@/lib/session-log-format.js'
 import { maskKey } from '@/lib/key-mask.js'
 import {
-  accountOf, copyText, downloadSessionLog, downloadSessionLogZip, lookupNames, organizationText, sessionPath, titleOf,
-  type SessionList, type SessionSummary,
+  accountOf, copyText, downloadSessionLog, downloadSessionLogZip, lookupNames, organizationText, sessionPath, sessionExportPath, titleOf,
+  type SessionList, type SessionSummary, type SessionLogExport,
 } from '@/modules/app/sessionLogs'
 
 /**
@@ -48,7 +48,7 @@ const nameOf = (item: SessionSummary) => `${item.id}:${item.formatVersion}`
 const form = reactive({ search: '', organization: '', model: '', time: '', from: '', to: '', version: '', tag: '' })
 const moreOpen = ref(false)
 let filters: Record<string, string> = {}
-let appliedForm = JSON.stringify(form)
+const appliedForm = ref(JSON.stringify(form))
 const filtering = () => Object.values(filters).some(Boolean)
 // The organization chosen in its filter, named for the filter's tag (the list itself is searched by the market).
 const organization = shallowRef<PickerItem | null>(null)
@@ -74,7 +74,7 @@ function readFilters() {
 }
 function apply() {
   filters = readFilters()
-  appliedForm = JSON.stringify(form)
+  appliedForm.value = JSON.stringify(form)
   page.value = 1
   void read(loadList)
 }
@@ -98,7 +98,7 @@ function onSearch() {
 function reset() {
   Object.assign(form, { search: '', organization: '', model: '', time: '', from: '', to: '', version: '', tag: '' })
   filters = {}
-  appliedForm = JSON.stringify(form)
+  appliedForm.value = JSON.stringify(form)
   page.value = 1
   void read(loadList)
 }
@@ -110,19 +110,20 @@ interface Chip {
 const chips = shallowRef<Chip[]>([])
 // The applied filters as tags; ✕ clears that one control and reloads.
 function renderChips() {
+  const applied = JSON.parse(appliedForm.value) as typeof form
   const searchLabel: Record<string, string> = { account: '账号', session: '会话', key: 'Key' }
   const day = (value: string | number) => new Date(Number(value)).toLocaleDateString('zh-CN')
   const list: Chip[] = []
-  const search = classifySearch(form.search)
+  const search = classifySearch(applied.search)
   if (search && filters[search.field]) list.push({ label: `${searchLabel[search.field]}：${search.field === 'key' ? maskKey(search.value) : search.value}`, clear: () => (form.search = '') })
   if (filters.organization) {
     list.push({ label: `组织：${organization.value?.label ?? `#${filters.organization}`}`, clear: () => (form.organization = '') })
   }
   if (filters.model) list.push({ label: `模型：${filters.model}`, clear: () => (form.model = '') })
   if (filters.from || filters.to) {
-    const text = form.time === 'custom'
+    const text = applied.time === 'custom'
       ? `${filters.from ? day(filters.from) : '最早'} 至 ${filters.to ? day(Number(filters.to) - 1) : '现在'}`
-      : TIME_NAMES[form.time] ?? ''
+      : TIME_NAMES[applied.time] ?? ''
     list.push({ label: `时间：${text}`, clear: () => Object.assign(form, { time: '', from: '', to: '' }) })
   }
   if (filters.clientVersion) list.push({ label: `版本：${filters.clientVersion}`, clear: () => (form.version = '') })
@@ -146,12 +147,16 @@ const listLoading = ref(false)
 let listTurn = 0
 const selected = reactive(new Map<string, SessionSummary>())
 const exportSelection = shallowRef<{ filters: Record<string, string>; count: number; labels: string[] } | null>(null)
+const unappliedFilters = computed(() => JSON.stringify(form) !== appliedForm.value)
+const exportJob = shallowRef<SessionLogExport | null>(null)
+const exportJobs = shallowRef<SessionLogExport[]>([])
+let exportTimer: ReturnType<typeof setTimeout> | undefined
+let exportTurn = 0
+let disposed = false
 const exportReason = computed(() => {
   if (listLoading.value || !exportSelection.value) return '请先成功加载筛选结果'
-  if (JSON.stringify(form) !== appliedForm) return '筛选有未应用的修改，请先按回车应用筛选'
-  if (!exportSelection.value.filters.from) return '请先选择并应用时间范围（需开始日期）'
   if (!exportSelection.value.count) return '没有符合筛选条件的会话'
-  if (exportSelection.value.count > 1000) return '一次最多下载 1000 个会话，请缩小日期范围'
+  if (exportSelection.value.count > 100000) return '一次最多生成 100000 个会话，请分次筛选导出'
   return ''
 })
 
@@ -235,19 +240,70 @@ const rowMenu = (item: SessionSummary) => [
 const copyKey = (key: string) => read(() => copyText(key, '浏览器不允许复制，请打开会话详情复制。'), 'Key 已复制。')
 
 // ── Filtered ZIP download ──────────────────────────────────────────────────
+const exportScope = (scope: Record<string, string>) => {
+  const names: Record<string, string> = { account: '账号', session: '会话', key: 'Key', organization: '组织', model: '模型', clientVersion: '版本', tag: '标签', from: '创建时间起（含）', to: '创建时间止（不含）', anonymous: '匿名' }
+  return Object.entries(scope).map(([name, value]) => `${names[name] ?? name}：${['from', 'to'].includes(name) ? formatTime(Number(value)) : value}`).join(' · ') || '未筛选：全部会话日志'
+}
+async function recoverExports() {
+  const turn = exportTurn
+  const result = await request<{ items: SessionLogExport[] }>('/api/v1/session-logs/export')
+  if (disposed || turn !== exportTurn) return
+  exportJobs.value = result.items
+  if (!exportJob.value || !result.items.some(job => job.id === exportJob.value!.id)) exportJob.value = result.items[0] ?? null
+  clearTimeout(exportTimer)
+  if (exportJob.value?.state === 'preparing') exportTimer = setTimeout(() => { void checkExport() }, 1500)
+}
+function selectExport(job: SessionLogExport) {
+  exportTurn++
+  clearTimeout(exportTimer)
+  exportJob.value = job
+  void checkExport()
+}
+async function checkExport() {
+  if (!exportJob.value || disposed) return
+  const id = exportJob.value.id, turn = exportTurn
+  await withLock('export-status', () => runAction(async () => {
+    const current = await request<SessionLogExport>(sessionExportPath(id))
+    if (disposed || turn !== exportTurn || exportJob.value?.id !== id) return
+    exportJob.value = current
+    exportJobs.value = exportJobs.value.map(job => job.id === current.id ? current : job)
+    if (current.state === 'preparing') exportTimer = setTimeout(() => { void checkExport() }, 1500)
+    if (current.state === 'failed') notify(current.error || '导出生成失败，请刷新后重试。', 'error')
+  }, { onError: (_message, error) => {
+    if (error instanceof ApiError && error.status === 410) {
+      exportJob.value = null
+      void recoverExports().catch(() => {})
+    }
+  } }))
+}
+async function clearExport() {
+  if (!exportJob.value) return
+  const id = exportJob.value.id
+  exportTurn++
+  clearTimeout(exportTimer)
+  await withLock('export-clear', () => runAction(async () => {
+    await request(sessionExportPath(id), undefined, 'DELETE')
+    exportJob.value = null
+    await recoverExports()
+  }))
+}
 async function exportZip() {
-  if (exportReason.value) return notify(exportReason.value, 'error')
+  if (exportReason.value || (exportJob.value && exportJob.value.state !== 'failed')) return notify(exportReason.value || '请先清除上次的导出任务。', 'error')
   const selection = exportSelection.value!
   await withLock('export', async () => {
     if (!(await confirmAction({
-      title: '下载筛选结果 ZIP？', ok: '下载 ZIP', danger: false,
+      title: selection.labels.length ? '下载筛选结果 ZIP？' : '下载全部会话日志 ZIP？', ok: '生成 ZIP', danger: false,
       text: `下载当前已生效筛选匹配的全部 ${selection.count} 个会话（包含所有页，不限于本页或勾选项），每个会话一个 JSON 文件。`,
-      items: selection.labels,
-      note: '原文未脱敏，可能含文件内容、命令输出与密钥。请妥善保管；每个会话的下载都会写入操作记录。ZIP 最大 512 MiB。',
+      items: selection.labels.length ? selection.labels : ['未筛选：全部会话日志'],
+      note: '使用列表已生效的条件，未应用的修改不包含在内。原文未脱敏，可能含文件内容、命令输出与密钥；每个会话均写操作记录。后台生成完整文件后提供下载；大范围会生成多个独立 ZIP，需下载全部卷。',
     }))) return
     if (selection !== exportSelection.value || exportReason.value) return notify('筛选或列表已变化，请重新核对后下载。', 'error')
-    await runAction(() => downloadSessionLogZip(selection.filters, selection.count), {
-      success: 'ZIP 已下载，每个会话均已记录下载操作。',
+    await runAction(async () => {
+      exportJob.value = await downloadSessionLogZip(selection.filters, selection.count)
+      exportTurn++
+      exportJobs.value = [exportJob.value, ...exportJobs.value.filter(job => job.id !== exportJob.value!.id && job.state !== 'failed' && job.expiresAt > Date.now())]
+      await checkExport()
+    }, {
       onError: (_message, error) => {
         // A changed count must be shown and confirmed again, never retried automatically.
         if (error instanceof ApiError && error.status === 409) void loadList().catch(() => {})
@@ -453,8 +509,13 @@ useRefresh(refresh)
 onMounted(() => {
   document.addEventListener('keydown', onKey)
   void follow()
+  void read(recoverExports)
 })
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey)
+  disposed = true
+  clearTimeout(exportTimer)
+})
 
 const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报的账号 ID，未核验；名称按此 ID 查得' : undefined)
 </script>
@@ -552,13 +613,32 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
               </div>
               <span class="d-flex flex-wrap align-items-center gap-2">
                 <span v-if="exportReason" class="text-secondary small">{{ exportReason }}</span>
-                <ElButton type="primary" class="log-export" :loading="rowBusy.has('export')" :disabled="!!exportReason" :title="exportReason || '下载筛选结果的所有页，每个会话一个 JSON'" @click="exportZip">下载筛选结果 ZIP</ElButton>
+                <ElButton type="primary" class="log-export" :loading="rowBusy.has('export')" :disabled="!!exportReason || (!!exportJob && exportJob.state !== 'failed')" :title="exportReason || '下载当前列表条件的所有页，每个会话一个 JSON'" @click="exportZip">{{ chips.length ? '下载筛选结果 ZIP' : '下载全部日志 ZIP' }}</ElButton>
                 <template v-if="selected.size">
                   <span class="text-secondary">已选 {{ selected.size }} 个</span>
                   <ElButton type="danger" plain size="small" :loading="rowBusy.has('bulk')" @click="removeSelected">删除所选</ElButton>
                 </template>
                 <RowActions name="会话日志" compact :busy="rowBusy.has('range')" :more="[{ label: '按日期删除…', danger: true, run: () => void removeRange() }]" />
               </span>
+            </div>
+            <div v-if="unappliedFilters" class="card-body py-2 text-warning">筛选有未应用的修改；列表和下载仍使用已生效的条件，按回车可应用修改。</div>
+            <div class="card-body py-2">
+              <ElButton class="log-export-recover" @click="() => read(recoverExports)">找回我的导出任务</ElButton>
+              <ElButton v-for="job in exportJobs.filter(item => item.id !== exportJob?.id)" :key="job.id" @click="selectExport(job)">查看任务：{{ exportScope(job.scope) }}</ElButton>
+            </div>
+            <div v-if="exportJob" class="card-body border-bottom py-3" aria-label="ZIP 导出任务" aria-live="polite">
+              <p class="fw-medium">本任务原始范围：{{ exportScope(exportJob.scope) }}（{{ exportJob.total }} 个会话；不随当前筛选变化）</p>
+              <p v-if="exportJob.state === 'preparing'">正在生成完整 ZIP：{{ exportJob.completed }} / {{ exportJob.total }} 个会话。可继续查看列表；网络错误后可刷新任务状态，无需重新生成。</p>
+              <p v-else-if="exportJob.state === 'failed'" role="alert">{{ exportJob.error }}</p>
+              <template v-else>
+                <p>已生成 {{ exportJob.total }} 个会话，共 {{ exportJob.parts.length }} 卷。每卷是独立 ZIP，请下载全部卷；浏览器完成下载后才算成功，中断可重试同一链接。有效至 {{ time(exportJob.expiresAt) }}。</p>
+                <div v-for="part in exportJob.parts" :key="part.number" class="mb-2">
+                  <a class="btn btn-primary" :href="sessionExportPath(exportJob.id) + '/' + part.number" :download="part.filename">{{ exportJob.parts.length === 1 ? '下载 ZIP' : `下载第 ${part.number} 卷` }}（{{ part.count }} 个会话 · {{ sizeText(part.bytes) }}）</a>
+                  <small class="d-block text-secondary text-break">SHA-256：{{ part.sha256 }}</small>
+                </div>
+              </template>
+              <ElButton :loading="rowBusy.has('export-status')" @click="checkExport">刷新导出状态</ElButton>
+              <ElButton :loading="rowBusy.has('export-clear')" @click="clearExport">{{ exportJob.state === 'preparing' ? '取消生成' : '清除临时导出' }}</ElButton>
             </div>
             </template>
                 <ElTableColumn width="48">

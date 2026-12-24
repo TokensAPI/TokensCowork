@@ -1,7 +1,8 @@
 import { crc32 } from 'node:zlib'
 
-export const MAX_ZIP_ENTRIES = 1000
-export const MAX_ZIP_BYTES = 512 * 1024 * 1024
+export const MAX_ZIP_ENTRIES = 60000
+// ZIP32 字段的边界；控制台会提前生成独立小卷，避免整批 512 MiB 中途断流。
+export const MAX_ZIP_BYTES = 0xffffffff - 1024 * 1024
 
 /** 连接取消只终止迭代；传输中真正的读取/审计错误仍使响应失败。 */
 export function sessionLogZipStream(files) {
@@ -27,10 +28,10 @@ export function sessionLogZipStream(files) {
 /** ZIP32 流式 DEFLATE：正文随背压压缩，只保留有界中央目录；取消会销毁上游迭代器。 */
 export async function* sessionLogZip(files, { maxBytes = MAX_ZIP_BYTES } = {}) {
   const directory = []
-  let offset = 0, rawBytes = 0
+  let offset = 0
   function bytes(chunk) {
     offset += chunk.length
-    if (offset > maxBytes) throw new Error('导出超过 512 MiB，请缩小日期范围后重试')
+    if (offset > maxBytes) throw new Error('ZIP 超过 ZIP32 大小边界，请使用分卷导出')
     return chunk
   }
   for await (const { name, chunks } of files) {
@@ -52,8 +53,7 @@ export async function* sessionLogZip(files, { maxBytes = MAX_ZIP_BYTES } = {}) {
     async function* measured() {
       for await (const chunk of chunks) {
         const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
-        rawBytes += buffer.length
-        if (rawBytes > maxBytes) throw new Error('导出原文超过 512 MiB，请缩小日期范围后重试')
+        if (size + buffer.length > maxBytes) throw new Error('单个会话超过 ZIP32 大小边界，无法生成完整 ZIP')
         size += buffer.length
         checksum = crc32(buffer, checksum)
         yield buffer
