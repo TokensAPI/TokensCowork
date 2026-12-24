@@ -157,9 +157,12 @@ async function main() {
     case 'check':
       await stage()
       install(stageRoot, product)
-      run('pnpm', ['run', 'build', '--profile', 'local'], { cwd: stageRoot })
+      // Avoid overlapping the two memory-intensive aggregate typechecks on Actions.
+      run('pnpm', ['run', 'build', '--profile', 'local', ...(process.env.GITHUB_ACTIONS === 'true' ? ['--serial'] : [])], { cwd: stageRoot })
       marketChecks(stageRoot, product)
-      run('pnpm', ['exec', 'vitest', 'run', 'apps/desktop/tests/builtin-plugins.spec.ts',
+      // Keep desktop integration tests isolated. Windows DNS on the DIRECT proxy
+      // probe can take longer than Vitest's default five-second test timeout.
+      run('pnpm', ['exec', 'vitest', 'run', '--no-file-parallelism', '--testTimeout=30000', 'apps/desktop/tests/builtin-plugins.spec.ts',
         'packages/boot/app-boot/tests/tokenscowork-builtin-override.spec.ts',
         ...PRODUCT_SPECS], { cwd: stageRoot })
       return

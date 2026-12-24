@@ -1,18 +1,45 @@
 {
-  "comment": "插件真实宿主回归门禁（J1，0.7.x plugin-host-contracts.json 的后继）：内置插件按 product.json 的 pin；市场插件按本机同级检出的分支（适配 DSH 0.2.3 的在 next/dsh-0.2.3）。没有对应脚本的插件必须在 exempt 里写明原因。",
+  "comment": "桌面回归使用 product.json 的内置插件提交和 market 列表的固定提交。manifestOnly 只适用于缺少 check:host 的插件，仍须通过宿主版本检查和功能回归。",
+  "incompatible": {
+    "tokens-progressive-tools": "0.2.8（575a073）依赖 rc.3 已移除的 renderToolsSdk、renderToolsSdkPy 和 tools.schemas。未内置，恢复支持前需修复插件入口并重新验证。"
+  },
   "exempt": {
     "contracts": {
       "dsh-tokensapi-ui": "品牌 / 主题插件，无 agent 会话；只注册 slots、样式与 RPC 通道，由插件仓库自己的用例与网页冒烟（品牌、技能通道）验收",
-      "tokens-loop-guard": "纯工具调用护栏，无 check:host；真实宿主行为由 T0126 无头宿主探针验收（第 3、5 次提醒，第 8 次起阻断）"
+      "tokens-loop-guard": "工具调用护栏没有 check:host 脚本，功能回归运行插件的 Vitest 单测。"
     },
-    "cases": {
-      "tokens-loop-guard": "只有 vitest 单测（npm test 即单测）"
-    }
+    "cases": {}
   },
   "market": [
-    { "id": "tokens-connect", "package": "@tokensapi/dsh-connect", "local": "../tokens_DshConnect_code" },
-    { "id": "tokens-meeting-transcription", "package": "@tokensapi/dsh-meeting-transcription", "local": "../tokens_DshMeetingTranscription_code" },
-    { "id": "tokens-plugin-check", "package": "@tokensapi/dsh-plugin-check", "local": "../tokens_DshPluginCheck_code" },
-    { "id": "tokens-progressive-tools", "package": "@tokensapi/dsh-progressive-tools", "local": "../tokens_DshProgressiveTools_code" }
+    {
+      "id": "tokens-connect", "package": "@tokensapi/dsh-connect", "local": "../tokens_DshConnect_code",
+      "repository": "TokensAPI/tokens_DshConnect_code", "commit": "b5c6c0bc00f81ceb1c4b4431e2e4966774488875"
+    },
+    {
+      "id": "tokens-meeting-transcription", "package": "@tokensapi/dsh-meeting-transcription", "local": "../tokens_DshMeetingTranscription_code",
+      "repository": "sobermh/tokens_DshMeetingTranscription_code", "commit": "5a25995a5479adfe0d9c126aa796dee341efced7"
+    },
+    {
+      "id": "tokens-plugin-check", "package": "@tokensapi/dsh-plugin-check", "local": "../tokens_DshPluginCheck_code",
+      "repository": "TokensAPI/tokens_DshPluginCheck_code", "commit": "38ff938e2eb4fe76e39e2971bf414a0e40402e53"
+    },
+    {
+      "id": "tokens-runzhou-report", "package": "@tokensapi/dsh-runzhou-report", "local": "../tokens_DshRunZhouReport_code",
+      "repository": "TokensAPI/tokens_DshRunZhouReport_code", "commit": "308d0ba1c6168b4414058b8348eb8495c46de87d"
+    },
+    {
+      "id": "tokens-flight-booking", "package": "@tokensapi/dsh-flight-booking", "local": "../tokens_DshFlightBooking_code",
+      "repository": "sobermh/tokens_DshFlightBooking_code", "commit": "f65b7587d52024bac053c60def59831862aad03a"
+    },
+    {
+      "id": "tokens-media-gen", "package": "@tokensapi/dsh-media-gen", "local": "../tokens_DshMediaGen_code",
+      "repository": "TokensAPI/tokens_DshMediaGen_code", "commit": "5e019debc9996cd2ec3d61658454750bb93fc837",
+      "manifestOnly": true
+    },
+    {
+      "id": "tokens-dark-image-edit", "package": "@tokensapi/dsh-dark-image-edit", "local": "../tokens_DshDarkImageEdit",
+      "repository": "TokensAPI/tokens_DshDarkImageEdit", "commit": "e4bf5841c733f02d521f4dbf5e42d372745fdbd7",
+      "manifestOnly": true
+    }
   ]
 }

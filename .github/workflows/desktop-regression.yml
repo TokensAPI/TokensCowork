@@ -1,0 +1,69 @@
+name: 检查 · 桌面与插件
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/desktop-regression.yml'
+      - '.github/workflows/release-desktop.yml'
+      - 'build/**'
+      - 'deepseek-harness'
+      - 'plugins/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - 'docs/upstream-differences.html'
+      - 'product.json'
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      RELEASE_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+      COREPACK_ENABLE_PROJECT_SPEC: '0'
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: deepseek-harness/package.json
+      - name: 检查 · 构建脚本、Windows 卸载、发布说明与架构页
+        run: |
+          node --test --test-concurrency=1 "build/**/*.test.mjs" scripts/uninstall-windows.test.mjs scripts/validate-release-notes.test.mjs scripts/release-notes-display.test.mjs
+          node build/pipeline/upstream-differences.mjs --check
+          node build/build.mjs doctor
+      - name: 检查 · 装配宿主、市场类型与行为、桌面产品用例
+        id: desktop
+        run: node build/build.mjs check
+      - name: 检查 · 内置插件宿主契约
+        run: node build/pipeline/plugin-gate.mjs contracts --pinned --kind builtin
+      - name: 检查 · 内置插件功能
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        run: node build/pipeline/plugin-gate.mjs cases --pinned --kind builtin
+      - name: 准备 · 只读获取市场插件固定提交
+        id: sources
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: node build/pipeline/plugin-gate.mjs fetch
+      - name: 检查 · 市场插件宿主契约
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: node build/pipeline/plugin-gate.mjs contracts --pinned --kind market
+      - name: 检查 · 市场插件功能
+        if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
+        run: node build/pipeline/plugin-gate.mjs cases --pinned --kind market

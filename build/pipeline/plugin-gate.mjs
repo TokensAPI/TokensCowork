@@ -1,25 +1,31 @@
 #!/usr/bin/env node
 /* ====================================================================
- * 插件真实宿主回归门禁（0.7.x 的 product:host-contracts + test:plugins，搬到 0.8 / DSH 0.2.3）
- * 发版前每个内置插件和市场插件在装配好的真实宿主上跑契约用例（check:host）与功能回归（test:cases），
- * 防止「连接中心坏了四个版本」重演（T0047 / J1）。
+ * 桌面插件真实宿主回归。CI 先 fetch，再分别运行 contracts 和 cases --pinned。
  *
  *   node build/pipeline/plugin-gate.mjs contracts [--only id,...] [--kind builtin|market] [--plan]   各插件 npm run check:host
  *   node build/pipeline/plugin-gate.mjs cases     [--only id,...] [--plan]   各内置插件 npm run test:cases（或 test）
  *   node build/pipeline/plugin-gate.mjs host-root                            只生成宿主根并打印路径
  *
  * 宿主 = 先 `node build/build.mjs check`（或 dev-desktop.ps1）构建好的 staging（.build/official）。插件的宿主用例按
- * 0.7.x 的布局找宿主：DSH_HOST_ROOT/node_modules/@deepseek-ai/<包>。这里生成 .build/official-host：package.json +
+ * DSH_HOST_ROOT/node_modules/@deepseek-ai/<包>。每轮单独生成宿主目录：package.json +
  * node_modules/@deepseek-ai/* 逐个 junction 到 staging 工作区的包（依赖随各包自己的 node_modules 解析），
  * dsh 命令行即 staging 的 apps/cli。插件源码按 product.json 的 pin（内置）或 plugin-gate.json 列的仓库（市场）
- * 只读导出到 .build/plugin-gate/run-*，在那里安装依赖、跑用例；一次一个插件，--test-concurrency=1。
+ * 只读导出到独立目录，在那里安装依赖并逐个执行。报告保存在 .build/plugin-gate/。
  * 没有 check:host 的内置插件必须在 plugin-gate.json 的 exempt 里写明原因。
  * ==================================================================== */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { replaceOnce } from './anchors.mjs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { readProduct, root, stageDir } from './paths.mjs'
+import { createRequire } from 'node:module'
+import { prepareModelFixture } from './model-contract-fixture.mjs'
+import { prepareSearchFixture } from './search-contract-fixture.mjs'
+import { prepareSessionLogFixture, prepareWindowsHelper } from './session-log-contract-fixture.mjs'
+import { prepareFixture as prepareMeetingFixture } from './meeting-contract-fixture.mjs'
+import { prepareFixture as prepareReportFixture } from './report-contract-fixture.mjs'
 
 const CONFIG = join(root, 'build', 'pipeline', 'plugin-gate.json')
 export const HOST_ROOT = resolve(root, '.build', 'official-host')
@@ -31,9 +37,14 @@ export function outputTail(output, lines = 30) {
 }
 
 function sh(command, args, cwd, env = process.env) {
-  // Windows 的 npm / corepack 是 cmd shim；参数由本脚本生成，不拼接外部输入。
-  const shell = process.platform === 'win32' && ['npm', 'corepack', 'pnpm'].includes(command)
-  const result = spawnSync(command, args, { cwd, env, stdio: 'pipe', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, shell, timeout: 30 * 60_000 })
+  // Windows package managers are cmd shims. Only fixed script names and flags
+  // are accepted. Paths and Git arguments are passed directly, without cmd.
+  if (process.platform === 'win32' && ['npm', 'corepack', 'pnpm'].includes(command)) {
+    if (args.some(arg => !/^[a-zA-Z0-9@+:=._-]+$/u.test(arg))) throw new Error('Unexpected package manager argument')
+    args = ['/d', '/c', command, ...args]
+    command = 'cmd.exe'
+  }
+  const result = spawnSync(command, args, { cwd, env, stdio: 'pipe', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60_000 })
   return { ...result, output: `${result.stdout ?? ''}\n${result.stderr ?? ''}` }
 }
 
@@ -47,6 +58,7 @@ export function installCommand(directory, manifest) {
   if (existsSync(join(directory, 'package-lock.json'))) return ['npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund']]
   if (existsSync(join(directory, 'pnpm-lock.yaml'))) {
     const manager = manifest.packageManager?.startsWith('pnpm@') ? manifest.packageManager : 'pnpm@11.28.5'
+    if (!/^pnpm@\d+\.\d+\.\d+(?:\+sha\d+\.[a-f0-9]+)?$/u.test(manager)) throw new Error('Invalid pnpm version')
     return ['corepack', [manager, 'install', '--frozen-lockfile', '--ignore-scripts']]
   }
   return ['npm', ['install', '--ignore-scripts', '--no-package-lock', '--no-audit', '--no-fund']]
@@ -117,13 +129,34 @@ function git(args, cwd = root) {
 /** 只读 Git 对象导出固定源码，不碰插件工作树。 */
 function snapshot(source, commit, target) {
   mkdirSync(dirname(target), { recursive: true })
-  must(sh('git', ['clone', '--shared', '--no-checkout', source, target], root), 'git clone')
+  must(sh('git', ['clone', '--shared', '--no-checkout', '--config', 'core.autocrlf=false', source, target], root), 'git clone')
   if (git(['cat-file', '-e', `${commit}^{commit}`], target).status !== 0) must(sh('git', ['fetch', '--no-tags', 'origin', commit], target), 'git fetch')
   must(sh('git', [...process.platform === 'win32' ? ['-c', 'core.symlinks=false'] : [], 'checkout', '--detach', commit], target), 'git checkout')
 }
 
-/** 市场插件：本机同级检出的指定分支（默认远端默认分支）最新提交。 */
-function marketSource(entry) {
+// CI only authenticates this fetch step. Never run package scripts with a release token.
+export function pinnedSource({ id, repository, commit }) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/u.test(id) || typeof repository !== 'string' || !/^(TokensAPI|sobermh)\/[\w-]+$/u.test(repository) || typeof commit !== 'string' || !/^[a-f0-9]{40}$/u.test(commit)) {
+    throw new Error(`invalid plugin pin: ${id}`)
+  }
+  return { source: join(root, '.build', 'plugin-sources', id), origin: repository, commit }
+}
+
+function fetchSource(entry) {
+  const { source, origin, commit } = pinnedSource(entry)
+  mkdirSync(source, { recursive: true })
+  must(sh('git', ['init', '--bare', '--quiet'], source), 'git init')
+  if (git(['cat-file', '-e', `${commit}^{commit}`], source).status !== 0) {
+    const credentials = process.env.GH_TOKEN ? ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] : []
+    must(sh('git', [...credentials, 'fetch', '--no-tags', '--depth=1', `https://github.com/${origin}.git`, commit], source), origin)
+  }
+  must(sh('git', ['update-ref', 'HEAD', commit], source), origin)
+  console.log(`plugin-gate: ${origin} @ ${commit}`)
+}
+
+/** Local development may still target sibling checkouts. Release checks never follow a branch. */
+function marketSource(entry, pinned) {
+  if (pinned) return pinnedSource(entry)
   const local = resolve(root, entry.local)
   if (!existsSync(join(local, '.git'))) throw new Error(`no local checkout at ${local}`)
   const branch = entry.branch ?? (() => {
@@ -134,21 +167,66 @@ function marketSource(entry) {
   return { source: local, commit, origin: `${entry.local} (${branch})` }
 }
 
-export function buildPlan({ product, config, mode, only, kind }) {
+export function buildPlan({ product, config, mode, only, kind, pinned = false }) {
   const plan = []
   for (const plugin of product.plugins.filter(item => item.officialBase === 'builtin')) {
     plan.push({ id: plugin.id, kind: 'builtin', source: join(root, plugin.path), commit: plugin.commit, package: plugin.package })
   }
-  if (mode === 'contracts') for (const entry of config.market ?? []) plan.push({ id: entry.id, kind: 'market', entry, package: entry.package })
-  return plan.filter(item => (only === undefined || only.has(item.id)) && (kind === undefined || item.kind === kind))
+  if (pinned || mode === 'contracts' || kind === 'market') {
+    for (const entry of config.market ?? []) plan.push({ id: entry.id, kind: 'market', entry, package: entry.package, commit: pinned ? entry.commit : undefined })
+  }
+  const selected = plan.filter(item => (only === undefined || only.has(item.id)) && (kind === undefined || item.kind === kind))
+  if (pinned) for (const item of selected) if (item.entry) pinnedSource(item.entry)
+  if (new Set(selected.map(item => item.id)).size !== selected.length) throw new Error('Duplicate plugin id in plan')
+  if (only) for (const id of only) if (!selected.some(item => item.id === id)) throw new Error('Unknown plugin in plan: ' + id)
+  return selected
+}
+
+export function pluginEnvironment(base) {
+  return Object.fromEntries(Object.entries(base).filter(([key]) =>
+    !/(?:^|_)(?:TOKEN|API_KEY|PASSWORD|SECRET|PRIVATE_KEY)$|^(?:GIT_ASKPASS|GIT_CONFIG_(?:COUNT|KEY_\d+|VALUE_\d+)|GITHUB_(?:ENV|PATH|OUTPUT|STEP_SUMMARY|STATE))$/iu.test(key)))
+}
+
+export function ciSummary(mode, results, incompatible = {}) {
+  const lines = [`### 插件检查 · ${mode}`, '', '| 插件 | 固定提交 | 结果 |', '| --- | --- | --- |']
+  for (const item of results) {
+    const detail = item.caseId ?? item.reason
+    lines.push(`| ${item.id} | ${item.commit?.slice(0, 12) ?? '-'} | ${item.status}${detail ? ' · ' + detail : ''} |`)
+  }
+  for (const [id, reason] of Object.entries(incompatible)) lines.push('', `未纳入支持范围 · ${id} — ${reason}`)
+  return lines.join('\n') + '\n'
+}
+
+async function prepareMarket(context) {
+  const { id, directory, env, stage, mode } = context
+  if (id === 'tokens-meeting-transcription' || id === 'tokens-plugin-check') await prepareMeetingFixture(context)
+  if (id === 'tokens-flight-booking') prepareWindowsHelper(directory, stage, id)
+  if (id === 'tokens-dark-image-edit' && mode === 'cases') {
+    // The plugin accepts an unpacked app directory. Use the exact SDK and
+    // schema runtime built by this job instead of a local macOS installation.
+    env.TOKENSCOWORK_APP_ASAR = context.hostRoot
+    symlinkSync(join(stage, 'node_modules/zod'), join(context.hostRoot, 'node_modules/zod'),
+      process.platform === 'win32' ? 'junction' : 'dir')
+  }
+  if (id === 'tokens-connect' && mode === 'cases') {
+    // Run the original suite serially and allow the live host to finish booting.
+    const file = join(directory, 'package.json')
+    writeFileSync(file, replaceOnce(readFileSync(file, 'utf8'), '--test-timeout=30000',
+      '--test-concurrency=1 --test-timeout=180000', id))
+  }
+  if (id === 'tokens-runzhou-report') await prepareReportFixture(context)
+  if (mode === 'cases' && ['tokens-connect', 'tokens-dark-image-edit'].includes(id) && env.GITHUB_ACTIONS === 'true') {
+    must(sh(process.execPath, ['node_modules/playwright/cli.js', 'install', 'chromium'], directory, env), id + ' Chromium')
+  }
 }
 
 export function parseOptions(args) {
   const [mode, ...rest] = args
-  if (!['contracts', 'cases', 'host-root'].includes(mode)) throw new Error('Usage: plugin-gate.mjs contracts|cases|host-root [--only id,...] [--kind builtin|market] [--plan]')
+  if (!['contracts', 'cases', 'fetch', 'host-root'].includes(mode)) throw new Error('Usage: plugin-gate.mjs contracts|cases|fetch|host-root [--pinned] [--only id,...] [--kind builtin|market] [--plan]')
   const options = { mode, plan: false, only: undefined, kind: undefined }
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--plan') options.plan = true
+    else if (rest[i] === '--pinned') options.pinned = true
     else if (rest[i] === '--only' && rest[i + 1]) options.only = new Set(rest[++i].split(',').map(item => item.trim()).filter(Boolean))
     else if (rest[i] === '--kind' && ['builtin', 'market'].includes(rest[i + 1])) options.kind = rest[++i]
     else throw new Error(`unknown option ${rest[i]}`)
@@ -173,32 +251,59 @@ export async function main(args = process.argv.slice(2)) {
     return
   }
   const config = JSON.parse(readFileSync(CONFIG, 'utf8'))
-  const plan = buildPlan({ product, config, mode: options.mode, only: options.only, kind: options.kind })
+  if (options.mode === 'fetch') {
+    if (args.length !== 1 || !config.market?.length) throw new Error('fetch requires a configured market list and no options')
+    for (const entry of config.market) fetchSource(entry)
+    return
+  }
+  const plan = buildPlan({ product, config, ...options })
+  if (!plan.length) throw new Error('No matching plugins for regression')
   if (options.plan) {
     console.log(JSON.stringify({ hostRoot: HOST_ROOT, mode: options.mode, plan: plan.map(({ id, kind, commit, entry }) => ({ id, kind, commit: commit ?? entry?.branch ?? 'default branch' })) }, undefined, 2))
     return
   }
-  const host = buildHostRoot(stage)
-  console.log(`plugin-gate: ${options.mode} on DSH ${host.version} (${HOST_ROOT})`)
   const generated = join(root, '.build', 'plugin-gate')
   mkdirSync(generated, { recursive: true })
   const runRoot = mkdtempSync(join(generated, `${options.mode}-`))
+  const host = buildHostRoot(stage, join(runRoot, 'host'))
+  console.log(`plugin-gate: ${options.mode} on DSH ${host.version} (${host.target})`)
   const temporary = join(runRoot, 'tmp')
   mkdirSync(temporary)
   const results = []
-  const report = () => writeFileSync(join(runRoot, 'report.json'), `${JSON.stringify({ mode: options.mode, hostRoot: HOST_ROOT, dsh: host.version, results }, undefined, 2)}\n`)
+  const report = () => writeFileSync(join(runRoot, 'report.json'), `${JSON.stringify({ mode: options.mode, hostRoot: host.target, dsh: host.version, results }, undefined, 2)}\n`)
   for (const item of plan) {
     const result = { id: item.id, kind: item.kind, status: 'not-run' }
+    let scratch
     results.push(result)
     try {
-      const resolved = item.kind === 'market' ? marketSource(item.entry) : { source: item.source, commit: item.commit, origin: item.source }
+      const resolved = item.kind === 'market' ? marketSource(item.entry, options.pinned) : { source: item.source, commit: item.commit, origin: item.source }
       Object.assign(result, { commit: resolved.commit, origin: resolved.origin })
-      const directory = join(runRoot, item.kind, item.id)
+      // esbuild searches parent directories for Yarn PnP. A developer's root
+      // .pnp.cjs must not override the plugin's own installed dependencies.
+      const outsidePnp = existsSync(join(root, '.pnp.cjs')) && ['tokens-connect', 'tokens-dark-image-edit', 'tokens-runzhou-report'].includes(item.id)
+      // The workspace menu in Connect truncates labels at 60 characters.
+      if (outsidePnp || item.id === 'tokens-connect') scratch = mkdtempSync(join(tmpdir(), 'tcw-plugin-'))
+      const directory = join(scratch ?? runRoot, item.kind, item.id)
       snapshot(resolved.source, resolved.commit, directory)
       const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))
       if (manifest.name !== item.package) throw new Error(`package name ${manifest.name} differs from ${item.package}`)
+      if (item.kind === 'builtin' && host.version === '0.3.0-rc.3') {
+        if (item.id === 'tokens-model-manager') await prepareModelFixture(directory, stage)
+        if (item.id === 'tokens-dsh-web-search') await prepareSearchFixture(directory, stage)
+        if (item.id === 'tokens-session-log') prepareSessionLogFixture(directory, stage)
+      }
+      if (item.kind === 'market') {
+        const { evaluatePluginCompatibility } = createRequire(import.meta.url)(join(stage, 'packages/boot/app-boot/src/plugin-compatibility.ts'))
+        const issue = evaluatePluginCompatibility(manifest, {}, host.version)
+        if (issue) throw new Error(`DSH ${host.version} rejects ${JSON.stringify(issue.requirements)}`)
+      }
       const script = options.mode === 'contracts' ? (manifest.scripts?.['check:host'] ? 'check:host' : undefined) : testScript(manifest)
       if (script === undefined) {
+        if (options.mode === 'contracts' && item.entry?.manifestOnly && manifest.engines?.dsh) {
+          Object.assign(result, { status: 'manifest-only', reason: 'No check:host script. DSH accepted the declared version range.' })
+          report()
+          continue
+        }
         const reason = config.exempt?.[options.mode]?.[item.id]
         if (!reason) throw new Error(`no ${options.mode === 'contracts' ? 'check:host' : 'test:cases / test'} script and not exempt (build/pipeline/plugin-gate.json)`)
         Object.assign(result, { status: 'exempt', reason })
@@ -206,27 +311,37 @@ export async function main(args = process.argv.slice(2)) {
         continue
       }
       console.log(`\n==> ${item.id} (${item.kind}) ${resolved.commit.slice(0, 7)}: npm run ${script}`)
+      const temp = scratch ? join(scratch, 'tmp') : temporary
       const env = withGitBash({
-        ...process.env, COREPACK_ENABLE_PROJECT_SPEC: '0', TEMP: temporary, TMP: temporary, TMPDIR: temporary,
+        ...pluginEnvironment(process.env), COREPACK_ENABLE_PROJECT_SPEC: '0', TEMP: temp, TMP: temp, TMPDIR: temp,
+        DSH_HOME: join(temp, item.id, 'home'), DSH_TELEMETRY_DISABLED: '1',
         // 插件的 test:cases 读 TOKENS_HOST_ROOT，check:host 读 DSH_HOST_ROOT；同一个宿主根。
-        DSH_HOST_ROOT: HOST_ROOT, TOKENS_HOST_ROOT: HOST_ROOT,
+        DSH_HOST_ROOT: host.target, TOKENS_HOST_ROOT: host.target,
         TOKENS_HARNESS_ROOT: stage, DSH_RUNTIME_ROOT: join(stage, 'apps', 'cli'),
       })
+      mkdirSync(env.DSH_HOME, { recursive: true })
       const [command, installArgs] = installCommand(directory, manifest)
       must(sh(command, installArgs, directory, env), `${item.id} install`)
+      if (item.kind === 'market') await prepareMarket({ id: item.id, directory, stage, hostRoot: host.target, env, mode: options.mode })
       const run = sh('npm', ['run', script], directory, env)
       process.stdout.write(run.stdout ?? '')
       process.stderr.write(run.stderr ?? '')
       result.summary = summarize(run.output)
+      if (run.status !== 0) result.caseId = run.output.match(/(?:✖|FAIL)\s+([A-Z][A-Z0-9-]+-\d+)\b/u)?.[1]
       if (run.error || run.status !== 0) throw new Error(`${script} exited ${run.status ?? run.error?.code}${outputTail(run.output, 20)}`)
       result.status = 'passed'
     } catch (error) {
       result.status = 'failed'
       result.error = error.message
+      console.error(`[${item.id}] ${error.message}`)
+    } finally {
+      if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
     }
     report()
   }
   const failed = results.filter(item => item.status === 'failed')
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+    ciSummary(options.mode, results, options.kind === 'builtin' ? {} : config.incompatible))
   console.log(`\nplugin-gate ${options.mode}: ${results.length} plugins, ${results.filter(r => r.status === 'passed').length} passed, `
     + `${results.filter(r => r.status === 'exempt').length} exempt, ${failed.length} failed. Report: ${join(runRoot, 'report.json')}`)
   for (const item of results) console.log(`  ${item.id}: ${item.status}${item.error ? ` — ${item.error.split('\n')[0]}` : ''}`)

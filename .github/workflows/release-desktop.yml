@@ -122,9 +122,16 @@ jobs:
           echo "build_version=${build_version}" >> "$GITHUB_OUTPUT"
           echo "Rehearsal ${build_version} on $(node -p "require('./product.json').harness.tag")"
 
+  regression:
+    name: 检查 · 桌面市场与插件回归
+    needs: metadata
+    uses: ./.github/workflows/desktop-regression.yml
+    secrets:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+
   package:
     name: ${{ matrix.name }}
-    needs: metadata
+    needs: [metadata, regression]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     strategy:
@@ -528,7 +535,7 @@ jobs:
   summary:
     name: 报告 · 演练结果
     if: always()
-    needs: [metadata, package, release]
+    needs: [metadata, regression, package, release]
     runs-on: ubuntu-24.04
     steps:
       - name: 报告 · 汇总
@@ -540,6 +547,7 @@ jobs:
             echo '| Item | Result |'
             echo '| --- | --- |'
             echo '| Version + overlay doctor | `${{ needs.metadata.result }}` |'
+            echo '| Market, plugin contracts and functional checks | `${{ needs.regression.result }}` |'
             echo '| Packages (Windows unsigned, macOS signed + notarized), 0.7.x upgrade + first-start migration | `${{ needs.package.result }}` |'
             echo '| Release assets (per-target feeds, 0.7.x installer names, SHA256SUMS) | `${{ needs.release.result }}` |'
             echo
