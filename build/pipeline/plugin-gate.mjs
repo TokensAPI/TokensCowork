@@ -215,8 +215,9 @@ async function prepareMarket(context) {
       '--test-concurrency=1 --test-timeout=180000', id))
   }
   if (id === 'tokens-runzhou-report') await prepareReportFixture(context)
-  if (mode === 'cases' && ['tokens-connect', 'tokens-dark-image-edit'].includes(id) && env.GITHUB_ACTIONS === 'true') {
-    must(sh(process.execPath, ['node_modules/playwright/cli.js', 'install', 'chromium'], directory, env), id + ' Chromium')
+  if (mode === 'cases' && ['tokens-connect', 'tokens-dark-image-edit', 'tokens-flight-booking'].includes(id) && env.GITHUB_ACTIONS === 'true') {
+    const runner = id === 'tokens-flight-booking' ? 'playwright-core' : 'playwright'
+    must(sh(process.execPath, ['node_modules/' + runner + '/cli.js', 'install', 'chromium'], directory, env), id + ' Chromium')
   }
 }
 
@@ -282,7 +283,10 @@ export async function main(args = process.argv.slice(2)) {
       // .pnp.cjs must not override the plugin's own installed dependencies.
       const outsidePnp = existsSync(join(root, '.pnp.cjs')) && ['tokens-connect', 'tokens-dark-image-edit', 'tokens-runzhou-report'].includes(item.id)
       // The workspace menu in Connect truncates labels at 60 characters.
-      if (outsidePnp || item.id === 'tokens-connect') scratch = mkdtempSync(join(tmpdir(), 'tcw-plugin-'))
+      // Chromium puts its singleton socket under TMPDIR. The full checkout
+      // path can exceed the Linux UNIX-domain socket path limit.
+      const shortBrowserPath = process.platform === 'linux' && item.id === 'tokens-flight-booking'
+      if (outsidePnp || shortBrowserPath || item.id === 'tokens-connect') scratch = mkdtempSync(join(tmpdir(), 'tcw-plugin-'))
       const directory = join(scratch ?? runRoot, item.kind, item.id)
       snapshot(resolved.source, resolved.commit, directory)
       const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))

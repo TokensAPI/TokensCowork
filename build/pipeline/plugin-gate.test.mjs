@@ -80,6 +80,7 @@ test('the release job requires the complete regression workflow before packaging
   assert.match(workflow, /persist-credentials: false/u)
   assert.match(workflow, /run: node build\/build.mjs check/u)
   assert.match(workflow, /GH_TOKEN: [^\n]+\n +run: node build\/pipeline\/plugin-gate.mjs fetch/u)
+  assert.match(workflow, /apt-get install [^\n]*ffmpeg fonts-noto-cjk/u)
   assert.doesNotMatch(workflow, /continue-on-error|contents: write|gh release/u)
   for (const mode of ['contracts', 'cases']) for (const kind of ['builtin', 'market']) {
     assert.ok(workflow.includes('run: node build/pipeline/plugin-gate.mjs ' + mode + ' --pinned --kind ' + kind))

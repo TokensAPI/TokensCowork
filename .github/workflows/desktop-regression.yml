@@ -55,6 +55,13 @@ jobs:
       - name: 检查 · 内置插件功能
         if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
         run: node build/pipeline/plugin-gate.mjs cases --pinned --kind builtin
+      - name: 准备 · 录音转写工具和中文界面字体
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk
+          command -v ffmpeg
+          command -v ffprobe
+          fc-list :lang=zh | grep -F 'Noto Sans CJK'
       - name: 准备 · 只读获取市场插件固定提交
         id: sources
         if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
