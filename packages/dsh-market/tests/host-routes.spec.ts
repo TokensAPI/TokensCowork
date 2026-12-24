@@ -33,7 +33,7 @@ import {
 } from '../src/adapters/dshfind.js'
 import { MemoryMarketStateStore, type MarketStateStore } from '../src/catalog/state-store.js'
 import type { CatalogSourceManifest, LocalSourceRecord } from '../src/contracts/index.js'
-import { marketRoutes, registerMarketRoutes } from '../src/host/routes.js'
+import { marketRoutes, PRODUCT_SOURCE, registerMarketRoutes } from '../src/host/routes.js'
 import { apply, inject as marketInject } from '../src/index.js'
 import { restrictedHttpClient } from '../src/network/restricted-http.js'
 
@@ -886,13 +886,24 @@ describe('community market Host capability lifecycle', () => {
     })
     harness.dispose()
   })
-  it('keeps package routes fail-closed until the official manager is live and after it is disposed', async () => {
+  it('keeps package routes fail-closed until the official manager is live and after it is disposed', async ({ onTestFinished }) => {
+    // Exercise the real catalog path without depending on the public market or its current plugins.
+    const getJson = vi.spyOn(restrictedHttpClient, 'getJson').mockImplementation(async url => ({
+      finalUrl: url,
+      value: url === PRODUCT_SOURCE.manifestUrl ? PRODUCT_SOURCE.manifest : {
+        schemaVersion: '1.0.0', generatedAt: '2026-08-17T08:00:00Z', revision: 'fixture',
+        items: [], page: { total: 0 },
+      },
+    }))
+    onTestFinished(() => { getJson.mockRestore() })
     const harness = createHarness()
+    onTestFinished(() => { harness.dispose() })
     apply(harness.context as never)
     await new Promise<void>(resolve => setImmediate(resolve))
 
     await expect(harness.request(marketRoutes.installable)).resolves.toMatchObject({ status: 503 })
     await expect(harness.request(marketRoutes.installations)).resolves.toMatchObject({ status: 503 })
+    expect(getJson).not.toHaveBeenCalled()
     await expect(harness.request(marketRoutes.state)).resolves.toMatchObject({
       status: 200,
       body: { desktopActions: { openTerminal: false } },
@@ -906,11 +917,13 @@ describe('community market Host capability lifecycle', () => {
     harness.provide('profileContext', { name: 'web', dir: 'C:/fixture-profile' })
     harness.provide('pluginManager', { listBundles: vi.fn(async () => []), installBundle: vi.fn(), setBundleEnabled: vi.fn(), removeBundle: vi.fn() })
     await expect(harness.request(marketRoutes.installable)).resolves.toMatchObject({ status: 200 })
+    expect(getJson).toHaveBeenCalled()
+    getJson.mockClear()
 
     harness.remove('pluginManager')
     await expect(harness.request(marketRoutes.installable)).resolves.toMatchObject({ status: 503 })
     await expect(harness.request(marketRoutes.installations)).resolves.toMatchObject({ status: 503 })
 
-    harness.dispose()
+    expect(getJson).not.toHaveBeenCalled()
   })
 })
