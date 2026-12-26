@@ -1,10 +1,11 @@
 // scripts/dev-desktop.ps1 辅助脚本的用例：只用临时目录，不碰真实的 ~/.dsh、~/.tokenscowork 与 staging。
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { fingerprint, stamp, status, stampPath, syncMarket } from './dev-desktop.mjs'
+import { fingerprint, requiredOutputs, stamp, status, stampPath, syncMarket } from './dev-desktop.mjs'
 import { readProduct } from './paths.mjs'
 
 function file(path, text = 'x') {
@@ -22,6 +23,55 @@ function workspace(t) {
   return base
 }
 
+test('Windows launcher rejects a competing launch and a running Electron before checking build inputs', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const base = workspace(t)
+  file(join(base, 'product.json'), JSON.stringify(readProduct()))
+  file(join(base, readProduct().harness.path, 'package.json'), '{}')
+  file(join(base, 'scripts/dev-desktop.ps1'), readFileSync(new URL('../../scripts/dev-desktop.ps1', import.meta.url)))
+  // 仅在临时根目录运行，屏蔽构建和应用入口。模拟窗口不用真实进程。
+  file(join(base, 'probe.ps1'), String.raw`
+    param($StageName, $Case)
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    function node {
+      Write-Host 'STATUS-CALLED'
+      $global:LASTEXITCODE = 0
+      '{"needsStage":false,"needsInstall":false,"needsBuild":false,"needsMarket":false}'
+    }
+    function Get-CimInstance {
+      if ($Case -eq 'running') {
+        [pscustomobject]@{ ExecutablePath = "$env:TOKENSCOWORK_STAGE\electron.exe"; ProcessId = 12345678 }
+      }
+    }
+    function Get-Process { [pscustomobject]@{ Id = 12345678 } }
+    function Stop-Process { throw 'unexpected stop' }
+    & .\scripts\dev-desktop.ps1 -StageName $StageName -NoLaunch -Sandbox -Force
+    exit $LASTEXITCODE
+  `)
+  const name = 'official-guard-' + process.pid
+  const options = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass']
+  for (const mode of ['locked', 'running', 'idle']) {
+    const command = mode === 'locked' ? ['-Command', `
+      [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+      $lock = [Threading.Mutex]::new($true, 'Local\\TokensCowork.Dev.Stage.${name}')
+      try {
+        & powershell.exe ${options.join(' ')} -File probe.ps1 ${name} locked
+        exit $LASTEXITCODE
+      } finally { $lock.ReleaseMutex(); $lock.Dispose() }
+    `] : ['-File', 'probe.ps1', name, mode]
+    const result = spawnSync('powershell.exe', [...options, ...command], {
+      cwd: base, encoding: 'utf8', windowsHide: true, timeout: 30000,
+    })
+    assert.equal(result.status, mode === 'idle' ? 0 : 1, result.stderr + result.stdout)
+    if (mode === 'idle') assert.match(result.stdout, /已是最新，直接启动/u)
+    else {
+      assert.match(result.stdout, mode === 'locked' ? /正在启动或已在运行/u : /PID 12345678/u)
+      assert.doesNotMatch(result.stdout, /STATUS-CALLED/u)
+    }
+  }
+})
+
 test('the fingerprint follows staging inputs, not tests, notes or build output', t => {
   const base = workspace(t)
   const first = fingerprint(base)
@@ -29,6 +79,14 @@ test('the fingerprint follows staging inputs, not tests, notes or build output',
   file(join(base, 'build/modules/README.md'), 'notes')
   file(join(base, 'packages/dsh-market/lib/index.js'), 'built')
   file(join(base, 'packages/dsh-market/node_modules/x/index.js'), 'dep')
+  for (const path of [
+    'build/modules/differences-by-feature.json', 'build/modules/requirements.json',
+    'build/modules/desktop-capabilities.json', 'build/pipeline/upstream-differences-html.mjs',
+    'build/pipeline/desktop-capabilities.mjs', 'build/pipeline/plugin-gate.json',
+    'build/pipeline/plugin-gate.mjs', 'build/pipeline/session-log-contract-fixture.mjs',
+    'packages/dsh-market/tests/example.spec.ts', 'packages/dsh-market/tests/fixtures/sample.json',
+    'packages/dsh-market/docs/index.html', 'packages/dsh-market/vitest.config.ts',
+  ]) file(join(base, path))
   assert.equal(fingerprint(base), first)
   file(join(base, 'build/modules/brand/overlays.mjs'), 'export default [1]')
   assert.notEqual(fingerprint(base), first)
@@ -36,6 +94,16 @@ test('the fingerprint follows staging inputs, not tests, notes or build output',
   const third = fingerprint(base)
   file(join(base, 'product.json'), '{"a":1}')
   assert.notEqual(fingerprint(base), third)
+})
+
+test('delivery code, product assets and the stage engine remain core inputs', t => {
+  const base = workspace(t)
+  for (const path of ['build/modules/plugins/session-log-delivery.mjs',
+    'build/modules/session/assets/lib/index.js', 'build/pipeline/overlay-engine.mjs', 'build/pipeline/product-lock.patch']) {
+    const before = fingerprint(base, 'core')
+    file(join(base, path), 'changed')
+    assert.notEqual(fingerprint(base, 'core'), before, path)
+  }
 })
 
 test('status asks for a stage without staging or after inputs change, and the stamp sits beside the staging', t => {
@@ -55,6 +123,22 @@ test('status asks for a stage without staging or after inputs change, and the st
   assert.ok(!stamped.reasons.some(reason => /变化|装配记录/u.test(reason)), stamped.reasons.join('; '))
   file(join(base, 'build/pipeline/stage.mjs'), '// changed')
   assert.ok(status({ stage, product, base }).reasons.some(reason => /已变化/u.test(reason)))
+})
+
+test('missing market output alone does not request a desktop rebuild', t => {
+  const base = workspace(t)
+  const stage = join(base, '.build', 'official')
+  const product = readProduct()
+  const [main, host, server, client] = requiredOutputs(stage, product)
+  for (const path of [main, host, server]) file(path)
+  const partial = status({ stage, product, base })
+  assert.deepEqual(partial.missingOutputs, [client])
+  assert.equal(partial.onlyMarketMissing, true)
+  assert.equal(partial.needsBuild, false)
+  file(client)
+  assert.equal(status({ stage, product, base }).onlyMarketMissing, false)
+  rmSync(host)
+  assert.equal(status({ stage, product, base }).needsBuild, true)
 })
 
 test('the JSON handed to Windows PowerShell is ASCII-only and parses back to the same value', async () => {

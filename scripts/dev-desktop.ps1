@@ -7,13 +7,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Build     # 不重新装配，只重新构建（在 staging 里直接改了源码时）
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -NoLaunch  # 只装配 / 构建，不启动
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -WhatIf    # 只打印将要做的事：不装配、不构建、不启动
-#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Force     # 已装的 0.8 TokensCowork 正在运行时，由脚本关闭它
+#   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -Force     # 仅请求已安装版正常退出，超时停止启动
 #   powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1 -DevTools  # 打开开发者工具（官方启动器默认打开，这里默认关）
 #
 # 装配：staging 是 deepseek-harness 固定提交的 git worktree（默认 .build\official），
 #   node build\build.mjs stage（重置 + 全部产品覆盖 + 产品锁）→ pnpm install --frozen-lockfile
 #   → pnpm run build:artifacts + 桌面端 build（同官方 pnpm run dev:desktop）→ 产品市场包 build。
-#   product.json、build\modules、build\pipeline、packages\ 有变化（按内容指纹）或 staging 不在固定提交时自动重新装配；
+#   仅装配输入变化或 staging 不在固定提交时重新装配；文档、独立测试和 CI 检查变化不触发重建。
 #   改了覆盖后不用加 -Prepare。注意 stage 会清掉 staging 里未登记的改动——在 staging 里试改源码只用 -Build，
 #   最终务必落回 build\modules 的覆盖。内存紧张：装配 / 构建期间别同时跑其他大构建（check / package）。
 # 启动：pnpm run start:desktop（官方开发启动器 apps\desktop\scripts\dev.ts --skip-build），关闭应用即退出脚本。
@@ -103,7 +103,7 @@ function Invoke-Step {
   }
 }
 
-# 本脚本上一轮留下的开发实例：按可执行文件路径认领，只有 staging 里的 electron 才算（只按 PID 关闭）。
+# 只识别当前装配目录的 Electron，不假设已有窗口可以关闭。
 function Get-StageAppProcess {
   $prefix = "$stage\"
   return @(
@@ -128,8 +128,8 @@ function Get-InstalledProductProcess {
   )
 }
 
-# 先请求正常关闭，让应用把会话与配置落盘，超时才按 PID 强制结束。
-function Stop-AppProcess {
+# 安装版仅在显式 -Force 下请求正常退出。用户取消或留在托盘时不强制结束。
+function Request-InstalledAppExit {
   param([System.Diagnostics.Process[]]$Processes, [int]$TimeoutSeconds = 12)
   foreach ($p in $Processes) { try { $p.CloseMainWindow() | Out-Null } catch {} }
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -137,40 +137,57 @@ function Stop-AppProcess {
     $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
     try { $p.WaitForExit($remaining) | Out-Null } catch {}
   }
-  foreach ($p in $Processes) {
-    try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction Stop } } catch {}
-  }
 }
 
-function Stop-StaleDevApp {
-  $stale = Get-StageAppProcess
-  if ($stale.Count -eq 0) { return }
-  if ($PSCmdlet.ShouldProcess("PID $($stale.Id -join ', ')", '关闭上一轮 dev 实例')) {
-    Write-Host "==> 关闭上一轮 dev 实例（PID $($stale.Id -join ', ')）" -ForegroundColor Cyan
-    Stop-AppProcess $stale
-  }
+function Test-StageAvailable {
+  $running = @(Get-StageAppProcess)
+  if ($running.Count -eq 0) { return $true }
+  Write-Host "dev-desktop: 开发版已在运行（PID $($running.Id -join ', ')），请使用已有窗口。需要重建时请先正常退出。" -ForegroundColor Yellow
+  return $false
 }
 
 # 返回 $false 表示真实数据仍被已装的 0.8 占用，由调用方退出。
 function Clear-ConflictingApp {
-  Stop-StaleDevApp
+  if (-not (Test-StageAvailable)) { return $false }
   if ($Sandbox) { return $true }
-  $installed = Get-InstalledProductProcess
+  $installed = @(Get-InstalledProductProcess)
   if ($installed.Count -eq 0) { return $true }
   if ($Force) {
     if ($PSCmdlet.ShouldProcess("PID $($installed.Id -join ', ')", "关闭已安装的 $productName")) {
       Write-Host "==> -Force：关闭已安装的 $productName（PID $($installed.Id -join ', ')）" -ForegroundColor Yellow
-      Stop-AppProcess $installed
-      if ((Get-InstalledProductProcess).Count -gt 0) {
+      Request-InstalledAppExit $installed
+      if (@(Get-InstalledProductProcess).Count -gt 0) {
         Write-Host "dev-desktop: 已安装的 $productName 未能退出，请手动关闭（含托盘）。" -ForegroundColor Red
         return $false
       }
+      return $true
     }
-    return $true
+    return $dryRun
   }
   Write-Host "dev-desktop: 已安装的 $productName 0.8 正在运行（PID $($installed.Id -join ', ')），它与真实数据模式共用 ~/.dsh。" -ForegroundColor Red
   Write-Host '            请先完全退出它（含托盘）；让脚本代为关闭：-Force；只验功能：-Sandbox' -ForegroundColor Yellow
   return $false
+}
+
+# 同时启动的脚本在装配前互斥。相同装配目录或相同真实数据目录都不能并发使用。
+$launchLocks = @()
+try {
+if (-not $dryRun) {
+  $lockNames = @("Local\TokensCowork.Dev.Stage.$($StageName.ToLowerInvariant())")
+  if (-not $Sandbox -and -not $NoLaunch) { $lockNames += 'Local\TokensCowork.Dev.RealData' }
+  foreach ($lockName in $lockNames) {
+    $mutex = [System.Threading.Mutex]::new($false, $lockName)
+    try { $acquired = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+    if (-not $acquired) {
+      $mutex.Dispose()
+      Write-Host 'dev-desktop: 开发版正在启动或已在运行，请使用已有窗口。' -ForegroundColor Yellow
+      exit 1
+    }
+    $launchLocks += $mutex
+  }
+  if ($NoLaunch -or $Force) {
+    if (-not (Test-StageAvailable)) { exit 1 }
+  } elseif (-not (Clear-ConflictingApp)) { exit 1 }
 }
 
 # ---- 1. 装配 / 构建 -------------------------------------------------------
@@ -179,16 +196,17 @@ $needStage = [bool]$Prepare -or $status.needsStage
 $needInstall = $needStage -or $status.needsInstall
 $needMarket = -not $needStage -and [bool]$status.needsMarket
 $needBuild = [bool]$Build -or $needStage -or $status.needsBuild
+$buildMarket = $needMarket -or $needBuild -or $status.onlyMarketMissing
 Write-Host "==> staging：$stage（固定 $($product.harness.tag)）" -ForegroundColor Cyan
 if ($Prepare) { Write-Host '    -Prepare：重新装配' -ForegroundColor DarkGray }
 foreach ($reason in $status.reasons) { Write-Host "    需要重新装配：$reason" -ForegroundColor DarkGray }
 foreach ($missing in $status.missingOutputs) { Write-Host "    缺少构建产物：$missing" -ForegroundColor DarkGray }
-if ($needMarket) { Write-Host '    只有市场包源码变化：只重新构建市场（约半分钟）' -ForegroundColor DarkGray }
-if (-not ($needStage -or $needInstall -or $needBuild -or $needMarket)) { Write-Host '    已是最新，直接启动' -ForegroundColor DarkGray }
+if ($buildMarket -and -not $needBuild) { Write-Host '    只重新构建市场包（约半分钟）' -ForegroundColor DarkGray }
+if (-not ($needInstall -or $buildMarket)) { Write-Host '    已是最新，直接启动' -ForegroundColor DarkGray }
 
-if ($needStage -or $needInstall -or $needBuild -or $needMarket) {
-  # 装配会重置 staging、构建会改写产物：先关掉从这个 staging 跑起来的上一轮实例。
-  Stop-StaleDevApp
+if ($needInstall -or $buildMarket) {
+  # 装配会重置 staging，构建会改写产物。再次确认没有运行中的实例。
+  if (-not (Test-StageAvailable)) { exit 1 }
   # 先作废上次的装配记录：这一轮中途被打断时，staging 可能已被重置一半，下次必须重新装配。
   Remove-Item -LiteralPath "$stage.dev-stamp.json" -Force -ErrorAction SilentlyContinue
 }
@@ -201,16 +219,17 @@ if ($needInstall) {
   # CI=true：上游 postinstall 不往 staging worktree 装 git hooks（与 build.mjs 相同）。
   Invoke-Step '安装依赖（pnpm install --frozen-lockfile，首次约 5–10 分钟）' $stage 'set CI=true&& pnpm install --frozen-lockfile'
 }
-if ($needMarket -and -not $needBuild) {
+if ($needMarket) {
   Invoke-Step '同步市场包源码' $root 'node build\pipeline\dev-desktop.mjs sync-market'
-  Invoke-Step "构建产品插件市场（$($product.officialBase.market.package)）" $stage "pnpm --dir tokenscowork/packages/$($product.officialBase.market.directory) run build"
 }
 if ($needBuild) {
   Invoke-Step '构建运行产物（pnpm run build:artifacts，同官方 dev:desktop）' $stage 'pnpm run build:artifacts'
   Invoke-Step '构建桌面端（@deepseek-ai/dsh-desktop build）' $stage 'pnpm --filter @deepseek-ai/dsh-desktop run build'
+}
+if ($buildMarket) {
   Invoke-Step "构建产品插件市场（$($product.officialBase.market.package)）" $stage "pnpm --dir tokenscowork/packages/$($product.officialBase.market.directory) run build"
 }
-if ($needStage -or $needInstall -or $needBuild -or $needMarket) {
+if ($needInstall -or $buildMarket) {
   if ($PSCmdlet.ShouldProcess($stage, '记录装配输入指纹')) {
     $after = Invoke-Node @((Join-Path $root 'build\pipeline\dev-desktop.mjs'), 'status') | ConvertFrom-Json
     if ($after.missingOutputs.Count -gt 0) {
@@ -297,4 +316,10 @@ if ($PSCmdlet.ShouldProcess("$stage> pnpm run start:desktop", "启动 $productNa
     Pop-Location
   }
   exit $code
+}
+} finally {
+  foreach ($mutex in $launchLocks) {
+    $mutex.ReleaseMutex()
+    $mutex.Dispose()
+  }
 }

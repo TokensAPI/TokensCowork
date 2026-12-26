@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { PRODUCT_PACKAGES, readProduct, root, stageDir } from './paths.mjs'
 
@@ -46,8 +46,13 @@ export function fingerprintInputs(base = root) {
   walk(resolve(base, 'build/modules'), new Set())
   walk(resolve(base, 'build/pipeline'), new Set())
   walk(resolve(base, 'packages'), new Set(['node_modules', 'lib', '.turbo']))
-  // dev-desktop.mjs 本身不影响 staging 内容。
-  return files.filter(path => !path.endsWith(`${join('pipeline', 'dev-desktop.mjs')}`)).sort()
+  // 只排除明确不参与运行时装配的输入。覆盖引用的 assets（含装配用例）仍须同步。
+  return files.filter(path => {
+    const name = relative(base, path).replaceAll('\\', '/')
+    if (/^build\/modules\/(desktop-capabilities|differences-by-feature|requirements)\.json$/u.test(name)) return false
+    if (/^build\/pipeline\/(dev-desktop|desktop-capabilities|upstream-differences(-html)?|plugin-gate|[\w-]+-contract-fixture|web-smoke|update-feed-e2e)\.(mjs|json)$/u.test(name)) return false
+    return !/^packages\/dsh-market\/((tests|docs)\/|vitest\.config\.ts$|tsconfig\.tests\.json$)/u.test(name)
+  }).sort()
 }
 
 /** scope：all（默认）/ core / market，见 inputScope。 */
@@ -94,6 +99,8 @@ export function status({ stage = stageDir(), product = readProduct(), base = roo
   const core = fingerprint(base, 'core', product)
   const market = fingerprint(base, 'market', product)
   const missing = requiredOutputs(stage, product).filter(path => !existsSync(path))
+  const marketDir = join(stage, PRODUCT_PACKAGES, product.officialBase.market.directory) + sep
+  const onlyMarketMissing = missing.length > 0 && missing.every(path => path.startsWith(marketDir))
   const reasons = []
   let marketOnly = false
   if (!exists) reasons.push('staging 不存在')
@@ -115,7 +122,8 @@ export function status({ stage = stageDir(), product = readProduct(), base = roo
     needsMarket: marketOnly,
     needsInstall: !existsSync(join(stage, 'node_modules')) || !existsSync(join(stage, 'apps/desktop/node_modules')),
     missingOutputs: missing,
-    needsBuild: missing.length > 0,
+    onlyMarketMissing,
+    needsBuild: missing.length > 0 && !onlyMarketMissing,
     fingerprint: current,
     stampedAt: stamp?.stampedAt,
   }
