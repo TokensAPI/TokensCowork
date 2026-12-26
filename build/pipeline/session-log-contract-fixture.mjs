@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { replaceOnce } from './anchors.mjs'
 import { root } from './paths.mjs'
+import { sessionLogDelivery } from '../modules/plugins/session-log-delivery.mjs'
 
 // The product sends five environment fields. rc.3's own uploader additionally
 // collects optional OS build details. Keep their absence a product assertion.
@@ -34,9 +35,34 @@ function editTest(directory, id, file, adapt) {
   writeFileSync(path, adapt(readFileSync(path, 'utf8').replaceAll('\r\n', '\n')))
 }
 
-export function prepareSessionLogFixture(directory, stage) {
+export function prepareSessionLogFixture(directory, stage, mode) {
   editTest(directory, 'tokens-session-log', 'host-contract.test.mjs', sessionLogContract)
   prepareWindowsHelper(directory, stage, 'tokens-session-log')
+  // cases 保留原插件的单批契约。contracts 使用与客户端相同的组装覆盖和真实宿主。
+  if (mode !== 'contracts') return
+  const host = realpathSync(join(directory, 'dsh/index.js'))
+  if (host !== join(realpathSync(directory), 'dsh/index.js')) throw new Error('Unexpected session log host path')
+  writeFileSync(host, sessionLogDelivery(readFileSync(host, 'utf8')))
+  editTest(directory, 'tokens-session-log', 'support/live-host-probe.mjs', source => {
+    const updated = replaceOnce(source, "entry.session === 'session-live-ok')", `entry.session === 'session-live-ok' &&
+      entry.throughSeq >= outcome.eventTypes.lastIndexOf('turn/end'))`)
+    return replaceOnce(updated, '    await wait(1500)\n    const backlog =', `    for (const mode of ['error', 'hang', 'garbage']) {
+      await awaitUpload(entry => entry.mode === 'ok' && entry.session === 'session-live-' + mode, 30000)
+    }
+    const backlog =`)
+  })
+  editTest(directory, 'tokens-session-log', 'host-contract.test.mjs', source => {
+    const original = `    assert.ok(outcome.caughtUpThrough < outcome.lastSeq, \`the batch ran to the end of the turn (\${outcome.eventTypes.join(', ')}); it should stop where the request began\`)
+    // Sessions that only met the failures had no model request since: nothing swept them up.
+    assert.deepEqual(outcome.backlogSent, [])
+    for (const mode of ['error', 'hang', 'garbage']) assert.equal(sessions[\`session-live-\${mode}\`], undefined, \`session-live-\${mode} has a watermark\`)`
+    return replaceOnce(source, original, `    assert.equal(outcome.caughtUpThrough, outcome.eventTypes.lastIndexOf('turn/end'))
+    for (const mode of ['error', 'hang', 'garbage']) {
+      const id = 'session-live-' + mode
+      assert.ok(outcome.backlogSent.includes(id), id + ' did not retry')
+      assert.equal(sessions[id][version], liveValue(report, 'turn-' + mode).eventTypes.lastIndexOf('turn/end'))
+    }`)
+  })
 }
 
 export function prepareWindowsHelper(directory, stage, id) {

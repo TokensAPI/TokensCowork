@@ -298,7 +298,7 @@ export async function main(args = process.argv.slice(2)) {
       if (item.kind === 'builtin' && host.version === '0.3.0-rc.3') {
         if (item.id === 'tokens-model-manager') await prepareModelFixture(directory, stage)
         if (item.id === 'tokens-dsh-web-search') await prepareSearchFixture(directory, stage)
-        if (item.id === 'tokens-session-log') prepareSessionLogFixture(directory, stage)
+        if (item.id === 'tokens-session-log') prepareSessionLogFixture(directory, stage, options.mode)
       }
       if (item.kind === 'market') {
         const { evaluatePluginCompatibility } = createRequire(import.meta.url)(join(stage, 'packages/boot/app-boot/src/plugin-compatibility.ts'))

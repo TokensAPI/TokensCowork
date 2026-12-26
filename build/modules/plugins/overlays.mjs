@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { reasoningDefaults } from './model-preferences.mjs'
 import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
+import { sessionLogDelivery } from './session-log-delivery.mjs'
 import { AnchorError } from '../../pipeline/anchors.mjs'
 import { PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
 
@@ -186,6 +187,16 @@ export default [
     apply: files => ({ ...routeModelRequests(files), login: syncLoginKey(files.login) }),
     why: '启动时核对当前账号的登录 Key。模型目录、对话、视觉和探测共用所选地址的自定义 Key，清空后跟随登录 Key。',
     retireWhen: '模型插件原生支持独立切换模型接口且同步目录、探测、视觉和主线路后移除。复查启动同步、跨地址隔离、清空恢复、失败回退和登录状态。',
+  },
+  {
+    id: 'plugins.session-log-delivery',
+    phase: 'prepare',
+    upstream: ['plugin:tokens-session-log'],
+    kind: 'customization',
+    files: { host: dir('tokens-session-log/dsh/index.js') },
+    apply: ({ host }) => ({ host: sessionLogDelivery(host) }),
+    why: '回合结束时补齐最后一条回答，失败时按账号和会话断点补传，避免等待用户再次发送消息。',
+    retireWhen: '内置日志插件原生支持回合结束上传、合并并发通知和失败补传后移除。',
   },
   reasoningDefaults,
   {
