@@ -301,7 +301,7 @@ async function exportZip() {
     await runAction(async () => {
       exportJob.value = await downloadSessionLogZip(selection.filters, selection.count)
       exportTurn++
-      exportJobs.value = [exportJob.value, ...exportJobs.value.filter(job => job.id !== exportJob.value!.id && job.state !== 'failed' && job.expiresAt > Date.now())]
+      exportJobs.value = [exportJob.value, ...exportJobs.value.filter(job => job.id !== exportJob.value!.id && job.state !== 'failed' && (job.expiresAt === null || job.expiresAt > Date.now()))]
       await checkExport()
     }, {
       onError: (_message, error) => {
@@ -628,7 +628,7 @@ const accountTitle = (id?: string | null) => (accountOf(id) ? '客户端上报�
             </div>
             <div v-if="exportJob" class="card-body border-bottom py-3" aria-label="ZIP 导出任务" aria-live="polite">
               <p class="fw-medium">本任务原始范围：{{ exportScope(exportJob.scope) }}（{{ exportJob.total }} 个会话；不随当前筛选变化）</p>
-              <p v-if="exportJob.state === 'preparing'">正在生成完整 ZIP：{{ exportJob.completed }} / {{ exportJob.total }} 个会话。可继续查看列表；网络错误后可刷新任务状态，无需重新生成。</p>
+              <p v-if="exportJob.state === 'preparing'">正在生成完整 ZIP：{{ exportJob.completed }} / {{ exportJob.total }} 个会话。生成完成后保留 1 小时，生成时间不计入下载有效期。可继续查看列表；网络错误后可刷新任务状态，无需重新生成。</p>
               <p v-else-if="exportJob.state === 'failed'" role="alert">{{ exportJob.error }}</p>
               <template v-else>
                 <p>已生成 {{ exportJob.total }} 个会话，共 {{ exportJob.parts.length }} 卷。每卷是独立 ZIP，请下载全部卷；浏览器完成下载后才算成功，中断可重试同一链接。有效至 {{ time(exportJob.expiresAt) }}。</p>

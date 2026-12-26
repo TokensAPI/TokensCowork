@@ -5,6 +5,7 @@ import { RouterView, type Router } from 'vue-router'
 import { createConsoleRouter } from '@/router'
 import { legacyHashHistory } from '@/core/history'
 import { state } from '@/core/session'
+import { formatTime } from '@/core/shell'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { notify, toast } from '@/core/feedback'
 import { answer, deferred, dialogOf, fakeMarket, isOpen, settle, type Reply } from '@/core/test-support'
@@ -228,7 +229,7 @@ describe('filtered session ZIP download', () => {
   })
 
   it('releases a job that expires during polling and allows a new generation', async () => {
-    const job: SessionLogExport = { id: 'fixture-export', scope: {}, state: 'preparing', total: 1, completed: 0, expiresAt: Date.now() + 1000, parts: [] }
+    const job: SessionLogExport = { id: 'fixture-export', scope: {}, state: 'preparing', total: 1, completed: 0, expiresAt: null, parts: [] }
     const { calls } = market([SESSION], { export: () => ({ status: 202, body: job }), status: () => ({ status: 410, body: { error: '导出已过期，请重新生成' } }) })
     const page = await start('#session-logs')
     await page.find('.log-export').trigger('click')
@@ -281,8 +282,10 @@ describe('filtered session ZIP download', () => {
   })
 
   it('keeps a job after a status network failure and retries status without repeating generation, exposing every complete volume', async () => {
-    const preparing = { id: 'fixture-export', scope: {}, state: 'preparing', total: 2, completed: 1, expiresAt: Date.now() + 3600000, parts: [] }
-    const ready = { ...preparing, state: 'ready', completed: 2, parts: [1, 2].map(number => ({ number, filename: `session-logs-00${number}.zip`, count: 1, bytes: 1024, sha256: 'a'.repeat(64) })) }
+    const preparing = { id: 'fixture-export', scope: {}, state: 'preparing', total: 2, completed: 1, expiresAt: null, parts: [] }
+    // 恢复连接时已有部分保留时间过去，页面应使用服务端返回的截止时间。
+    const ready = { ...preparing, state: 'ready', completed: 2, expiresAt: Date.now() + 47 * 60_000,
+      parts: [1, 2].map(number => ({ number, filename: `session-logs-00${number}.zip`, count: 1, bytes: 1024, sha256: 'a'.repeat(64) })) }
     let fail = true
     const { calls } = market([SESSION], { total: 2, export: () => ({ status: 202, body: preparing }), status: () => {
       if (fail) throw new TypeError('synthetic offline')
@@ -293,12 +296,15 @@ describe('filtered session ZIP download', () => {
     await page.find('.log-export').trigger('click')
     await answer(page, true)
     expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain('1 / 2')
+    expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain('生成完成后保留 1 小时')
+    expect(page.find('[aria-label="ZIP 导出任务"]').text()).not.toContain('有效至')
     expect(page.find('[aria-label="ZIP 导出任务"]').findAll('a')).toHaveLength(0)
     expect(toast.message).toContain('网络连接失败')
     fail = false
     await page.findAll('button').find(button => button.text() === '刷新导出状态')!.trigger('click')
     await settle()
     expect(page.find('[aria-label="ZIP 导出任务"]').findAll('a')).toHaveLength(2)
+    expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain(`有效至 ${formatTime(ready.expiresAt)}`)
     expect(page.find('[aria-label="ZIP 导出任务"]').text()).toContain('每卷最多 500 MB')
     expect(page.text()).toContain('请下载全部卷')
     expect(calls.filter(call => call.path.endsWith('/export') && call.method === 'POST')).toHaveLength(1)

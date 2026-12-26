@@ -1384,3 +1384,55 @@ test('one oversized complete JSON gets its own flagged ZIP; temporary compressed
   assert.deepEqual(limited.view(limited.get(failed.id)).parts, [])
   assert.deepEqual(await readdir(limited.root).then(names => names.filter(name => name === limited.get(failed.id).dir.split(/[\\/]/u).at(-1))), [])
 })
+
+test('ZIP download expiry starts only when generation completes; slow generation remains recoverable and reuses its job', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const manager = new SessionLogExports({ ttl: 1000, preparationTimeout: 100000 })
+  let release, started
+  const gate = new Promise(resolve => { release = resolve })
+  const reading = new Promise(resolve => { started = resolve })
+  t.after(async () => { release(); await manager.close(); t.mock.timers.reset() })
+  const rows = [{ session_id: 'session-slow-generation', format_version: 4 }]
+  const initial = await manager.start(rows, async function* () { started(); await gate; yield '{}\n' })
+  await reading
+  const job = manager.get(initial.id)
+  assert.equal(initial.expiresAt, null)
+  t.mock.timers.tick(10000)
+  assert.equal(manager.get(initial.id).state, 'preparing')
+  assert.equal((await manager.list('fixture'))[0].expiresAt, null)
+  const retried = await manager.start(rows, async function* () { throw new Error('must reuse in-progress export') })
+  assert.equal(retried.id, initial.id)
+  release()
+  await job.done
+  assert.equal(job.state, 'ready', job.error)
+  assert.equal(job.expiresAt, Date.now() + 1000)
+  const unchanged = job.expiresAt
+  t.mock.timers.tick(999)
+  assert.equal(manager.get(initial.id).state, 'ready')
+  const reused = await manager.start(rows, async function* () { throw new Error('must reuse completed export') })
+  assert.equal(reused.expiresAt, unchanged, 'reuse does not renew the retention period')
+  t.mock.timers.tick(1)
+  await assert.rejects(async () => manager.get(initial.id), { status: 410 })
+  await manager.remove(initial.id)
+  assert.equal(manager.jobs.size, 0)
+})
+
+test('generation has its own timeout, cleans partial output and retains the failed status from failure time', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const manager = new SessionLogExports({ ttl: 1000, preparationTimeout: 100 })
+  let release, started
+  const gate = new Promise(resolve => { release = resolve })
+  const reading = new Promise(resolve => { started = resolve })
+  t.after(async () => { release(); await manager.close(); t.mock.timers.reset() })
+  const initial = await manager.start([{ session_id: 'session-timeout', format_version: 4 }], async function* () { started(); await gate; yield '{}\n' })
+  await reading
+  const job = manager.get(initial.id)
+  t.mock.timers.tick(100)
+  release()
+  await job.done
+  assert.equal(job.state, 'failed')
+  assert.match(job.error, /生成超过 6 小时/)
+  assert.equal(job.expiresAt, Date.now() + 1000)
+  assert.deepEqual(manager.view(job).parts, [])
+  await assert.rejects(readdir(job.dir), { code: 'ENOENT' })
+})

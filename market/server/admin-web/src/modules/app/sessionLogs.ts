@@ -141,7 +141,7 @@ export interface SessionLogExport {
   state: 'preparing' | 'ready' | 'failed'
   total: number
   completed: number
-  expiresAt: number
+  expiresAt: number | null
   error?: string
   parts: { number: number; filename: string; bytes: number; count: number; sha256: string; oversized?: boolean }[]
 }

@@ -1,6 +1,6 @@
 import { randomUUID, createHash, createHmac } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, lstat, rename, rm, stat } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, lstat, rename, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -13,6 +13,8 @@ export const EXPORT_PART_BYTES = 500 * 1024 ** 2
 const managers = new WeakMap()
 const ROOT = join(tmpdir(), 'tokenscowork-session-exports')
 const TTL = 60 * 60 * 1000
+const PREPARATION_TIMEOUT = 6 * 60 * 60 * 1000
+const expired = job => job.expiresAt !== null && job.expiresAt <= Date.now()
 const activeDirectories = new Set()
 
 /** Cookie 平台管理员在现有身份契约里都叫 session，额外按认证会话隔离任务。 */
@@ -44,8 +46,8 @@ export function startSessionLogExportCleanup({ intervalMs = 60000, ...options } 
 
 /** 后台生成完整文件再开放下载：内存只含地址清单、一份原文批次和流缓冲。 */
 export class SessionLogExports {
-  constructor({ root = ROOT, partBytes = EXPORT_PART_BYTES, maxBytes = 8 * 1024 ** 3, ttl = TTL } = {}) {
-    Object.assign(this, { root, partBytes, maxBytes, ttl })
+  constructor({ root = ROOT, partBytes = EXPORT_PART_BYTES, maxBytes = 8 * 1024 ** 3, ttl = TTL, preparationTimeout = PREPARATION_TIMEOUT } = {}) {
+    Object.assign(this, { root, partBytes, maxBytes, ttl, preparationTimeout })
     this.jobs = new Map()
   }
 
@@ -63,13 +65,13 @@ export class SessionLogExports {
 
   async create(rows, chunks, owner, scope, filterKey) {
     for (const job of [...this.jobs.values()]) {
-      if (job.expiresAt <= Date.now() || (job.owner === owner && job.state === 'failed')) await this.remove(job.id)
+      if (expired(job) || (job.owner === owner && job.state === 'failed')) await this.remove(job.id)
     }
     const digest = createHash('sha256')
     digest.update(filterKey ?? JSON.stringify(Object.entries(scope).sort(([a], [b]) => a.localeCompare(b))))
     for (const row of rows) digest.update(`${row.session_id}\0${row.format_version}\0${row.max_seq}\0${row.event_count}\n`)
     const signature = digest.digest('hex')
-    const existing = [...this.jobs.values()].find(job => job.owner === owner && job.signature === signature && job.state !== 'failed' && job.expiresAt > Date.now())
+    const existing = [...this.jobs.values()].find(job => job.owner === owner && job.signature === signature && job.state !== 'failed' && !expired(job))
     // A lost POST answer can be retried safely: return the same frozen job, never read logs twice.
     if (existing) return this.view(existing)
     if ([...this.jobs.values()].some(job => job.state === 'preparing')) throw invalid('已有日志导出正在生成，请稍后重试', 429)
@@ -82,18 +84,28 @@ export class SessionLogExports {
     // 崩溃重启后遗留的临时敏感文件，也按同一保留期清理；不扫描用户数据目录。
     await cleanupExpiredSessionLogExports({ root: this.root, ttl: this.ttl })
     const dir = await mkdtemp(join(this.root, 'job-'))
-    const job = { id: randomUUID(), dir, owner, scope, signature, rows, state: 'preparing', completed: 0, parts: [], expiresAt: Date.now() + this.ttl, controller: new AbortController() }
+    const job = { id: randomUUID(), dir, owner, scope, signature, rows, state: 'preparing', completed: 0, parts: [], expiresAt: null, controller: new AbortController() }
     activeDirectories.add(dir)
     this.jobs.set(job.id, job)
-    job.timer = setTimeout(() => { void this.remove(job.id).catch(() => {}) }, this.ttl).unref()
+    // 生成时限独立于下载保留期，慢任务不会提前消耗下载时间。
+    job.timer = setTimeout(() => {
+      job.controller.abort(Object.assign(new Error('export preparation timeout'), { exportMessage: '导出生成超过 6 小时，已停止并清理；请缩小范围后重试。' }))
+    }, this.preparationTimeout).unref()
     job.done = this.build(job, chunks).catch(async error => {
       job.state = 'failed'
       // Never quote object names, raw text or credentials in status/errors.
       job.error = error.code === 'ENOSPC' ? '导出临时空间不足，请缩小范围或联系管理员。'
-        : error.exportMessage ?? '日志导出生成失败（原文读取、审计或索引发生变化），请刷新后重试。'
+        : job.controller.signal.reason?.exportMessage ?? error.exportMessage ?? '日志导出生成失败（原文读取、审计或索引发生变化），请刷新后重试。'
+      this.retain(job)
       await rm(job.dir, { recursive: true, force: true }).catch(() => {})
     })
     return this.view(job)
+  }
+
+  retain(job) {
+    clearTimeout(job.timer)
+    job.expiresAt = Date.now() + this.ttl
+    job.timer = setTimeout(() => { void this.remove(job.id).catch(() => {}) }, this.ttl).unref()
   }
 
   async build(job, chunks) {
@@ -157,18 +169,23 @@ export class SessionLogExports {
     }
     await flush()
     signal.throwIfAborted()
+    // 崩溃恢复清理也从完成时间计算，不能用生成早期的目录 mtime。
+    const completedAt = new Date()
+    await utimes(job.dir, completedAt, completedAt)
+    signal.throwIfAborted()
     job.state = 'ready'
+    this.retain(job)
   }
 
   async list(owner) {
-    for (const job of [...this.jobs.values()]) if (job.expiresAt <= Date.now()) await this.remove(job.id)
+    for (const job of [...this.jobs.values()]) if (expired(job)) await this.remove(job.id)
     return [...this.jobs.values()].filter(job => job.owner === owner).reverse().map(job => this.view(job))
   }
 
   get(id, owner = 'fixture') {
     const job = this.jobs.get(id)
     if (job && job.owner !== owner) throw invalid('无权访问此导出任务', 403)
-    if (!job || Date.now() >= job.expiresAt) throw invalid('导出已过期或服务已重启，请重新生成', 410)
+    if (!job || expired(job)) throw invalid('导出已过期或服务已重启，请重新生成', 410)
     return job
   }
 
