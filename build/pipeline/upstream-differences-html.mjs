@@ -162,6 +162,28 @@ function implementationText(vs) {
 
 const nativeAnchor = group => 'native-' + group.kind + '-' + group.items[0]
 
+function renderCompaction() {
+  const windows = [1048576, 262144].map(size => {
+    const threshold = Math.floor(Math.min(size * 0.8, size - 32768 - 65536))
+    return `<div><b>${size.toLocaleString('en-US')} 窗口</b>
+      <div class="pressure-track" aria-hidden="true"><span style="width:${100 * threshold / size}%"></span></div>
+      估算达到 <b>${threshold.toLocaleString('en-US')}</b> tokens 开始处理</div>`
+  })
+  return `<div class="howto">
+    <p><b>沿用 DSH 官方压缩机制</b>　宿主负责触发、修剪、摘要与超限重试。TokensCowork 提供模型窗口配置，设置<a href="#M6">摘要输出上限</a>，并<a href="#M7">拦截无效摘要</a>。客户端不自行分段压缩，也不根据单次报错改写模型容量。</p>
+    <p><b>何时开始压缩</b>　每步前，宿主结合上次可用的用量与新增内容，估算系统提示、工具定义、历史消息、图片和工具结果的总量。新输入或本步工具结果仍可能让实际请求超出估算。</p>
+    <p>默认阈值取两项中的较小值，向下取整。以下按输出预留 32,768、额外余量 65,536 计算。色条表示阈值占各自窗口的比例。</p>
+    <p><code>min(窗口 × 80%, 窗口 − 输出预留 − 额外余量)</code></p>
+    <div class="pressure-examples">${windows.join('')}</div>
+    <p><b>主动压缩</b>　达到阈值 → 修剪旧工具结果 → 重新估算 → 仍超阈值才压缩较早历史。默认按扣除输出预留后预算的 16% 保留近期内容，边界避开未完成的工具调用。</p>
+    <p><b>超限恢复 · DSH 0.3.0-rc.3</b>　服务端确认超限后，宿主可以直接尝试恢复，无需等到主动压缩阈值。</p>
+    <div class="pressure-steps"><span>① 修剪工具结果<br>减少旧工具输出占用</span><span>② 生成一次摘要<br>校验通过后替换所选历史</span><span>③ 判断能否重试<br>上下文发生替换且未取消时，默认最多重试一次</span></div>
+    <p>摘要请求不会自动拆分。摘要超限或校验失败时，不写入该摘要。若先前修剪已生效，仍可能带着缩短后的历史重试并再次超限。宿主不会根据这次报错自动下调目录窗口。</p>
+    <p><b>为什么声明 1M 仍会超限</b>　一次请求的模型目录声明 1,048,576，实际线路只接受 262,144。修剪后摘要输入仍有 282,456，重试对话仍有 282,415，均超过该线路上限。此时即使触发了恢复，也可能无法生成摘要。线路选择由服务端负责。</p>
+    <p><b>手动压缩</b>　在会话空闲时输入 <code>/compact</code>，无需等到阈值。没有可安全压缩的历史时不会强行截断。</p>
+  </div>`
+}
+
 function renderPoint(point, byId, capabilities) {
   const data = pointData(point, byId)
   const nativeLinks = (capabilities?.groups ?? []).filter(group => group.links.includes(point.id))
@@ -184,6 +206,7 @@ function renderPoint(point, byId, capabilities) {
     `<article class="entry point" id="${id}" data-toc-target data-req="${data.req}" data-flags="${data.flags}">`,
     `<h4><span class="pid">${id}</span><span class="etitle">${inline(point.title)}</span><a class="anchor" href="#${id}" aria-label="链接到 ${id}">#</a></h4>`,
     `<div class="tags">${tags.join('')}</div>`,
+    ...(point.id === 'M5' ? [renderCompaction()] : []),
     `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
     `<div class="row implementation"><dt>当前状态</dt><dd>${implementationText(point.implementation)}</dd></div>`,
     nativeLinks.length ? `<div class="row"><dt>原生能力</dt><dd>${nativeLinks.join(' · ')}</dd></div>` : '',
@@ -446,6 +469,10 @@ a.pref{font-family:var(--mono);font-size:.92em;font-weight:600}
 .notice p{margin:0}
 .howto{background:var(--accent-soft);border-radius:8px;padding:var(--s3) var(--s4);margin:var(--s4) 0;font-size:14px}
 .howto p{margin:0 0 var(--s1)}.howto p:last-child{margin:0}
+.pressure-examples,.pressure-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:16px 0}
+.pressure-track{background:var(--bg);border-radius:6px;overflow:hidden;margin:6px 0}
+.pressure-track span{display:block;height:9px;background:var(--accent)}
+.pressure-steps span{border-left:3px solid var(--accent);padding:6px 12px;background:var(--bg);border-radius:4px}
 .native-tabs,.native-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .native-tabs{margin:16px 0}
 .native-tabs [aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
@@ -895,6 +922,8 @@ export function renderDifferencesHtml({ entries, features, catalogue, groups, up
   const overview = [
     '<section class="chapter" id="overview" data-plain data-toc-target>',
     `<h1>TokensCowork ${escapeHtml(upstream.version)} · 与上游的差异</h1>`,
+    ...(features.audit.releaseChecks?.length ? [`<div class="howto"><b>发版前核对 · ${escapeHtml(features.audit.date)}</b>${features.audit.releaseChecks.map(row => `<p><b>${escapeHtml(row.label)}</b>　${rich(row.text)}</p>`).join('')}</div>`] : []),
+    ...(points.some(point => point.id === 'M5') ? ['<p><a href="#M5">上下文与自动压缩 → DSH 官方触发阈值、超限恢复和手动压缩</a></p>'] : []),
     ...(capabilities ? [`<div class="notice"><p><a href="#native"><b>DSH 原生能力反查 →</b></a>　${capabilities.groups.filter(g => g.status === 'fixed').length + ' 项源码修复 · ' + capabilities.groups.filter(g => g.status === 'partial').length + ' 项部分验证'}</p></div>`] : []),
     `<div class="howto"><b><a href="#requirements">${usedRequirements.length} 项需求</a> · <a href="#compare">${points.length} 个差异点</a> · <a href="#gaps">查看差异缺口</a></b>
     <p>先看下列需求编号，点击查看限制与依据。未列出的条目有实现或历史记录，不能视为当前版本真机验收通过。一个差异点可支撑多项需求，各项验证范围单独记录。</p>
