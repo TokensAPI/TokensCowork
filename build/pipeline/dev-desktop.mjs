@@ -50,7 +50,8 @@ export function fingerprintInputs(base = root) {
   return files.filter(path => {
     const name = relative(base, path).replaceAll('\\', '/')
     if (/^build\/modules\/(desktop-capabilities|differences-by-feature|requirements)\.json$/u.test(name)) return false
-    if (/^build\/pipeline\/(dev-desktop|desktop-capabilities|upstream-differences(-html)?|plugin-gate|[\w-]+-contract-fixture|web-smoke|update-feed-e2e)\.(mjs|json)$/u.test(name)) return false
+    if (name === 'build/pipeline/plugin-gate.json') return true
+    if (/^build\/pipeline\/(market-entry-contract|connect-workspace-fixture|dev-desktop|desktop-capabilities|upstream-differences(-html)?|plugin-gate|[\w-]+-contract-fixture|web-smoke|update-feed-e2e)\.(mjs|json)$/u.test(name)) return false
     return !/^packages\/dsh-market\/((tests|docs)\/|vitest\.config\.ts$|tsconfig\.tests\.json$)/u.test(name)
   }).sort()
 }
@@ -62,7 +63,14 @@ export function fingerprint(base = root, scope = 'all', product = readProduct())
     if (scope !== 'all' && inputScope(path, base, product) !== scope) continue
     hash.update(relative(base, path).replaceAll('\\', '/'))
     hash.update('\0')
-    hash.update(readFileSync(path))
+    if (relative(base, path).replaceAll('\\', '/') === 'build/pipeline/plugin-gate.json') {
+      // 运行时只装配已验证的兼容记录。测试清单和用例说明不影响已有客户端。
+      const { verifiedHost, market } = JSON.parse(readFileSync(path, 'utf8'))
+      hash.update(JSON.stringify([verifiedHost, market.filter(item => item.verified)
+        .map(item => [item.package, item.commit, item.verified])]))
+    } else {
+      hash.update(readFileSync(path))
+    }
     hash.update('\0')
   }
   return hash.digest('hex')

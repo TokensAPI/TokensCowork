@@ -82,7 +82,8 @@ test('the fingerprint follows staging inputs, not tests, notes or build output',
   for (const path of [
     'build/modules/differences-by-feature.json', 'build/modules/requirements.json',
     'build/modules/desktop-capabilities.json', 'build/pipeline/upstream-differences-html.mjs',
-    'build/pipeline/desktop-capabilities.mjs', 'build/pipeline/plugin-gate.json',
+    'build/pipeline/desktop-capabilities.mjs', 'build/pipeline/market-entry-contract.mjs',
+    'build/pipeline/connect-workspace-fixture.mjs',
     'build/pipeline/plugin-gate.mjs', 'build/pipeline/session-log-contract-fixture.mjs',
     'packages/dsh-market/tests/example.spec.ts', 'packages/dsh-market/tests/fixtures/sample.json',
     'packages/dsh-market/docs/index.html', 'packages/dsh-market/vitest.config.ts',
@@ -94,6 +95,25 @@ test('the fingerprint follows staging inputs, not tests, notes or build output',
   const third = fingerprint(base)
   file(join(base, 'product.json'), '{"a":1}')
   assert.notEqual(fingerprint(base), third)
+})
+
+test('verified market policy changes require core assembly, test-only edits do not', t => {
+  const base = workspace(t)
+  const path = join(base, 'build/pipeline/plugin-gate.json')
+  const policy = { verifiedHost: { version: 'a' }, market: [{ package: 'example' }] }
+  const save = () => file(path, JSON.stringify(policy))
+  save()
+  const before = fingerprint(base, 'core')
+  policy.market[0].comment = 'CI only'
+  save()
+  assert.equal(fingerprint(base, 'core'), before)
+  policy.market[0].verified = { version: '1', requirements: { host: 'a' } }
+  save()
+  const approved = fingerprint(base, 'core')
+  assert.notEqual(approved, before)
+  policy.verifiedHost.version = 'b'
+  save()
+  assert.notEqual(fingerprint(base, 'core'), approved)
 })
 
 test('delivery code, product assets and the stage engine remain core inputs', t => {
