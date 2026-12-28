@@ -1,5 +1,5 @@
 {
-  "comment": "桌面回归使用 product.json 的内置插件提交和 market 列表的固定提交。manifestOnly 只适用于缺少 check:host 的插件，仍须通过宿主版本检查和功能回归。",
+  "comment": "插件按固定提交回归。verifiedHost 限定产品验证范围，verified 记录原包版本与宿主拒绝的原始声明。仍需执行实际入口和功能测试。",
   "incompatible": {
     "tokens-progressive-tools": "0.2.8（575a073）依赖 rc.3 已移除的 renderToolsSdk、renderToolsSdkPy 和 tools.schemas。未内置，恢复支持前需修复插件入口并重新验证。"
   },
@@ -10,10 +10,21 @@
     },
     "cases": {}
   },
+  "verifiedHost": {
+    "version": "0.4.0-rc.1",
+    "commit": "a27af8b2726eccfcbdbffc1c79b5100248bb81bc"
+  },
   "market": [
     {
       "id": "tokens-connect", "package": "@tokensapi/dsh-connect", "local": "../tokens_DshConnect_code",
-      "repository": "TokensAPI/tokens_DshConnect_code", "commit": "b5c6c0bc00f81ceb1c4b4431e2e4966774488875"
+      "repository": "TokensAPI/tokens_DshConnect_code", "commit": "b5c6c0bc00f81ceb1c4b4431e2e4966774488875",
+      "verified": {
+        "version": "2.11.1",
+        "requirements": {
+          "@deepseek-ai/dsh-credentials": ">=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3",
+          "@deepseek-ai/dsh-tools": ">=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3"
+        }
+      }
     },
     {
       "id": "tokens-meeting-transcription", "package": "@tokensapi/dsh-meeting-transcription", "local": "../tokens_DshMeetingTranscription_code",
@@ -34,12 +45,22 @@
     {
       "id": "tokens-media-gen", "package": "@tokensapi/dsh-media-gen", "local": "../tokens_DshMediaGen_code",
       "repository": "TokensAPI/tokens_DshMediaGen_code", "commit": "5e019debc9996cd2ec3d61658454750bb93fc837",
-      "manifestOnly": true
+      "verified": {
+        "version": "0.3.16",
+        "requirements": {
+          "engines.dsh": "0.1.0-rc.8 || 0.1.3-alpha.1 || ^0.1.5-rc.2 || 0.2.1-rc.2 || 0.2.3-alpha.4 || 0.3.0-rc.3"
+        }
+      }
     },
     {
       "id": "tokens-dark-image-edit", "package": "@tokensapi/dsh-dark-image-edit", "local": "../tokens_DshDarkImageEdit",
       "repository": "TokensAPI/tokens_DshDarkImageEdit", "commit": "e4bf5841c733f02d521f4dbf5e42d372745fdbd7",
-      "manifestOnly": true
+      "verified": {
+        "version": "0.1.21",
+        "requirements": {
+          "engines.dsh": ">=0.1.0-rc.8 <0.2.0 || 0.2.1-rc.2 || 0.2.3-alpha.4 || 0.3.0-rc.3"
+        }
+      }
     }
   ]
 }

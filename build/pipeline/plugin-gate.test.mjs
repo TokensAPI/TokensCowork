@@ -41,8 +41,9 @@ test('the CI command line uses the same immutable sources for contracts and case
     assert.deepEqual(plan.map(({ id, commit }) => ({ id, commit })), expected)
     for (const item of plan) assert.match(item.commit, /^[a-f0-9]{40}$/u)
   }
-  assert.deepEqual(config.market.filter(item => item.manifestOnly).map(item => item.id).sort(),
-    ['tokens-dark-image-edit', 'tokens-media-gen'])
+  assert.deepEqual(config.market.filter(item => item.verified).map(item => item.id).sort(),
+    ['tokens-connect', 'tokens-dark-image-edit', 'tokens-media-gen'])
+  assert.ok(config.market.every(item => !item.manifestOnly))
   assert.ok(config.market.some(item => item.id === 'tokens-plugin-check'))
   assert.ok(Object.keys(config.incompatible).every(id => !expected.some(item => item.id === id)))
 })
@@ -89,6 +90,10 @@ test('the release job requires the complete regression workflow before packaging
   const workflow = read('.github/workflows/desktop-regression.yml')
   const release = read('.github/workflows/release-desktop.yml')
   assert.match(workflow, /submodules: recursive/u)
+  assert.ok(workflow.includes('TCW_REQUIRE_BUILT_HOST=1 node --test build/modules/market/verified-plugins.test.mjs'))
+  for (const check of ['remote-access.host', 'endpoint-classification', 'compatibility-preflight', 'profile-compatibility', 'plugin-compatibility']) {
+    assert.ok(workflow.includes('/' + check + '.spec.ts'), 'CI missing ' + check)
+  }
   assert.match(workflow, /persist-credentials: false/u)
   assert.match(workflow, /run: node build\/build.mjs check/u)
   assert.match(workflow, /GH_TOKEN: [^\n]+\n +run: node build\/pipeline\/plugin-gate.mjs fetch/u)

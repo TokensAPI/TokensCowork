@@ -2,7 +2,7 @@ name: 检查 · 桌面与插件
 
 on:
   push:
-    branches: [master, 'ci/desktop-087-host-check']
+    branches: [master, 'ci/desktop-087-host-check', 'next/0.9.0']
     paths:
       - '.github/workflows/desktop-regression.yml'
       - '.github/workflows/release-desktop.yml'
@@ -50,6 +50,16 @@ jobs:
       - name: 检查 · 装配宿主、市场类型与行为、桌面产品用例
         id: desktop
         run: node build/build.mjs check
+      - name: 检查 · 市场兼容范围和会话读取权限
+        run: |
+          TCW_REQUIRE_BUILT_HOST=1 node --test build/modules/market/verified-plugins.test.mjs
+          cd .build/official
+          pnpm exec vitest run --no-file-parallelism --testTimeout=30000 \
+            packages/api/session-controller/tests/remote-access.host.spec.ts \
+            packages/experimental/liveshare/tests/endpoint-classification.spec.ts \
+            packages/boot/app-boot/tests/plugin-compatibility.spec.ts \
+            packages/boot/app-boot/tests/profile-compatibility.spec.ts \
+            packages/boot/app-boot/tests/compatibility-preflight.spec.ts
       - name: 检查 · 内置插件宿主契约
         run: node build/pipeline/plugin-gate.mjs contracts --pinned --kind builtin
       - name: 检查 · 内置插件功能
@@ -68,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: node build/pipeline/plugin-gate.mjs fetch
-      - name: 检查 · 市场插件宿主契约
+      - name: 检查 · 市场插件宿主契约、入口加载和卸载
         if: ${{ !cancelled() && steps.sources.outcome == 'success' }}
         run: node build/pipeline/plugin-gate.mjs contracts --pinned --kind market
       - name: 检查 · 市场插件功能

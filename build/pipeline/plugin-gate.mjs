@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { replaceOnce } from './anchors.mjs'
+import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { readProduct, root, stageDir } from './paths.mjs'
@@ -197,8 +197,25 @@ export function ciSummary(mode, results, incompatible = {}) {
   return lines.join('\n') + '\n'
 }
 
+// Preserve the plugin checkout, including its package.json. Keep its original
+// suites and order, but serialize Node tests on a shared CI runner.
+function runConnectCases(directory, env, manifest) {
+  assert.equal(manifest.scripts.test, 'npm run build && npm run test:unit && npm run test:browser')
+  assert.equal(manifest.scripts['test:unit'], 'node --import ./test/setup.mjs --test-timeout=30000 --test test/*.test.mjs test/channels/*/*.test.mjs')
+  must(sh('npm', ['run', 'build'], directory, env), 'connect build')
+  const unit = sh(process.execPath, ['--import', './test/setup.mjs', '--test-concurrency=1', '--test-timeout=180000',
+    '--test', 'test/*.test.mjs', 'test/channels/*/*.test.mjs'], directory, env)
+  if (unit.error || unit.status !== 0) return unit
+  const browser = sh('npm', ['run', 'test:browser'], directory, env)
+  return { ...browser, stdout: unit.stdout + browser.stdout, stderr: unit.stderr + browser.stderr, output: unit.output + browser.output }
+}
+
 async function prepareMarket(context) {
   const { id, directory, env, stage, mode } = context
+  if (id === 'tokens-connect' && context.verifiedHost) {
+    const fixture = new URL('./connect-workspace-fixture.mjs', import.meta.url)
+    env.NODE_OPTIONS = [env.NODE_OPTIONS, '--import=' + fixture.href].filter(Boolean).join(' ')
+  }
   if (id === 'tokens-meeting-transcription' || id === 'tokens-plugin-check') await prepareMeetingFixture(context)
   if (id === 'tokens-meeting-transcription' && process.platform === 'linux' && env.GITHUB_ACTIONS === 'true') {
     env.TOKENS_MEETING_FFMPEG = '/usr/bin/ffmpeg'
@@ -211,12 +228,6 @@ async function prepareMarket(context) {
     env.TOKENSCOWORK_APP_ASAR = context.hostRoot
     symlinkSync(join(stage, 'node_modules/zod'), join(context.hostRoot, 'node_modules/zod'),
       process.platform === 'win32' ? 'junction' : 'dir')
-  }
-  if (id === 'tokens-connect' && mode === 'cases') {
-    // Run the original suite serially and allow the live host to finish booting.
-    const file = join(directory, 'package.json')
-    writeFileSync(file, replaceOnce(readFileSync(file, 'utf8'), '--test-timeout=30000',
-      '--test-concurrency=1 --test-timeout=180000', id))
   }
   if (id === 'tokens-runzhou-report') await prepareReportFixture(context)
   if (mode === 'cases' && ['tokens-connect', 'tokens-dark-image-edit', 'tokens-flight-booking'].includes(id) && env.GITHUB_ACTIONS === 'true') {
@@ -271,6 +282,7 @@ export async function main(args = process.argv.slice(2)) {
   mkdirSync(generated, { recursive: true })
   const runRoot = mkdtempSync(join(generated, `${options.mode}-`))
   const host = buildHostRoot(stage, join(runRoot, 'host'))
+  assert.equal(host.version, product.harness.runtimeVersion, 'wrong DSH stage')
   console.log(`plugin-gate: ${options.mode} on DSH ${host.version} (${host.target})`)
   const temporary = join(runRoot, 'tmp')
   mkdirSync(temporary)
@@ -302,23 +314,30 @@ export async function main(args = process.argv.slice(2)) {
       }
       if (item.kind === 'market') {
         const { evaluatePluginCompatibility } = createRequire(import.meta.url)(join(stage, 'packages/boot/app-boot/src/plugin-compatibility.ts'))
+        if (item.entry.verified && host.version === config.verifiedHost.version) {
+          const { version, requirements } = item.entry.verified
+          assert.equal(resolved.commit, item.entry.commit, 'retest the pinned market commit')
+          assert.equal(manifest.version, version, 'verified plugin version drift')
+          assert.equal(product.harness.commit, config.verifiedHost.commit, 'unexpected DSH pin')
+          // Check that the policy actually covered a mismatch and did not mask other versions.
+          const changed = { ...manifest, version: version + '-unverified' }
+          const original = evaluatePluginCompatibility(changed, {}, host.version)
+          assert.deepEqual(original?.requirements, requirements, 'DSH requirements changed, review or retire the record')
+          assert.equal(original.exempted, false)
+        }
         const issue = evaluatePluginCompatibility(manifest, {}, host.version)
         if (issue) throw new Error(`DSH ${host.version} rejects ${JSON.stringify(issue.requirements)}`)
       }
       const script = options.mode === 'contracts' ? (manifest.scripts?.['check:host'] ? 'check:host' : undefined) : testScript(manifest)
-      if (script === undefined) {
-        if (options.mode === 'contracts' && item.entry?.manifestOnly && manifest.engines?.dsh) {
-          Object.assign(result, { status: 'manifest-only', reason: 'No check:host script. DSH accepted the declared version range.' })
-          report()
-          continue
-        }
+      const entryCheck = options.mode === 'contracts' && item.entry?.verified
+      if (script === undefined && !entryCheck) {
         const reason = config.exempt?.[options.mode]?.[item.id]
         if (!reason) throw new Error(`no ${options.mode === 'contracts' ? 'check:host' : 'test:cases / test'} script and not exempt (build/pipeline/plugin-gate.json)`)
         Object.assign(result, { status: 'exempt', reason })
         report()
         continue
       }
-      console.log(`\n==> ${item.id} (${item.kind}) ${resolved.commit.slice(0, 7)}: npm run ${script}`)
+      console.log(`\n==> ${item.id} (${item.kind}) ${resolved.commit.slice(0, 7)}: ${script ? 'npm run ' + script : 'entry lifecycle'}`)
       const temp = scratch ? join(scratch, 'tmp') : temporary
       const env = withGitBash({
         ...pluginEnvironment(process.env), COREPACK_ENABLE_PROJECT_SPEC: '0', TEMP: temp, TMP: temp, TMPDIR: temp,
@@ -330,8 +349,24 @@ export async function main(args = process.argv.slice(2)) {
       mkdirSync(env.DSH_HOME, { recursive: true })
       const [command, installArgs] = installCommand(directory, manifest)
       must(sh(command, installArgs, directory, env), `${item.id} install`)
-      if (item.kind === 'market') await prepareMarket({ id: item.id, directory, stage, hostRoot: host.target, env, mode: options.mode })
-      const run = sh('npm', ['run', script], directory, env)
+      if (item.kind === 'market') await prepareMarket({
+        id: item.id, directory, stage, hostRoot: host.target, env, mode: options.mode,
+        verifiedHost: host.version === config.verifiedHost.version,
+      })
+      if (entryCheck) {
+        must(sh('npm', ['run', 'build'], directory, env), item.id + ' build')
+        const entry = must(sh(process.execPath, [join(root, 'build/pipeline/market-entry-contract.mjs')], directory, env), item.id + ' entry')
+        process.stdout.write(entry.stdout)
+        result.lifecycle = 'passed'
+        if (!script) {
+          result.status = 'passed'
+          report()
+          continue
+        }
+      }
+      const run = item.id === 'tokens-connect' && options.mode === 'cases'
+        ? runConnectCases(directory, env, manifest)
+        : sh('npm', ['run', script], directory, env)
       process.stdout.write(run.stdout ?? '')
       process.stderr.write(run.stderr ?? '')
       result.summary = summarize(run.output)
