@@ -43,6 +43,17 @@ export function prepareSessionLogFixture(directory, stage, mode) {
   const host = realpathSync(join(directory, 'dsh/index.js'))
   if (host !== join(realpathSync(directory), 'dsh/index.js')) throw new Error('Unexpected session log host path')
   writeFileSync(host, sessionLogDelivery(readFileSync(host, 'utf8')))
+  // 定位旧断点是独立的只读请求，不能让模拟服务将其当成会话正文上传。
+  editTest(directory, 'tokens-session-log', 'support/fake-services.mjs', source =>
+    replaceOnce(source, "      if (request.url === '/api/org/') {", `      if (request.url === '/v1/session-logs/backfill?after=' &&
+          request.method === 'GET' && member && request.headers['x-tcw-account'] === member.userId &&
+          request.headers.authorization?.startsWith('Bearer ') && raw.length === 0) {
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          account: member.userId, items: [], next: null,
+        }))
+        return
+      }
+      if (request.url === '/api/org/') {`))
   editTest(directory, 'tokens-session-log', 'support/live-host-probe.mjs', source => {
     const updated = replaceOnce(source, "entry.session === 'session-live-ok')", `entry.session === 'session-live-ok' &&
       entry.throughSeq >= outcome.eventTypes.lastIndexOf('turn/end'))`)

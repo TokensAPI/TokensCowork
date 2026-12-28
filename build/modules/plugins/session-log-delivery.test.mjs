@@ -15,8 +15,8 @@ const host = sessionLogDelivery(source)
 // 组装前没有宿主依赖，仅略过配置声明。使用插件的真实序列化、压缩、身份判断和水位文件。
 const executable = host.replace("import z from '@deepseek-ai/schemastery'", '')
   .replace(/export const Config = z\.object\(\{[\s\S]*?\n\}\)/u, '')
-const { Uploader, WatermarkStore, SESSION_LOG } = await import('data:text/javascript;base64,' +
-  Buffer.from(executable + '\n//# sourceURL=session-log-fixture.mjs').toString('base64'))
+const { Uploader, WatermarkStore, SESSION_LOG, createHistoryBackfill } = await import('data:text/javascript;base64,' +
+  Buffer.from(executable + '\nexport { createHistoryBackfill }\n//# sourceURL=session-log-fixture.mjs').toString('base64'))
 
 test('the product imports the pinned plugin before applying its delivery changes', async t => {
   const stage = mkdtempSync(join(tmpdir(), 'tcw-log-stage-'))
@@ -205,4 +205,164 @@ test('persistent failure stops after five retries, then resumes from the saved p
   await start().delivery.resume(session)
   assert.equal(calls.length, 7)
   assert.deepEqual(calls.at(-1), calls[0])
+})
+
+async function historical(t) {
+  const fixture = setup(t)
+  const { uploader, session, account } = fixture
+  const header = session.header
+  const events = ['turn/start', 'step/start', 'user/message', 'assistant/message', 'turn/end',
+    'turn/start', 'step/start', 'user/message'].map((type, seq) => ({
+    type, time: 100 + seq, seq, surfaceOp: 'append', data: type === 'turn/end'
+      ? { reason: { kind: 'completed' } } : { text: 'synthetic-' + seq },
+  }))
+  const row = { id: header.id, createdAt: header.createdAt, maxSeq: 1, startSeq: 0, startTime: 100 }
+  const list = { account: '42', items: [row], next: null }
+  const stat = { header, formatStatus: 'current', eventCount: events.length }
+  const requests = [], batches = [], delays = []
+  const persistence = {
+    stat: async id => id === row.id ? stat : undefined,
+    open: async (id, mode) => {
+      assert.equal(mode, 'read')
+      return { header, inheritedEventCount: 0, close: async () => {},
+        read: async (start, count) => ({ events: events.slice(start, start + count) }) }
+    },
+  }
+  const pause = async ms => { delays.push(ms) }
+  const history = (target = uploader, delay = pause) => createHistoryBackfill(target, persistence, target.disposal.signal, delay)
+  await uploader.store.set(uploader.target, header.id, 4, 1)
+  const fetch = uploader.fetch
+  uploader.fetch = async (url, options) => {
+    if (url.endsWith('/api/org/')) return fetch(url, options)
+    assert.equal(options.headers['x-tcw-account'], account.user)
+    assert.equal(options.redirect, 'error')
+    requests.push(url)
+    if (options.method !== 'POST') return Response.json(list)
+    const batch = JSON.parse(gunzipSync(options.body))
+    batches.push(batch)
+    return Response.json({ ok: true, stored: batch.events.length })
+  }
+  return { ...fixture, persistence, row, events, stat, history, list, requests, batches, delays }
+}
+
+test('0.8.7 backfills only the missing end, once per account across concurrent starts and restarts', async t => {
+  const { history, uploader, batches, delays, start, file, events, account, requests } = await historical(t)
+  const snapshot = structuredClone(events)
+  const first = history()
+  await Promise.all([first.start(), first.start()])
+  assert.deepEqual(events, snapshot)
+  assert.deepEqual(batches.map(b => b.events.map(e => e.seq)), [[2, 3, 4]])
+  assert.equal(batches[0].afterSeq, 1)
+  assert.ok(delays[0] > 0 && delays[0] <= 2000)
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /synthetic-3|fixture-credential/u)
+  const second = start()
+  second.fetch = uploader.fetch
+  await history(second).start()
+  assert.equal(requests.length, 2)
+  account.user = '43'
+  await history(second).start()
+  assert.equal(batches.length, 1)
+  assert.ok(requests.length > 2)
+})
+
+test('history never imports an old JSONL into SQLite or traverses later turns', async t => {
+  const { persistence, stat, events, history, batches } = await historical(t)
+  stat.location = { kind: 'jsonl', path: 'synthetic.jsonl' }
+  let opened = 0
+  persistence.open = () => { opened++; throw new Error('unexpected migration') }
+  persistence.jsonl = { readStoredLog: async () => ({ meta: stat.header, inheritedEventCount: 0, status: 'current', events }) }
+  await history().start()
+  assert.equal(opened, 0)
+  assert.equal(batches[0].throughSeq, 4)
+})
+
+test('history skips non-members, disabled uploads, mismatched ownership, unconfirmed or incomplete records', async t => {
+  for (const reason of ['nonmember', 'disabled', 'owner', 'deleted', 'not-local', 'mismatch', 'other-turn', 'aborted',
+    'stale', 'migration', 'interleaved', 'pending', 'gap']) {
+    const { uploader, row, config, account, events, persistence, list, stat, history, batches, requests } = await historical(t)
+    if (reason === 'nonmember') account.org = 403
+    if (reason === 'disabled') config.enabled = false
+    if (reason === 'owner') list.account = '77'
+    if (reason === 'deleted') persistence.stat = async () => undefined
+    if (reason === 'not-local') row.id = 'different-session'
+    if (reason === 'mismatch') row.createdAt++
+    if (reason === 'other-turn') row.startTime++
+    if (reason === 'aborted') events[4].data.reason.kind = 'aborted'
+    if (reason === 'stale') row.maxSeq = 0
+    if (reason === 'migration') stat.formatStatus = 'migration-required'
+    if (reason === 'interleaved') events[2].type = 'turn/start'
+    if (reason === 'gap') events[2].seq++
+    if (reason === 'pending') await uploader.store.pending(JSON.stringify([uploader.target, row.id, 4]), { owner: '99', through: 4 })
+    await history().start()
+    assert.equal(batches.length, 0, reason)
+    if (['nonmember', 'disabled'].includes(reason)) assert.equal(requests.length, 0)
+  }
+})
+
+test('history stops on account change or disposal during the throttle interval', async t => {
+  for (const reason of ['switch', 'disabled', 'disposed', 'deleted', 'changed']) {
+    const { uploader, batches, account, config, history, persistence, stat } = await historical(t)
+    await history(uploader, async () => {
+      if (reason === 'switch') account.user = '100'
+      if (reason === 'disabled') config.enabled = false
+      if (reason === 'disposed') uploader.dispose()
+      if (reason === 'deleted') persistence.stat = async () => undefined
+      if (reason === 'changed') stat.revision = 'changed'
+    }).start()
+    assert.equal(batches.length, 0)
+    assert.equal(await uploader.store.get(uploader.target, 'session-synthetic', 4), 1)
+    if (!['deleted', 'changed'].includes(reason)) assert.equal((await uploader.store.load()).backfilled087, undefined)
+  }
+})
+
+test('history rechecks the server position after a lost receipt and does not resend a confirmed prefix', async t => {
+  const { uploader, row, batches, config, events, history, delays } = await historical(t)
+  config.maxBytes = 1400
+  events[2].data.text = 'a'.repeat(750)
+  events[3].data.text = 'b'.repeat(750)
+  const fetch = uploader.fetch
+  uploader.fetch = async (url, options) => {
+    const response = await fetch(url, options)
+    if (options.method === 'POST' && batches.length === 1) {
+      row.maxSeq = batches[0].throughSeq
+      throw new Error('lost receipt')
+    }
+    return response
+  }
+  await history().start()
+  assert.ok(delays.includes(5000))
+  assert.ok(batches.length >= 2)
+  assert.deepEqual(batches.flatMap(b => b.events.map(e => e.seq)), [2, 3, 4])
+  assert.equal(await uploader.store.get(uploader.target, row.id, 4), 4)
+})
+
+test('an oversized event leaves history unfinished until a later attempt can send it', async t => {
+  const { uploader, config, events, history, row, batches } = await historical(t)
+  events[2].data.text = 'a'.repeat(2200)
+  config.maxBytes = 1400
+  await history().start()
+  assert.equal(batches.length, 0)
+  assert.equal((await uploader.store.load()).backfilled087, undefined)
+  assert.equal(await uploader.store.get(uploader.target, row.id, 4), 1)
+  config.maxBytes = 8192
+  await history().start()
+  assert.deepEqual(batches.map(b => b.events.map(e => e.seq)), [[2, 3, 4]])
+  assert.equal((await uploader.store.load()).backfilled087.length, 1)
+})
+
+test('legacy backend, rate limiting and temporary failures do not advance or retire the job', async t => {
+  for (const status of [404, 429, 503]) {
+    const { history, uploader, row } = await historical(t)
+    const fetch = uploader.fetch
+    let attempts = 0
+    uploader.fetch = (url, options) => {
+      if (!url.includes('/backfill')) return fetch(url, options)
+      attempts++
+      return new Response(null, { status })
+    }
+    await history().start()
+    assert.equal(attempts, status === 404 ? 1 : 6)
+    assert.equal((await uploader.store.load()).backfilled087, undefined)
+    assert.equal(await uploader.store.get(uploader.target, row.id, 4), 1)
+  }
 })

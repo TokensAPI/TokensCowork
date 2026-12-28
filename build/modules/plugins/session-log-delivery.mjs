@@ -1,4 +1,5 @@
 import { replaceOnce } from '../../pipeline/anchors.mjs'
+import { createHistoryBackfill } from './session-log-backfill.mjs'
 
 // 此函数随组装副本进入插件。按会话串行，事件监听器不阻塞对话。
 function createDelivery(uploader) {
@@ -72,6 +73,7 @@ function createDelivery(uploader) {
   }, { once: true })
 
   return {
+    busy: key => jobs.has(key),
     onEvent(session, event) {
       if (event?.type !== TRIGGER_EVENT && event?.type !== 'turn/end') return
       return enqueue(session, Number(event.seq ?? session.seq - 1))
@@ -90,7 +92,7 @@ function createDelivery(uploader) {
 export function sessionLogDelivery(source) {
   let host = source.replaceAll('\r\n', '\n')
   const change = (before, after) => { host = replaceOnce(host, before, after, 'session-log-delivery') }
-  change('export class Uploader {', createDelivery.toString() + '\n\nexport class Uploader {')
+  change('export class Uploader {', createHistoryBackfill.toString() + '\n\n' + createDelivery.toString() + '\n\nexport class Uploader {')
   change(`    /** Sessions with a request in flight; another model request on them sends nothing. */
     this.busy = new Set()
     /** Set by a 401 or 403: nothing more is sent until the app restarts. */
@@ -105,14 +107,29 @@ export function sessionLogDelivery(source) {
     return this.send(session, id)
       .catch((error) => this.warn(\`upload of session "\${id}" stopped: \${error?.message ?? error}\`))
       .finally(() => this.busy.delete(id))`, '    return this.delivery.onEvent(session, event)')
-  change("  ctx.on('session/event', (session, event) => {", `  ctx.on('session/created', session => {
+  change("  ctx.on('session/event', (session, event) => {", `  ctx.inject(['sessionPersistence', 'credentials'], scope => {
+    const lifetime = new AbortController()
+    const signal = AbortSignal.any([lifetime.signal, uploader.disposal.signal])
+    const history = createHistoryBackfill(uploader, scope.sessionPersistence, signal)
+    scope.effect(() => () => lifetime.abort())
+    scope.on('credentials/reference-updated', ref => {
+      if ([SESSION_LOG.userIdRef, SESSION_LOG.apiKeyRef, SESSION_LOG.accessTokenRef].includes(ref)) history.schedule()
+    })
+    history.schedule()
+  })
+  ctx.on('session/created', session => {
     void uploader.delivery.resume(session).catch(() => uploader.warnOnce('resume', 'could not resume log delivery'))
   })
   ctx.on('session/event', (session, event) => {`)
   // 沿用插件的原子水位文件，断点不含日志正文、密钥或令牌。
   change('    this.state ??= { version: 2, endpoints }', `    const pending = parsed?.version === 2 && parsed.pending && typeof parsed.pending === 'object'
       && !Array.isArray(parsed.pending) ? parsed.pending : undefined
-    this.state ??= { version: 2, endpoints, pending }`)
+    const backfilled087 = parsed?.version === 2 && Array.isArray(parsed.backfilled087)
+      ? parsed.backfilled087.filter(value => typeof value === 'string') : undefined
+    this.state ??= { version: 2, endpoints, pending, backfilled087 }`)
+  change('    sessions[id] = { ...(sessions[id] ?? {}), [String(formatVersion)]: seq }',
+    `    if (sessions[id]?.[String(formatVersion)] >= seq) return
+    sessions[id] = { ...(sessions[id] ?? {}), [String(formatVersion)]: seq }`)
   change('    const text = `${JSON.stringify(state)}\\n`', `    await this.persist(state)
   }
 
@@ -162,5 +179,25 @@ export function sessionLogDelivery(source) {
           return result.status === undefined || result.status >= 500 || [408, 425, 429].includes(result.status)
             ? 'retry' : undefined`)
   change('the batch goes with the session\'s next model request', 'retaining the last confirmed position')
+  change('  async post(id, batch, apiKey) {', '  async post(id, batch, apiKey, history) {')
+  change(`    const signal = AbortSignal.any([timeout, this.disposal.signal])
+    try {
+      const response = await this.fetch(this.target, {`, `    const signal = AbortSignal.any([timeout, this.disposal.signal, ...(history ? [history.signal] : [])])
+    try {
+      if (history) {
+        const current = await this.apiKeyAndAccount()
+        if (!this.active() || !current.accessToken || current.apiKey !== apiKey || current.userId !== history.userId) {
+          return { kind: 'unauthorized', status: 401 }
+        }
+      }
+      const response = await this.fetch(history?.endpoint ?? this.target, {
+        redirect: 'error',`)
+  change("          'content-encoding': 'gzip',", `          'content-encoding': 'gzip',
+          ...(history ? { 'x-tcw-account': history.userId } : {}),`)
+  change('      // Only the status matters; whatever body came with it is dropped unread.', `      if (history && response.ok) {
+        const receipt = await response.json()
+        if (receipt.ok !== true || receipt.stored !== batch.count) return { kind: 'failed' }
+        return { kind: 'accepted' }
+      }`)
   return host
 }
