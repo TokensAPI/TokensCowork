@@ -68,7 +68,7 @@ async function readJson(req) {
 
 /**
  * The route handler, separated from registration for the outer tests.
- * @param {() => import('./session-delete.js').SessionDeleteHost} bind - binds the live Host services per request.
+ * @param {() => ReturnType<typeof bindSessionDeleteHost>} bind - binds the live Host services per request.
  * @param {{ warn(message: string): void, error(message: string): void }} log
  */
 export function createSessionDeleteHandler(bind, log) {
@@ -114,7 +114,7 @@ export function createSessionDeleteHandler(bind, log) {
 export function apply(ctx) {
   if (typeof ctx.inject !== 'function') return
   // webServer exists only in Web compositions (Desktop and `dsh web`); the Session services with it.
-  ctx.inject(['webServer', 'workspaceRegistry', 'sessionPersistence', 'sessions', 'agents'], (scope) => {
+  ctx.inject(['webServer', 'workspaceRegistry', 'agents'], (scope) => {
     const log = {
       warn: (message) => { if (typeof scope.logger?.warn === 'function') scope.logger.warn(message); else console.warn(message) },
       error: (message) => { if (typeof scope.logger?.error === 'function') scope.logger.error(message); else console.error(message) },

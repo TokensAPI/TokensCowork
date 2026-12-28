@@ -164,10 +164,8 @@ window.__ModuleLoader__.load({
         var confirmDelete = async function (sessionId) {
           var workspace = scope.get('uiWorkspace')
           if (workspace === undefined) throw new Error(t('unavailable'))
-          // Upstream's own stop-and-archive: stops running work, blocks later wakes, and clears
-          // the Session when it is the one on screen.
-          await workspace.archiveSession(sessionId, { stopActivity: true })
-          await postDelete(sessionId)
+          var result = await postDelete(sessionId)
+          workspace.tokensClearDeleted(result.deleted.concat(sessionId))
           var sessions = scope.get('sessions')
           if (sessions !== undefined && typeof sessions.refresh === 'function') await sessions.refresh()
         }

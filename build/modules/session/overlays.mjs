@@ -2,9 +2,7 @@
  * session：永久删除会话与切换时的侧栏引用生命周期
  * - 功能代码在产品 bundle（@tokenscowork/desktop-product 的 lib/）：宿主私有路由
  *   POST /tokens/session/delete + 会话右键菜单「删除」与确认框，不改上游源码；
- * - dsh-agent 记下 create / resume 返回的 AgentHandle，按会话释放
- *   （上游 session-controller 只留 .agent、把 handle 丢了，打开过的会话写句柄与 lease 一直留到退出）。
- * 删除步骤与顺序见 assets/lib/session-delete.js 文件头。
+ * - 官方 WorkspaceRegistry.deleteSession 负责删除。产品在停止事件中释放保留的 AgentHandle。
  * ==================================================================== */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -32,13 +30,10 @@ export function retainAgentHandles(source) {
     `  ${MARKER}: handles create / resume / createFromData returned, so a deleted Session can be released.\n`
     + '  private readonly tokensHandles = new Map<SessionId, AgentHandle>()\n',
     'AgentRegistry store')
-  text = replaceOnce(text, '    return Reflect.apply(target.createAgent, receiver, [ownerCtx, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(target.createAgent, receiver, [ownerCtx, options]))\n', 'create')
-  text = replaceOnce(text, '    return Reflect.apply(target.resume, receiver, [ownerCtx, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(target.resume, receiver, [ownerCtx, options]))\n', 'resume')
-  text = replaceOnce(text, '    return Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options])\n',
-    '    return this.tokensTrack(await Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options]))\n',
-    'createFromData')
+  // 0.4 funnels all three entry points through AgentFactory.start. Preserve synchronous throws.
+  text = replaceOnce(text, '    return Reflect.apply(target.start, receiver, [ownerCtx, request])\n',
+    '    return Reflect.apply(target.start, receiver, [ownerCtx, request]).then(handle => this.tokensTrack(handle))\n',
+    'AgentFactory.start')
   return insertBefore(text, '  /**\n   * Look up a live agent.\n',
     `  ${MARKER}: keep the newest handle per Session; drop handles whose Agent already left.\n`
     + '  private tokensTrack(handle: AgentHandle): AgentHandle {\n'
@@ -125,8 +120,8 @@ export default [
     kind: 'workaround',
     files: { registry: agentRegistry },
     apply: ({ registry }) => ({ registry: retainAgentHandles(registry) }),
-    why: '0.2.3 的 session-controller 调 agents.resume / create 后只取 .agent、丢掉 AgentHandle；会话一旦在界面打开，Agent、写句柄与 lease 就留到进程退出，外部没有公开途径释放，删目录会剩一个还在写的会话（Windows 上目录也删不掉）。注册表记下 handle，加 tokensReleaseAgent(id) 用 handle.dispose() 按上游顺序拆掉。',
-    retireWhen: '上游提供按会话卸载 Agent 的公开接口或自带删除会话时，产品 bundle 改用该接口后删除。',
+    why: '官方停止事件取消运行中的回答，已打开会话仍需通过 AgentHandle.dispose 释放写锁。',
+    retireWhen: '上游自行释放打开过的会话句柄后移除。',
   },
   {
     id: 'session.delete-bundle',
@@ -135,17 +130,27 @@ export default [
     kind: 'customization',
     files: ({ product }) => ({
       manifest: { path: `${bundleDir(product)}/package.json`, json: true },
+      navigation: 'packages/client/ui-workspace/src/client/navigation.ts',
       patch: `${bundleDir(product)}/cordis.patch.yml`,
       ...Object.fromEntries(BUNDLE_LIB.map(file => [file, { path: `${bundleDir(product)}/lib/${file}`, optional: true }])),
+      searchSpec: { path: 'packages/session-search/session-search-sqlite/tests/tokenscowork-partial.spec.ts', optional: true },
       spec: { path: SESSION_DELETE_SPEC, optional: true },
     }),
-    apply: ({ manifest, patch }) => ({
+    apply: ({ manifest, patch, navigation }) => ({
+      navigation: insertBefore(navigation, '  private clearMain(): void {', [
+        '  /** Clear only the selection actually deleted, after the Host confirms success. */',
+        '  tokensClearDeleted(ids: readonly SessionId[]): void {',
+        '    const current = this.mainReference?.sessionId',
+        '    if (current !== undefined && ids.includes(current)) this.clearMain()',
+        '  }', '', '',
+      ].join('\n'), 'UiWorkspaceService.clearMain'),
       manifest: bundleWithSessionDelete(manifest),
       patch: patchWithSessionDelete(patch),
       ...Object.fromEntries(BUNDLE_LIB.map(file => [file, readFileSync(resolve(assets, 'lib', file), 'utf8')])),
+      searchSpec: readFileSync(resolve(assets, 'tokenscowork-partial.spec.ts'), 'utf8'),
       spec: readFileSync(resolve(assets, 'tokenscowork-session-delete.spec.ts'), 'utf8'),
     }),
-    why: '0.7.x 有会话右键「删除」（删会话目录与宿主记录、释放 Agent），0.2.3 没有，缺了算功能倒退。做成产品 bundle 的插件（宿主私有路由 + 官方会话右键菜单扩展点 contextMenus target session + shell.overlay 确认框），不改上游源码；路由只认宿主 owner 身份 + 同源 + JSON。staging 用例在真实 JSONL 存储上验证（当前格式 / 历史代际 / 子智能体 / 被占用的写者）。',
-    retireWhen: '上游自带删除会话（宿主 API + 界面）且会删掉磁盘上的会话目录时删除。',
+    why: '保留本机所有者的右键确认入口，通过官方工作区删除会话树。成功后再清空已删除的选中会话。',
+    retireWhen: '上游提供完整的本机删除界面后移除。',
   },
 ]

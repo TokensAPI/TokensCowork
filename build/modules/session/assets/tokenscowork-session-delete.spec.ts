@@ -1,16 +1,12 @@
-/**
- * TokensCowork session.delete-bundle: the product bundle's Session deletion against the real JSONL backend.
- *
- * Sessions are written by the shipped persistence (current format, a historical generation, subagent and side
- * children, an unrelated fork); the Workspace registry and Agent registry are recording stand-ins. The spec checks
- * the on-disk result (every generation, lock and child directory gone; others untouched), the backend's own view
- * (stat / list), the registry cleanup order, and that a Session still owned by a writer is refused and kept.
- * Copied into staging by build/modules/session.
- */
+/** Real DSH registry, JSONL store and product deletion adapter. @module */
 import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import WorkspaceRegistry from '../../../workspace/workspace/src/index.ts'
+import Storage from '../../../storage/storage/src/index.ts'
+import { DomainFacility } from '../../../storage/storage-domain/src/index.ts'
+import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -24,7 +20,7 @@ const id = (value: string): SessionId => brandString<SessionId>(value)
 
 let root: string
 let ctx: Context
-let fiber: { dispose(): Promise<unknown> }
+let host: ReturnType<typeof bindSessionDeleteHost>
 let calls: string[]
 
 function header(value: string, extra: Partial<SessionHeader> = {}): SessionHeader {
@@ -37,33 +33,27 @@ async function store(value: SessionHeader): Promise<void> {
   await handle.close()
 }
 
-/** The Host services the bundle binds, around the real persistence. */
-function host(agents: Record<string, unknown> = {}) {
-  const workspace = { detachSession: async (sid: string) => { calls.push(`detach ${sid}`) } }
-  return bindSessionDeleteHost({
-    sessionPersistence: ctx.sessionPersistence,
-    sessions: { get: () => undefined },
-    agents: { get: () => undefined, tokensReleaseAgent: async (sid: string) => { calls.push(`release ${sid}`); return 'absent' }, ...agents },
-    workspaceRegistry: {
-      archiveSession: async (sid: string, options: unknown) => { calls.push(`archive ${sid} ${JSON.stringify(options)}`) },
-      list: () => [workspace],
-      unpinSession: async (sid: string) => { calls.push(`unpin ${sid}`) },
-      unarchiveSession: async (sid: string) => { calls.push(`unarchive ${sid}`) },
-    },
-    waterfall: async () => [],
-    logger: { warn: (message: string) => { calls.push(`warn ${message.slice(0, 40)}`) } },
-  })
-}
-
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'tcw-session-delete-'))
   ctx = new Context()
-  fiber = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.plugin(Storage)
+  ctx.storage.backend.register('memory', new MemoryStorageBackend())
+  const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+  ctx.storage.mount('domain', facility)
+  ctx.provide('storageDomain', facility)
+  await ctx.plugin(WorkspaceRegistry)
   calls = []
+  ctx.on('workspace/session-deleted', ({ sessionIds }) => { calls.push(...sessionIds) })
+  host = bindSessionDeleteHost({
+    on: ctx.on.bind(ctx),
+    workspaceRegistry: ctx.workspaceRegistry,
+    agents: { tokensReleaseAgent: async (sid: string) => { calls.push('release ' + sid) } },
+  })
 })
 
 afterEach(async () => {
-  await fiber.dispose()
+  await ctx.fiber.dispose()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -77,7 +67,11 @@ describe('TokensCowork session deletion on the JSONL backend', () => {
     const parentDir = dirname((await ctx.sessionPersistence.stat(id('session-parent')))?.location?.path ?? '')
     expect(await readdir(parentDir)).toContain('session.v4.jsonl')
 
-    const result = await deleteSession(host(), 'session-parent')
+    await mkdir(join(parentDir, 'attachments'))
+    await writeFile(join(parentDir, 'attachments', 'example.txt'), 'fixture')
+    await ctx.workspaceRegistry.pinSession(id('session-parent'))
+    const result = await deleteSession(host, 'session-parent')
+    expect(ctx.workspaceRegistry.pinnedSessionIds).not.toContain('session-parent')
 
     // Parent first in the report; children were removed deepest first (list order is not promised).
     expect(result.deleted[0]).toBe('session-parent')
@@ -86,9 +80,7 @@ describe('TokensCowork session deletion on the JSONL backend', () => {
     for (const gone of result.deleted) expect(await ctx.sessionPersistence.stat(id(gone))).toBeUndefined()
     expect((await ctx.sessionPersistence.list()).map(snapshot => String(snapshot.header.id))).toEqual(['session-other'])
     await expect(readdir(parentDir)).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(calls[0]).toBe('archive session-parent {"stopActivity":true}')
-    // Registry cleanup comes last, after storage is gone, and unarchive is the very last step per Session.
-    expect(calls.slice(-3)).toEqual(['detach session-parent', 'unpin session-parent', 'unarchive session-parent'])
+    expect(calls.slice(4).sort()).toEqual([...result.deleted].sort())
     expect(calls.filter(call => call.startsWith('release '))).toHaveLength(4)
   })
 
@@ -104,35 +96,44 @@ describe('TokensCowork session deletion on the JSONL backend', () => {
     ].join('\n'))
     expect((await ctx.sessionPersistence.stat(value.id))?.formatStatus).toBe('migration-required')
 
-    expect((await deleteSession(host(), 'session-v2')).deleted).toEqual(['session-v2'])
+    expect((await deleteSession(host, 'session-v2')).deleted).toEqual(['session-v2'])
     await expect(readdir(dirname(path))).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(calls.some(call => call.startsWith('warn session delete: "session-v2" is stored'))).toBe(true)
   })
 
   it('refuses while another writer owns the log, keeping every file', async () => {
     await store(header('session-held'))
     const writer = await ctx.sessionPersistence.open(id('session-held'), 'write')
     try {
-      await expect(deleteSession(host(), 'session-held')).rejects.toMatchObject({ name: 'SessionDeleteError', code: 'owned' })
+      await expect(deleteSession(host, 'session-held')).rejects.toMatchObject({ name: 'SessionDeleteError', code: 'owned' })
       expect(await ctx.sessionPersistence.stat(id('session-held'))).toBeDefined()
-      expect(calls.some(call => call.startsWith('unarchive'))).toBe(false)
+      expect(calls).toEqual(['release session-held'])
     } finally {
       await writer.close()
     }
   })
 
-  it('refuses while a live Agent cannot be released', async () => {
-    await store(header('session-live'))
-    const agents = { get: () => ({ status: 'idle' }), tokensReleaseAgent: async () => 'unowned' }
-    await expect(deleteSession(host(agents), 'session-live')).rejects.toMatchObject({ code: 'owned' })
-    expect(await ctx.sessionPersistence.stat(id('session-live'))).toBeDefined()
+  it('preserves the entire tree and pin when a child writer is busy, then retries', async () => {
+    await store(header('session-root'))
+    await store(header('session-busy', { origin: 'side', parentSession: id('session-root') }))
+    await ctx.workspaceRegistry.pinSession(id('session-root'))
+    const writer = await ctx.sessionPersistence.open(id('session-busy'), 'write')
+    try {
+      await expect(deleteSession(host, 'session-root')).rejects.toMatchObject({ code: 'owned' })
+      expect(ctx.workspaceRegistry.pinnedSessionIds).toContain('session-root')
+      expect(ctx.workspaceRegistry.archivedSessionIds).not.toContain('session-root')
+      expect(await ctx.sessionPersistence.list()).toHaveLength(2)
+    } finally {
+      await writer.close()
+    }
+    expect((await deleteSession(host, 'session-root')).deleted).toHaveLength(2)
+    expect(calls.filter(call => call === 'release session-root')).toHaveLength(2)
   })
 
-  it('refuses a child Session on its own and finishes registry cleanup for a vanished id', async () => {
+  it('refuses a child Session on its own and treats a vanished id as already deleted', async () => {
     await store(header('session-a'))
     await store(header('session-a-child', { origin: 'subagent', parentSession: id('session-a'), delegationDepth: 1 }))
-    await expect(deleteSession(host(), 'session-a-child')).rejects.toMatchObject({ code: 'child' })
-    expect(await deleteSession(host(), 'session-never-stored')).toEqual({ deleted: [] })
-    expect(calls).toEqual(['detach session-never-stored', 'unpin session-never-stored', 'unarchive session-never-stored'])
+    await expect(deleteSession(host, 'session-a-child')).rejects.toMatchObject({ code: 'child' })
+    expect(await deleteSession(host, 'session-never-stored')).toEqual({ deleted: [] })
+    expect(calls).toEqual([])
   })
 })
