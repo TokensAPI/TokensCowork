@@ -164,22 +164,20 @@ const nativeAnchor = group => 'native-' + group.kind + '-' + group.items[0]
 
 function renderCompaction() {
   const windows = [1048576, 262144].map(size => {
-    const threshold = Math.floor(Math.min(size * 0.8, size - 32768 - 65536))
+    const threshold = Math.floor(Math.min(size * 0.9, size - 32768))
     return `<div><b>${size.toLocaleString('en-US')} 窗口</b>
       <div class="pressure-track" aria-hidden="true"><span style="width:${100 * threshold / size}%"></span></div>
       估算达到 <b>${threshold.toLocaleString('en-US')}</b> tokens 开始处理</div>`
   })
   return `<div class="howto">
-    <p><b>沿用 DSH 官方压缩机制</b>　宿主负责触发、修剪、摘要与超限重试。TokensCowork 提供模型窗口配置，设置<a href="#M6">摘要输出上限</a>，并<a href="#M7">拦截无效摘要</a>。客户端不自行分段压缩，也不根据单次报错改写模型容量。</p>
+    <p><b>沿用 DSH 官方压缩机制</b>　宿主负责触发、生成摘要与超限恢复。TokensCowork 提供模型窗口配置，设置<a href="#M6">摘要输出上限</a>，并<a href="#M7">拦截无效摘要</a>。客户端不自行分段压缩，也不根据单次报错改写模型容量。</p>
     <p><b>何时开始压缩</b>　每步前，宿主结合上次可用的用量与新增内容，估算系统提示、工具定义、历史消息、图片和工具结果的总量。新输入或本步工具结果仍可能让实际请求超出估算。</p>
-    <p>默认阈值取两项中的较小值，向下取整。以下按输出预留 32,768、额外余量 65,536 计算。色条表示阈值占各自窗口的比例。</p>
-    <p><code>min(窗口 × 80%, 窗口 − 输出预留 − 额外余量)</code></p>
+    <p>默认阈值取两项中的较小值，向下取整。默认保留 32,768 tokens，触发点不再扣除输出上限。色条表示阈值占各自窗口的比例。</p>
+    <p><code>min(窗口 × 90%, 窗口 − 32,768)</code></p>
     <div class="pressure-examples">${windows.join('')}</div>
-    <p><b>主动压缩</b>　达到阈值 → 修剪旧工具结果 → 重新估算 → 仍超阈值才压缩较早历史。默认按扣除输出预留后预算的 16% 保留近期内容，边界避开未完成的工具调用。</p>
-    <p><b>超限恢复 · DSH 0.3.0-rc.3</b>　服务端确认超限后，宿主可以直接尝试恢复，无需等到主动压缩阈值。</p>
-    <div class="pressure-steps"><span>① 修剪工具结果<br>减少旧工具输出占用</span><span>② 生成一次摘要<br>校验通过后替换所选历史</span><span>③ 判断能否重试<br>上下文发生替换且未取消时，默认最多重试一次</span></div>
-    <p>摘要请求不会自动拆分。摘要超限或校验失败时，不写入该摘要。若先前修剪已生效，仍可能带着缩短后的历史重试并再次超限。宿主不会根据这次报错自动下调目录窗口。</p>
-    <p><b>为什么声明 1M 仍会超限</b>　一次请求的模型目录声明 1,048,576，实际线路只接受 262,144。修剪后摘要输入仍有 282,456，重试对话仍有 282,415，均超过该线路上限。此时即使触发了恢复，也可能无法生成摘要。线路选择由服务端负责。</p>
+    <p><b>主动压缩</b>　默认达到阈值后直接请求摘要，保留工具结果参与摘要。摘要校验通过后用检查点替换已应答历史，并引用近期对话。未完成的回合另行保留。</p>
+    <p><b>超限恢复 · DSH 0.4.0-rc.1</b>　恢复由官方宿主处理。摘要请求也受实际窗口限制，不能保证每次超限都能恢复。未增加分段上传或额外重试。</p>
+    <p><b>为什么声明 1M 仍会超限</b>　如果服务实际只接受 262,144 tokens，输入 282,415 已超限，却还没达到按 1M 计算的触发点。服务端需提供准确的容量。</p>
     <p><b>手动压缩</b>　在会话空闲时输入 <code>/compact</code>，无需等到阈值。没有可安全压缩的历史时不会强行截断。</p>
   </div>`
 }
@@ -780,7 +778,7 @@ function tocItem({ id, number, label, count, children, className = '', entry = f
 }
 
 /** 把事实渲染为完整的 HTML 页面（\n 换行，结尾一个换行）。 */
-function renderCapabilities({ groups, presets, featureAccess }, points) {
+function renderCapabilities({ groups, presets, featureAccess, migrations = [] }, points) {
   const pointMap = new Map(points.map(p => [p.id, p]))
   const count = kind => groups.filter(g => g.kind === kind).reduce((total, g) => total + g.items.length, 0)
   const styles = { gap: 'missing', check: 'pending', hidden: 'deferred', changed: 'upstream', kept: 'implemented',
@@ -797,8 +795,14 @@ function renderCapabilities({ groups, presets, featureAccess }, points) {
     '<h2>DSH 原生能力反查 <span class="pill" data-count-for="native"></span></h2>',
     '<div class="native-intro">',
     `<p class="lead">从官方桌面端出发，逐项查找产品中的对应入口、依赖和限制。共 ${groups.length} 组，覆盖 ${count('rows')} 个不同配置编号、${count('packages')} 个官方包及 ${count('desktop')} 个桌面壳文件。</p>`,
-    `<div class="howto"><p><b>本地源码已修</b>　${fixed.map(jump).join(' · ')}。改动尚未发布。</p><p>Windows 预发布包用于对照。验证使用工作区覆盖与隔离配置。<a href="#native-results">查看逐项结果</a> · <a href="#native-hidden">功能入口与使用限制</a></p></div>`,
-    `<h3 id="native-results">本轮验证 · ${reviewed.length} 项</h3>`,
+    `<div class="howto"><p><b>继承的源码修复</b>　${fixed.map(jump).join(' · ')}。改动尚未发布。</p><p>以下历史测试仅供对照，0.9.0 需单独验收。<a href="#native-results">查看逐项结果</a> · <a href="#native-hidden">功能入口与使用限制</a></p></div>`,
+    ...(migrations.length ? [
+      `<details open><summary>0.4 升级指南 · ${migrations.flatMap(g => g.ids).length} 项迁移检查</summary>`,
+      '<div class="tablewrap"><table class="vstable"><thead><tr><th>模块</th><th>适配与验收重点</th></tr></thead><tbody>',
+      ...migrations.map(g => `<tr><th scope="row">${escapeHtml(g.title)}</th><td>${escapeHtml(g.note)}<details><summary>指南目录 · ${g.ids.length}</summary><code>${g.ids.map(escapeHtml).join(' · ')}</code></details></td></tr>`),
+      '</tbody></table></div></details>',
+    ] : []),
+    `<h3 id="native-results">升级前验证记录 · ${reviewed.length} 项</h3>`,
     '<p class="note">点击功能名查看测试条件和剩余限制。组件通过只覆盖所列场景。</p>',
     '<div class="tablewrap"><table class="vstable"><thead><tr><th>功能</th><th>结果</th><th>发现</th></tr></thead><tbody>',
     ...reviewed.map(g => `<tr><th scope="row">${jump(g)}</th><td class="st"><span class="tag st st-${styles[g.status]}">${capabilityStates[g.status]}</span></td><td>${escapeHtml(g.result)}</td></tr>`),
@@ -814,7 +818,7 @@ function renderCapabilities({ groups, presets, featureAccess }, points) {
     '<div class="tablewrap"><table class="vstable"><thead><tr><th>预设</th><th>代表性能力</th><th>容易误判的限制</th></tr></thead><tbody>',
     ...presets.map(p => `<tr><th>${escapeHtml(p.title)} <code>${escapeHtml(p.id)}</code></th><td>${escapeHtml(p.tools)}</td><td>${escapeHtml(p.limit)}</td></tr>`),
     '</tbody></table></div></details>',
-    '<details><summary>为什么有的官方插件找不到？</summary><p>19 个随包可选项里，产品额外隐藏 3 项，包括朗读、自定义索引市场和徽章技能。上游自身另有 5 项默认不展示，其余 11 项保留可选登记。两个外部子智能体和七个官方连接器的下载入口受市场策略限制。</p></details>',
+    '<details><summary>为什么有的官方插件找不到？</summary><p>18 个随包可选项里，产品额外隐藏 3 项，包括朗读、自定义索引市场和徽章技能。上游自身另有 4 项默认不展示，其余 11 项保留可选登记。两个外部子智能体和七个官方连接器的下载入口受市场策略限制。</p></details>',
     '<details><summary>核对范围与证据来源</summary><p>以固定版本的 <code>deepseek-harness</code> 为基准。读取 <code>packages/bundle/base</code>、<code>packages/bundle/web-app</code> 和 <code>apps/desktop-host</code> 的组合配置，含 Computer Use 和五种预设。配置编号跨文件去重，重复出现不表示同一作用域。另核对 <code>packages/util/official-bundles/src</code> 的随包、按需、连接器及隐藏清单，抽查 <code>apps/desktop/src</code>。对照产品补丁、内置插件和覆盖登记。</p><p>不含独立 CLI、SDK、ACP、无界面模式或用户后装插件。此表不能证明所有菜单、键盘操作或外部服务均已真机验收。</p></details>',
     '</div>',
     `<div class="native-tabs" role="group" aria-label="按原生能力状态筛选">${tabs.join('')}</div>`,

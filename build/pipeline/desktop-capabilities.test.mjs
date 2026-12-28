@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, globSync, readFileSync } from 'node:fs'
+import { basename, dirname, resolve } from 'node:path'
 import { test } from 'node:test'
 import { hiddenBundles } from '../modules/market/overlays.mjs'
 import { validateCapabilities } from './desktop-capabilities.mjs'
@@ -13,6 +13,14 @@ const read = path => readFileSync(resolve(upstream, path), 'utf8').replaceAll('\
 const checked = (kind, status) => audit.groups
   .filter(g => g.kind === kind && (!status || g.status === status)).flatMap(g => g.items)
 const source = { skip: !existsSync(resolve(upstream, 'package.json')) && 'deepseek-harness not checked out' }
+
+test('each DSH 0.4 migration guide has exactly one product review', source, () => {
+  const guides = globSync('docs/upgrade-guide/v0.4*/**/guide.zh.md', { cwd: upstream })
+    .map(file => basename(dirname(file)))
+  assert.ok(guides.length > 0)
+  assert.deepEqual(audit.migrations.flatMap(group => group.ids).sort(), guides.sort())
+  for (const { title, note, ids } of audit.migrations) assert.ok(title && note && ids.length)
+})
 
 test('native review covers every declared Desktop patch, including nested preset and Computer Use rows', source, () => {
   const rows = new Set()
@@ -33,7 +41,7 @@ test('native review covers every declared Desktop patch, including nested preset
 })
 
 function packages(text, name) {
-  const declaration = text.split('export const ' + name + ':')[1]?.split('\n]')[0]
+  const declaration = text.split(new RegExp('export const ' + name + '(?=[: ])', 'u'))[1]?.split('\n]')[0]
   assert.ok(declaration, name)
   const names = [...declaration.matchAll(/'@deepseek-ai\/dsh-([^']+)'/gu)].map(match => match[1])
   assert.ok(names.length, name)
@@ -47,7 +55,7 @@ test('optional plugins distinguish upstream visibility, product hiding and separ
   const optional = packages(list, 'OPTIONAL_BUNDLES')
   const downloaded = packages(list, 'ON_DEMAND_BUNDLES')
   const connectors = packages(list, 'CONNECTOR_BUNDLES')
-  assert.deepEqual([optional.length, downloaded.length, connectors.length], [19, 2, 7],
+  assert.deepEqual([optional.length, downloaded.length, connectors.length], [18, 2, 7],
     'Recheck the published counts for Desktop optional, on-demand and connector packages')
   assert.deepEqual(checked('packages').sort(), [...optional, ...downloaded, ...connectors].sort())
   const original = packages(manager, 'HIDDEN_BUNDLES')
@@ -56,7 +64,7 @@ test('optional plugins distinguish upstream visibility, product hiding and separ
   assert.deepEqual(checked('packages', 'hidden').sort(), productHidden.sort())
   assert.equal(productHidden.length, 3)
   assert.equal(checked('packages', 'optional').length, 11)
-  const unlisted = ['ralph-bundle', 'liveshare', 'session-search'].map(dir => {
+  const unlisted = ['liveshare', 'session-search'].map(dir => {
     const pkg = JSON.parse(read('packages/experimental/' + dir + '/package.json'))
     assert.equal(pkg.dsh.bundle.listedByDefault, false)
     return pkg.name.slice('@deepseek-ai/dsh-'.length)

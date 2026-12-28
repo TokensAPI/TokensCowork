@@ -1,10 +1,47 @@
 {
-  "harness": "181d6850adc0aee018af2e4d66def7f42f23e3be",
+  "harness": "a27af8b2726eccfcbdbffc1c79b5100248bb81bc",
+  "migrations": [
+    {
+      "title": "模型路由与压缩",
+      "ids": ["auxiliary-models", "compaction-pressure-trigger", "pi-ai-1-11-model-catalog", "llm-type-map-declarations"],
+      "note": "默认辅助任务跟随主模型。客户端更换接口后要检查四种辅助任务的费用归属、图片输入和推理档位。压缩改用新阈值，保留无效摘要保护。"
+    },
+    {
+      "title": "会话检索与删除",
+      "ids": ["session-search-service", "session-search-remote-stream", "workspace-session-stop-session-ids"],
+      "note": "检索从流式接口读取 SQLite 索引。停止请求携带一组会话。复核右键删除后的索引、附件和子会话，不只检查列表是否消失。"
+    },
+    {
+      "title": "多目录与旧任务",
+      "ids": ["workspace-identity-by-id", "workspace-environment", "workspace-client-environments", "explicit-hostid-workspace-files"],
+      "note": "工作区使用环境及主机坐标。定时任务与 webhook 按工作区编号绑定。存储版本升至 3，需隔离演练同名目录、任务投递和回退。"
+    },
+    {
+      "title": "智能体与后台任务",
+      "ids": ["agent-carrier", "agent-loop-create", "subagent-parent-options", "subagent-fork-step", "team-menu-default", "job-registry-detach", "ptc-remove-execution-mode"],
+      "note": "在统一的 start 入口记录句柄，检查分支会话继承、团队开关、后台任务脱离和 PTC 运行。旧工作流工具已移除。"
+    },
+    {
+      "title": "插件与命令",
+      "ids": ["cordis-event-options", "cordis-associate-colon", "cordis-std-timer", "client-commands", "input-trigger"],
+      "note": "旧插件要核对事件选项、服务名、计时器和命令注册顺序。模型菜单测试已适配命令服务与团队状态。"
+    },
+    {
+      "title": "侧栏与内容显示",
+      "ids": ["new-file-preview-removal", "conversation-scroll-marks", "transcript-width-variables", "forge-service-domains"],
+      "note": "核对文件内搜索、代码评审入口、长会话滚动位置和四种主题下的正文宽度。"
+    },
+    {
+      "title": "电脑操作",
+      "ids": ["cua-helper-build"],
+      "note": "已验证 Windows 辅助程序与动画组件构建。多屏缩放、暂停提示、实际点击、macOS 截图和授权需真机复核。"
+    }
+  ],
   "presets": [
     {
       "title": "标准",
       "id": "standard",
-      "tools": "文件、终端、文档、技能、计划、定时任务、子智能体、工作流",
+      "tools": "文件、终端、文档、技能、计划、定时任务、子智能体",
       "limit": "默认预设。插件管理工具受配置和审批限制，市场工具默认关闭。"
     },
     {
@@ -17,7 +54,7 @@
       "title": "PTC",
       "id": "ptc",
       "tools": "文件、终端、文档、技能、定时任务、子智能体、程序化工具调用",
-      "limit": "单独关闭两项工作流注册。程序化工具调用与工作流开关不同。"
+      "limit": "程序化工具调用统一用 scoped-repl 执行，旧执行模式配置需复核。"
     },
     {
       "title": "极简",
@@ -28,7 +65,7 @@
     {
       "title": "定制",
       "id": "cordis",
-      "tools": "文件、终端、技能、子智能体、工作流、插件定制",
+      "tools": "文件、终端、技能、子智能体、插件定制",
       "limit": "声明插件管理和市场工具，受配置及授权限制。没有单独声明文档工具。"
     }
   ],
@@ -199,7 +236,7 @@
       "kind": "packages",
       "status": "optional",
       "title": "自定义 MCP 管理和导入",
-      "note": "可选开启。管理和导入测试使用临时配置，官方连接器下载仍关闭。",
+      "note": "新版双栏插件管理器中保留自定义服务器、导入和风险确认，隐藏官方目录和安装操作。需实测空列表下添加与导入。",
       "links": ["P18", "PL8"],
       "items": ["client-ui-connectors"]
     },
@@ -358,10 +395,10 @@
     {
       "kind": "packages",
       "status": "upstream",
-      "title": "全文搜索、Ralph 循环和 Live Share 默认不列出",
-      "note": "三个包在各自的 package.json 声明 listedByDefault 为 false。即使列入「更多」排序表，未启用、未单独安装且未运行时也不展示。常规会话索引仍保留。",
+      "title": "可选搜索工具和 Live Share 默认不列出",
+      "note": "两项实验包的 listedByDefault 均为 false。侧栏全文检索由基础服务提供，不依赖实验包在插件列表中显示。Ralph 已从上游移除。",
       "links": ["P2"],
-      "items": ["experimental-session-search", "experimental-ralph-bundle", "experimental-liveshare"]
+      "items": ["experimental-session-search", "experimental-liveshare"]
     },
     {
       "kind": "packages",
@@ -383,7 +420,7 @@
       "kind": "rows",
       "status": "kept",
       "title": "对话编辑、引用与会话导航",
-      "note": "保留消息引用、文件和会话引用、输入提示、斜杠命令、会话状态与标题生成。会话全文搜索另属可选包。",
+      "note": "保留消息引用、文件和会话引用、输入提示、斜杠命令、会话状态与标题生成。侧栏全文检索随 Web 组合启动，模型检索工具属于另一个可选包。",
       "links": ["S1"],
       "items": ["ui-conversation", "ui-chat", "ui-session", "ui-session-status", "ui-session-panel", "ui-input-trigger", "ui-commands", "commands", "message-quotes", "ui-reference", "session-reference", "file-reference-local", "session-title", "session-title-llm"]
     },
@@ -414,10 +451,10 @@
     {
       "kind": "rows",
       "status": "kept",
-      "title": "子智能体、团队与工作流",
-      "note": "保留委派、分叉、团队协作和工作流入口。PTC 预设单独禁用两项工作流行。团队协作与模型菜单的思考强度分开。",
+      "title": "子智能体、团队与进度提示",
+      "note": "保留子智能体、分叉和团队协作。上游移除了工作流工具与独立 delegation 配置，新增多步任务进度提示。旧插件要复核启动接口和最终回复读取。",
       "links": ["M13"],
-      "items": ["subagent", "agent-team", "tool-agent-team", "ui-agent-team", "ui-subagent", "delegation", "subagent-spawn-in-process", "subagent-fork-in-process", "tool-subagent-control", "tool-subagent", "tool-subagent-fork", "ptc-runtime", "workflow-ptc", "tool-workflow", "ui-workflow-run"]
+      "items": ["subagent", "agent-team", "tool-agent-team", "ui-agent-team", "ui-subagent", "subagent-spawn-in-process", "subagent-fork-in-process", "tool-subagent-control", "tool-subagent", "tool-subagent-fork", "ptc-runtime", "progress-updates"]
     },
     {
       "kind": "rows",
@@ -487,7 +524,7 @@
       "kind": "rows",
       "status": "kept",
       "title": "长会话与工具结果",
-      "note": "保留检查点、长结果落盘和裁剪机制。压缩摘要质量与请求上限另查。",
+      "note": "保留检查点和长结果落盘。新版触发压缩时直接生成摘要，完整工具结果参与摘要，近期对话按引用保留。",
       "links": ["M6", "M7"],
       "items": ["spill-local", "spill-policy", "session-checkpoint-policy"]
     },
@@ -506,6 +543,38 @@
       "note": "保留文件操作、目录选择、拖放、浏览器来宾页面和麦克风权限模块。保留麦克风权限不代表有语音输入卡片。",
       "links": ["T7"],
       "items": ["file-actions.ts", "file-drag.ts", "directory-picker.ts", "browser-guests.ts", "microphone-permissions.ts"]
+    },
+    {
+      "kind": "rows",
+      "status": "check",
+      "title": "侧栏全文搜索",
+      "note": "Web 组合开启 SQLite 索引预热。首次父子会话检索曾只返回子会话。完整复跑通过，另验了索引未完成时的重查。仍需核对产品删除后的索引清理和模型检索权限。",
+      "links": ["S2", "IN8"],
+      "items": ["session-search-sqlite"]
+    },
+    {
+      "kind": "rows",
+      "status": "check",
+      "title": "辅助模型与费用归属",
+      "note": "标题、时间线、翻译和自动审查有独立配置。模拟服务验证默认任务跟随主模型，切到 auto 和自定义模型均未探测官方线路。待核对账号切换和真实计费。",
+      "links": ["M1", "M2", "UI11"],
+      "items": ["auxiliary-model", "auxiliary-model-session-title", "auxiliary-model-timeline-report", "auxiliary-model-translation", "auxiliary-model-auto-review"]
+    },
+    {
+      "kind": "rows",
+      "status": "check",
+      "title": "工作区与会话环境",
+      "note": "单个工作区允许多个目录。定时任务升级到存储版本 3，按 workspaceId 绑定。用副本检查同名工作区、目录冲突、旧任务迁移和重启。升级后的存储不能直接交回旧版。",
+      "links": ["IN8", "UI9"],
+      "items": ["session-environment"]
+    },
+    {
+      "kind": "rows",
+      "status": "check",
+      "title": "文件查看器与输入命令",
+      "note": "检查 CodeMirror 长文件查找、文件引用、斜杠命令、输入触发器和快捷键，确认侧栏定制未遮挡入口。",
+      "links": ["UI9", "PL1"],
+      "items": ["ui-code-viewer", "input-trigger", "client-commands"]
     }
   ],
   "featureAccess": [
@@ -518,8 +587,8 @@
     {
       "title": "自定义 MCP 管理和导入",
       "state": "可选开启",
-      "entry": "内置插件设置 → 自定义 MCP → MCP 标签页",
-      "scope": "支持从 Codex 和 Claude Code 导入，保留风险确认。官方连接器目录仍关闭。"
+      "entry": "内置插件设置 → 已安装侧栏 → MCP → 加号",
+      "scope": "保留确认流程。除 Codex、Claude Code 外，上游新增 Kimi Code、ZCode 和 Antigravity 导入，待逐项实测。"
     },
     {
       "title": "AI 创建个性化界面",
