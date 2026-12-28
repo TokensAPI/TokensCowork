@@ -12,7 +12,7 @@ function assertInside(parent, target) {
 }
 
 /**
- * 为门禁临时克隆补齐 rc.3 的真实 SessionData 服务。只改测试夹具，不改断言或插件。
+ * 为门禁临时克隆补齐 SessionData、命令服务与团队投影。只改测试夹具，不改断言或插件。
  * stage 仅供读取宿主能力；返回是否修改了临时克隆，重复执行不重复加工。
  */
 export async function prepareModelFixture(directory, stage) {
@@ -79,7 +79,28 @@ export async function prepareModelFixture(directory, stage) {
     patched = patched.replace(before, after)
   }
   patched = patched.replaceAll('\n', newline)
-  if (patched === source) return false
+  let updatedMenu = false
+  if (JSON.parse(await readFile(join(stage, 'apps/cli/package.json'), 'utf8')).version === '0.4.0-rc.1') {
+    // 0.4 的模型菜单直接注入 commandUi。沿用原夹具提供的服务和原有交互断言。
+    const menu = await realpath(join(checkout, 'scripts', 'composer-seat-harness.mjs'))
+    assertInside(checkout, menu)
+    const seat = await readFile(menu, 'utf8')
+    const anchors = [
+      ["        get: (name) => (name === 'commandUi' ? { register: () => () => {} } : undefined),",
+        "        get commandUi() { return this.get('commandUi') },"],
+      ['            ...seat.face(),',
+        "            useProjection: (key, select) => { if (key !== 'agentTeam') throw new Error(key); return select(undefined) },"],
+    ]
+    let adapted = seat
+    for (const [anchor, addition] of anchors) {
+      if (adapted.includes(addition)) continue
+      if (adapted.split(anchor).length !== 2) throw new Error('model-contract-fixture: recheck composer seat ' + anchor)
+      adapted = adapted.replace(anchor, anchor + (seat.includes('\r\n') ? '\r\n' : '\n') + addition)
+    }
+    updatedMenu = adapted !== seat
+    if (updatedMenu) await writeFile(menu, adapted)
+  }
+  if (patched === source) return updatedMenu
   await writeFile(file, patched)
   return true
 }

@@ -6,7 +6,7 @@ import { root } from './paths.mjs'
 // 补齐 dsh-base 的真实服务映射即可，插件自身更新夹具后可移除。
 export async function prepareSearchFixture(directory, stage) {
   const cli = JSON.parse(await readFile(join(stage, 'apps', 'cli', 'package.json'), 'utf8'))
-  if (cli.version !== '0.3.0-rc.3') return
+  if (!['0.3.0-rc.3', '0.4.0-rc.1'].includes(cli.version)) return
 
   const gate = await realpath(join(root, '.build', 'plugin-gate'))
   const file = await realpath(join(directory, 'test', 'host-contract', 'live-host.mjs'))

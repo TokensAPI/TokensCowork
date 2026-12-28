@@ -307,7 +307,7 @@ export async function main(args = process.argv.slice(2)) {
       snapshot(resolved.source, resolved.commit, directory)
       const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))
       if (manifest.name !== item.package) throw new Error(`package name ${manifest.name} differs from ${item.package}`)
-      if (item.kind === 'builtin' && host.version === '0.3.0-rc.3') {
+      if (item.kind === 'builtin' && ['0.3.0-rc.3', '0.4.0-rc.1'].includes(host.version)) {
         if (item.id === 'tokens-model-manager') await prepareModelFixture(directory, stage)
         if (item.id === 'tokens-dsh-web-search') await prepareSearchFixture(directory, stage)
         if (item.id === 'tokens-session-log') prepareSessionLogFixture(directory, stage, options.mode)
