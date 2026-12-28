@@ -12,14 +12,14 @@ import { insertAfter, replaceOnce, requireOnce } from '../../pipeline/anchors.mj
 
 const assets = resolve(import.meta.dirname, 'assets')
 
-export const PI_AI_PATCH = 'patches/@earendil-works__pi-ai@1.9.0.patch'
+export const PI_AI_PATCH = 'patches/@earendil-works__pi-ai@1.11.0.patch'
 /** 在 staging 里随 check 运行的用例（长上下文请求体里的 max tokens）。 */
 export const OUTPUT_LIMIT_SPEC = 'packages/llm/llm-pi-ai/tests/tokenscowork-output-limit.spec.ts'
 
 const MARKER = '// TokensCowork: no reported usage keeps the configured output limit (runtime.output-limit).'
 
 /**
- * 追加到上游 pi-ai 1.9.0 patch 的 hunk（基于 1.9.0 原样的 dist/api/simple-options.js）。
+ * 追加到上游 pi-ai 1.11.0 patch 的 hunk（基于 1.11.0 原样的 dist/api/simple-options.js）。
  * 上游锁换了 pi-ai 版本时 patch 文件名随之改变，覆盖因目标不存在而报错，提醒复查。
  */
 export const OUTPUT_LIMIT_HUNK = [
@@ -34,8 +34,8 @@ export const OUTPUT_LIMIT_HUNK = [
   '-    const input = estimateContextTokens(context).tokens;',
   `+    ${MARKER}`,
   '+    // DSH replays history without provider usage, so the estimate is chars/3.5 over the whole conversation',
-  '+    // (replayed reasoning included, which the provider does not count as input). Compaction keeps the real',
-  '+    // prompt below window - maxTokens - headroom, and an overflow still maps to compaction recovery.',
+  '+    // (replayed reasoning included, which the provider does not count as input). The official',
+  '+    // compaction policy remains responsible for pressure and overflow recovery.',
   '+    const estimate = estimateContextTokens(context);',
   '+    if (estimate.lastUsageIndex === null)',
   '+        return Math.max(MIN_MAX_TOKENS, maxTokens);',
@@ -48,7 +48,7 @@ export const OUTPUT_LIMIT_HUNK = [
 
 /**
  * 在上游 pi-ai patch 末尾追加 output-limit hunk。
- * @param patch - staging 中的 patches/@earendil-works__pi-ai@1.9.0.patch。
+ * @param patch - staging 中的 patches/@earendil-works__pi-ai@1.11.0.patch。
  * @returns 叠加后的 patch；上游自己已经改了 simple-options.js 时报错（需要合并而不是追加）。
  */
 export function addOutputLimitHunk(patch) {
@@ -235,7 +235,7 @@ export default [
       patch: addOutputLimitHunk(patch),
       spec: readFileSync(resolve(assets, 'tokenscowork-output-limit.spec.ts'), 'utf8'),
     }),
-    why: 'pi-ai 1.9 仍把 max_tokens 压到「窗口 − 估算 − max(4096, 估算×15%)」；DSH 回放历史没有用量，估算是全段字符粗估（含回放思考），长会话里输出被压到几百甚至 1，「继续」永远截断。没有上报用量时发送配置的输出上限（model-manager defaultMaxTokens 32768）：rc.3 默认压缩阈值比例为 0.8，另有 65,536 tokens 余量，按会话配置或模型信息预留输出空间；单步越界时上游按 context overflow 走压缩恢复。改 patch 后 pnpm 锁里的 patch 哈希随之变化，由 product-lock.patch 带上。',
+    why: 'pi-ai 1.11 对没有用量记录的回放消息按字符估算，可能把长会话的输出压到几个 token。保留配置上限，有真实用量时仍走官方计算。压缩和超限恢复由 DSH 处理。',
     retireWhen: 'DSH 的 pi-ai 适配器把真实用量交给 pi-ai，或 pi-ai 不再以纯字符估算压低输出上限，且 tokenscowork-output-limit 用例在去掉本覆盖后仍得到配置上限时删除。',
   },
   {

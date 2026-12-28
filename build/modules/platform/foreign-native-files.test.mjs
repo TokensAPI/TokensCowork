@@ -75,5 +75,5 @@ test('everything outside the two rules behaves exactly like upstream', () => {
 })
 
 test('the overlay fails loudly when the upstream anchor moves', () => {
-  assert.throws(() => dropForeignNativeFiles(pristine.replace("'@koromix/koffi-win32-x64'", "'@koromix/koffi'")), /锚点/u)
+  assert.throws(() => dropForeignNativeFiles(pristine.replace("'koffi.lib'", "'other.lib'")), /锚点/u)
 })

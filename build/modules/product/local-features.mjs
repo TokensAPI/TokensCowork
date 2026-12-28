@@ -8,7 +8,7 @@ const cards = folder => Object.fromEntries(languages.map(lang => [lang, folder +
 // 上游详情页介绍云端语音和七个官方连接器，不能继续把这些操作展示给用户。
 const localCopy = {
   // 本地识别说明、服务器管理说明、ZIP 导入说明
-  zh: ['首次使用需下载 SenseVoice 模型并允许麦克风访问，录音在本机识别。', '在 MCP 标签页添加、管理服务器，或从 Codex 和 Claude Code 导入。', '从 DeepSeek 官网导出的 ZIP 文件导入聊天记录，在 TokensCowork 中继续对话。'],
+  zh: ['首次使用需下载 SenseVoice 模型并允许麦克风访问，录音在本机识别。', '在插件设置侧栏管理 MCP 服务器，可从 Codex、Claude Code、Kimi Code、ZCode 和 Antigravity 导入。', '从 DeepSeek 官网导出的 ZIP 文件导入聊天记录，在 TokensCowork 中继续对话。'],
   en: ['Download SenseVoice and allow microphone access to transcribe audio locally.', 'Manage MCP servers or import them from Codex and Claude Code.', 'Import a DeepSeek ZIP export to continue chats in TokensCowork.'],
   ja: ['SenseVoice をダウンロードし、マイクの使用を許可して端末で音声を認識します。', 'MCP サーバーの管理と Codex、Claude Code からのインポート。', 'DeepSeek の ZIP ファイルから会話をインポートします。'],
   es: ['Descarga SenseVoice y permite el acceso al micrófono para transcribir en el dispositivo.', 'Gestiona servidores MCP o impórtalos de Codex y Claude Code.', 'Importa conversaciones de un ZIP exportado desde DeepSeek.'],
@@ -41,24 +41,31 @@ function zipOnly(source) {
 }
 
 // 保留原生的列表、添加、编辑、风险确认和导入组件，只移除目录及安装操作。
-function customServersOnly(tab) {
-  const start = '  const customView = viewOf(page)'
-  const end = '  const failed = CONNECTORS.find'
-  requireOnce(tab, start)
-  requireOnce(tab, end)
-  return tab + `
-export function McpTab(props: ConnectorsTabProps): ReactNode {
-  const { page, openPage, closePage } = props
-${tab.slice(tab.indexOf(start), tab.indexOf(end))}  return (
-    <section className={css.section} data-connectors>
-      <div className={css.headingRow}>
-        <div className={css.actions}>{props.renderSlot('connectors.actions', { setView: setCustomView })}</div>
-      </div>
-      {custom}
-    </section>
-  )
+function customServersOnly(source) {
+  // Keep the upstream ownership filter so connector bundles cannot reappear as ordinary plugins.
+  let text = replaceOnce(source, '      entries: [...customEntries, ...officialEntries],', '      entries: customEntries,')
+  const start = '    const connectorState = connectors.store.getSnapshot()'
+  const end = '    const customState = customController?.store.getSnapshot()'
+  requireOnce(text, start)
+  requireOnce(text, end)
+  text = text.slice(0, text.indexOf(start)) + text.slice(text.indexOf(end))
+  text = replaceOnce(text, "import { CONNECTOR_ICONS } from './connector-icons.ts'\n", '')
+  return replaceOnce(text, 'import { OFFICIAL_ENTRY_PREFIX, SERVER_ENTRY_PREFIX }', 'import { SERVER_ENTRY_PREFIX }')
 }
-`
+
+function customServerTests(browser) {
+  let text = replaceOnce(browser, "expect(section?.snapshot.label).toBe('Connectors')", "expect(section?.snapshot.label).toBe('MCP')")
+  const catalog = "    'official:feishu', 'official:wecom', 'official:dingtalk', 'official:tencent-meeting',\n"
+    + "    'official:notion', 'official:tencent-docs', 'official:linear',\n"
+  text = replaceOnce(text, catalog, '')
+  text = replaceOnce(text, "'server:mcp-server-first', 'official:feishu',", "'server:mcp-server-first',")
+  return text
+}
+
+function mcpTitles(locales) {
+  const title = /^  title: '[^']+',$/gmu
+  if (locales.match(title)?.length !== languages.length) throw new Error('Recheck connector section locales')
+  return locales.replace(title, "  title: 'MCP',")
 }
 
 function zipSpec(spec) {
@@ -132,13 +139,15 @@ export const localFeatures = [
   },
   {
     id: 'product.custom-mcp', phase: 'prepare', upstream: ['harness'], kind: 'customization',
-    files: { tab: mcp + '/src/client/ConnectorsTab.tsx', mount: mcp + '/src/client/mount.ts',
+    files: { locales: mcp + '/src/client/locales.ts', source: mcp + '/src/client/connectors-section-source.ts', detail: mcp + '/src/client/ConnectorDetail.tsx',
       browser: mcp + '/tests/browser-plugin.client.spec.ts', ...cards(mcp) },
-    apply: ({ tab, mount, browser, ...files }) => ({
+    apply: ({ source, detail, browser, locales, ...files }) => ({
+      locales: mcpTitles(locales),
       ...localCards(files, 'mcp'),
-      tab: customServersOnly(tab),
-      browser: replaceOnce(browser, "expect(resolveSlotLabel(entry?.options.label)).toBe('Connectors')", "expect(resolveSlotLabel(entry?.options.label)).toBe('MCP')"),
-      mount: replaceOnce(replaceOnce(replaceOnce(mount, 'import { ConnectorsTab }', 'import { McpTab as ConnectorsTab }'), "label: () => t('title')", "label: () => 'MCP'"), '  const t = ctx.locale.bind(NS)\n', ''),
+      source: customServersOnly(source),
+      detail: replaceOnce(detail, '  const connectorId = entryId.startsWith(OFFICIAL_ENTRY_PREFIX)',
+        '  if (entryId.startsWith(OFFICIAL_ENTRY_PREFIX)) return null\n  const connectorId = entryId.startsWith(OFFICIAL_ENTRY_PREFIX)'),
+      browser: customServerTests(browser),
     }),
     why: '保留 MCP 管理、导入与风险确认，移除官方连接器商店和下载按钮。',
     retireWhen: '上游单独提供自定义 MCP 管理页时切换。',

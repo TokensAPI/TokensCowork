@@ -71,7 +71,7 @@ export function retryDevtoolsRename(source) {
  * 规则加在上游复制过滤里，运行时描述文件（desktop-runtime.json）在复制之后生成，封存的就是剔除后的树。
  */
 export function dropForeignNativeFiles(source) {
-  return insertBefore(source, "  if (name === '@koromix/koffi-win32-x64' && entry === 'win32_x64/koffi.lib') return 'Koffi import library'\n",
+  return insertBefore(source, "  if (file === 'koffi.lib') return 'Koffi import library'\n",
     '  // TokensCowork: frame-forwarding loads prebuilds/${process.platform}-${process.arch} only; node-pty starts the\n'
     + '  // bundled ConPTY of its own architecture only. Other platforms and architectures are dead weight in the installer.\n'
     + "  if (name === '@deepseek-ai/libreoffice-kit' && entry.startsWith('frame-forwarding/prebuilds/')) {\n"

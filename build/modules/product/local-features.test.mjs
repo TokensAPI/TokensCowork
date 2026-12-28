@@ -14,6 +14,15 @@ const transform = overlay => overlay.apply(Object.fromEntries(Object.entries(ove
   .map(([name, path]) => [name, read(path)])), { product })
 const feature = id => transform(localFeatures.find(o => o.id === id))
 
+test('automatic auxiliary tasks follow the selected model without probing either official route', () => {
+  assert.match(patch, /^- id: auxiliary-model\r?\n  config:\r?\n    candidates: \[\]$/mu)
+  for (const route of ['llm-deepseek', 'llm-deepseek-account', 'session-log-deepseek', 'product-analytics']) {
+    assert.ok(patch.replaceAll('\r\n', '\n').includes('- id: ' + route + '\n  disabled: true'))
+  }
+  const upstream = read('packages/llm/auxiliary-model/src/index.ts')
+  assert.match(upstream, /for \(const \{ provider, model \} of this\.config\.candidates\)[\s\S]+const route = typeof fallback/u)
+})
+
 test('every preset limits summary generation in its own compaction scope', () => {
   const presets = transform(runtime.find(o => o.id === 'runtime.preset-compaction-limit'))
   const manifest = JSON.parse(read('packages/bundle/web-app/package.json'))
@@ -49,13 +58,12 @@ test('local recognition only, no registration of a cloud fallback', () => {
 })
 
 test('custom MCP keeps add and import actions without an official download surface', () => {
-  const { tab, mount, zh } = feature('product.custom-mcp')
-  assert.match(mount, /import \{ McpTab as ConnectorsTab \}/u)
-  assert.match(mount, /AddServerAction[\s\S]*ImportServersAction/u)
-  const component = tab.split('export function McpTab(')[1]
-  assert.match(component, /connectors\.custom/u)
-  assert.match(component, /connectors\.actions/u)
-  assert.doesNotMatch(component, /CONNECTORS|install|ensure\(/u)
+  const { source, detail, zh, locales } = feature('product.custom-mcp')
+  assert.equal(locales.match(/^  title: 'MCP',/gmu)?.length, 8)
+  assert.match(source, /entries: customEntries,/u)
+  assert.doesNotMatch(source, /officialEntries/u)
+  assert.match(source, /onSelect: actions\.add[\s\S]*onSelect: actions\.import/u)
+  assert.match(detail, /renderSlot\('connectors\.custom'[\s\S]*if \(entryId\.startsWith\(OFFICIAL_ENTRY_PREFIX\)\) return null/u)
   assert.match(zh, /自定义 MCP/u)
 })
 

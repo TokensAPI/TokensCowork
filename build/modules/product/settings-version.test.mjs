@@ -28,7 +28,7 @@ test('Desktop settings follow About without changing the web version or policy f
   const args = expr('main', /additionalArguments: (\[.+\]),/u)
   const bridge = expr('preload', /appVersion: (.+),/u)
   const label = expr('row', /const version = (.+)/u)
-  const display = desktop => runInNewContext(label, { desktop, process: { env: { DSH_CLIENT_VERSION: '0.3.0-rc.3' } } })
+  const display = desktop => runInNewContext(label, { desktop, process: { env: { DSH_CLIENT_VERSION: '0.4.0-rc.1' } } })
   for (const release of ['0.8.3', '0.8.3-test.20261217.4']) {
     for (const hasPolicy of [true, false]) {
       const app = { getVersion: () => release }
@@ -38,7 +38,7 @@ test('Desktop settings follow About without changing the web version or policy f
       assert.equal(display({ protocolVersion: 1, appVersion }), app.getVersion())
     }
   }
-  assert.equal(display(undefined), '0.3.0-rc.3')
-  assert.equal(display({ protocolVersion: 1 }), '0.3.0-rc.3')
-  assert.equal(display({ protocolVersion: 2, appVersion: 'other' }), '0.3.0-rc.3')
+  assert.equal(display(undefined), '0.4.0-rc.1')
+  assert.equal(display({ protocolVersion: 1 }), '0.4.0-rc.1')
+  assert.equal(display({ protocolVersion: 2, appVersion: 'other' }), '0.4.0-rc.1')
 })

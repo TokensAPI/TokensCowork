@@ -110,8 +110,8 @@ export function noDeepSeekWelcome(source) {
 
 export function noProtocolClaim(source) {
   return replaceOnce(source,
-    "  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')\n",
-    '  // TokensCowork: dsh:// belongs to the official DeepSeek Harness; this product never claims it.\n',
+    "  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')\n",
+    '  } // TokensCowork: dsh:// belongs to the official DeepSeek Harness; this product never claims it.\n',
     'dsh protocol')
 }
 
@@ -169,8 +169,7 @@ const ARTIFACT_NAME_FILES = [
   `${desktop}/scripts/desktop-upload-plan.ts`,
   `${desktop}/scripts/retain-desktop-ci.ts`,
   'apps/desktop-publisher/src/desktop-publish-targets.ts',
-  'apps/desktop-publisher/src/desktop-website-installer.ts',
-  'apps/desktop-publisher/src/publish-desktop-rollout-ci.ts',
+  // The website and rollout scripts now use desktop-publish-targets.ts.
 ]
 
 const bundleDir = product => `${PRODUCT_PACKAGES}/${product.officialBase.productBundle.directory}`
@@ -326,7 +325,7 @@ it('exposes the installed app version including the build suffix', async () => {
 `, 'version preload test'),
       rowSpec: insertAfter(rowSpec, "describe('current version', () => {\n",
         `  it('prefers the installed Desktop version over the runtime version', () => {
-    vi.stubEnv('DSH_CLIENT_VERSION', '0.3.0-rc.3')
+    vi.stubEnv('DSH_CLIENT_VERSION', '0.4.0-rc.1')
     vi.stubGlobal('dshDesktop', { protocolVersion: 1, appVersion: '0.8.3-test.20261217.4' })
     try {
       render(<CurrentVersionRow {...kit} t={(_key, params) => String(params?.version)} useChannel={inactiveUseChannel} />)
@@ -465,10 +464,12 @@ ${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').m
     upstream: ['product'],
     kind: 'customization',
     files: ({ product }) => ({
+      auxiliarySpec: { path: 'packages/llm/auxiliary-model/tests/tokenscowork-auxiliary.spec.ts', optional: true },
       manifest: { path: `${bundleDir(product)}/package.json`, json: true, optional: true },
       patch: { path: `${bundleDir(product)}/cordis.patch.yml`, optional: true },
     }),
     apply: (_input, { product }) => ({
+      auxiliarySpec: readFileSync(resolve(here, 'tokenscowork-auxiliary.spec.ts'), 'utf8'),
       manifest: productBundleManifest(product),
       patch: readFileSync(resolve(here, 'desktop-product.cordis.patch.yml'), 'utf8'),
     }),

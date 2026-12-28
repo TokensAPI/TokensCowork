@@ -76,9 +76,7 @@
   config:
     timeoutMs: 150000
 
-# Compaction summaries default to the 65,536-token headroom as their output cap,
-# above the 32,768 TokensAPI routes declare (model-manager defaultMaxTokens) and
-# that every ordinary request sends. A checkpoint never needs more than that.
+# Keep summary output within the 32,768-token TokensAPI route limit.
 - id: compaction-basic
   config:
     maxTokens: 32768
@@ -96,6 +94,12 @@
 
 - id: llm-deepseek-account
   disabled: true
+
+# Automatic auxiliary tasks follow the primary model without probing DeepSeek routes.
+# Explicit per-task selections remain available in the official auxiliary model service.
+- id: auxiliary-model
+  config:
+    candidates: []
 
 # DeepSeek Search / Fetch API providers and their option on the Web search and
 # fetch settings page: they call DeepSeek's own service with a DeepSeek key, and

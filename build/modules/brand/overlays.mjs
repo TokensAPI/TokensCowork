@@ -51,8 +51,8 @@ const renameAll = (input, { product }) => Object.fromEntries(Object.entries(inpu
 
 export function clientTitle(source, name) {
   let text = replaceOnce(source, "  DSH_CLIENT_TITLE: 'DeepSeek Harness',", `  DSH_CLIENT_TITLE: '${name}',`, 'official title')
-  text = replaceOnce(text, "        DSH_CLIENT_BUILD_PROFILE: 'local',\n",
-    `        DSH_CLIENT_BUILD_PROFILE: 'local',\n        DSH_CLIENT_TITLE: '${name}',\n`, 'local title')
+  text = replaceOnce(text, "      DSH_CLIENT_BUILD_PROFILE: 'local',\n",
+    `      DSH_CLIENT_BUILD_PROFILE: 'local',\n      DSH_CLIENT_TITLE: '${name}',\n`, 'local title')
   return text
 }
 

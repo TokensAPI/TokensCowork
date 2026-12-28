@@ -47,11 +47,11 @@ export function noAddPlugin(source) {
     '// TokensCowork: the add-plugin menu is not offered (plugins come from the product market only).\nvoid AddPluginMenu\n',
     'INSTALLED_TAB')
   return replaceOnce(text,
-    '                  {state.install.requestId === undefined\n'
-    + '                    ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />\n',
-    '                  {/* TokensCowork: plugins are added from the product market (the sidebar 「插件」 page) only. */}\n'
-    + '                  {state.install.requestId === undefined\n'
-    + '                    ? null\n',
+    '                {state.install.requestId === undefined\n'
+    + '                  ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />\n',
+    '                {/* TokensCowork: plugins are added from the product market (the sidebar 「插件」 page) only. */}\n'
+    + '                {state.install.requestId === undefined\n'
+    + '                  ? null\n',
     'add plugin menu')
 }
 
@@ -219,7 +219,7 @@ export default [
     apply: ({ manifest, contract }) => {
       // 只增加已验收的基座，后续升级仍须重新验证，不能按当前版本自动放行。
       const prior = '>=0.2.3-alpha.4 <0.3.0-0'
-      const range = `${prior} || 0.3.0-rc.3`
+      const range = `${prior} || 0.4.0-rc.1`
       const pkg = JSON.parse(manifest)
       const peers = Object.keys(pkg.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-'))
       if (pkg.engines?.dsh !== prior || !peers.length || peers.some(name => pkg.peerDependencies[name] !== prior)) {
@@ -233,7 +233,7 @@ export default [
           .replace('one DSH 0.2.3 line', 'the supported DSH runtimes'),
       }
     },
-    why: '市场包原有 engines.dsh 排除了 rc.3，宿主启动时会拒绝加载，导致侧栏插件入口消失。同步校验 DSH peer 范围。',
+    why: '市场包原有 engines.dsh 排除了 0.4.0-rc.1，宿主启动时会拒绝加载，导致侧栏插件入口消失。同步校验 DSH peer 范围。',
     retireWhen: '市场源码清单和契约测试支持该基座后删除。打包前和安装包内逐个检查兼容性，再验证侧栏与设置均能打开市场。',
   },
   {
@@ -316,7 +316,7 @@ export default [
     kind: 'workaround',
     files: { manager: 'packages/boot/plugin-manager/src/index.ts' },
     apply: ({ manager }) => ({ manager: namedListing(manager) }),
-    why: '现有市场包通过 listNamedBundles 按名查询，缺少此方法会退回全量扫描。转交 rc.3 原生 listBundles({ names })。',
+    why: '现有市场包通过 listNamedBundles 按名查询，缺少此方法会退回全量扫描。转交上游原生 listBundles({ names })。',
     retireWhen: '市场包直接调用 listBundles({ names }) 并通过 market-install.spec 后删除。',
   },
   {
