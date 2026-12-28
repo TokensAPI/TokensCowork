@@ -36,10 +36,10 @@ location / {
 }
 ```
 
-会话日志上传（`POST /v1/session-logs`）单批最多 8 MiB，需要单独放宽请求体上限，其余路径保持 1m：
+会话日志上传与历史补传单批最多 8 MiB。上线 0.8.7 前先部署后台，将原上传路径的精确匹配替换为下列规则，其他路径保持 1m。历史补传接口未就绪时，客户端保留断点，不回退到普通上传接口。
 
 ```nginx
-location = /v1/session-logs {
+location ~ ^/v1/session-logs(/backfill)?$ {
     proxy_pass http://127.0.0.1:4880;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
