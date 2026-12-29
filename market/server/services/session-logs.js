@@ -8,13 +8,14 @@ import { sessionLogZipStream, MAX_ZIP_ENTRIES } from './session-log-zip.js'
 import { sessionLogExports, MAX_EXPORT_SESSIONS } from './session-log-exports.js'
 import { invalid } from './plugins.js'
 import { accountOrganizations, ORGANIZATION_FILTER_LIMIT } from './users.js'
+import { resolveIdentity } from './organizations.js'
 
 // Session logs uploaded by the built-in @tokensapi/dsh-session-log plugin
 // (agent-hub/docs/session-log-upload-contract.md). Two bindings carry them:
 //   MARKET_SESSION_LOG_STORE — raw batches, one gzip object per accepted batch (see
 //                              runtime/session-log-storage.mjs for the contract);
 //   MARKET_SESSION_LOG_DB    — the index, a SQLite file of its own.
-// Nobody is looked up anywhere: the uploader is identified only by the account id the client
+// Only backfill verifies membership. Regular uploads use the account id the client
 // reports (unverified) and the Bearer Key. The index keys sessions by the Key's keyed fingerprint
 // and keeps the Key itself only sealed with MARKET_KEY_ENCRYPTION_SECRET, so the console can show
 // it; without that secret the Key is not kept at all. It is never logged or written to an object.
@@ -26,6 +27,12 @@ const MiB = 1024 * 1024
 export const SESSION_LOG_JSON_LIMIT = 8 * MiB
 /** Compressed body per request. Incompressible gzip is a little larger than its input. */
 export const SESSION_LOG_BODY_LIMIT = SESSION_LOG_JSON_LIMIT + MiB / 2
+/** Keep the larger wire allowance exclusive to the two session-log upload paths. */
+export function requestBodyLimit(method, url) {
+  const path = url?.split('?', 1)[0]
+  return method === 'POST' && (path === '/v1/session-logs' || path === '/v1/session-logs/backfill')
+    ? SESSION_LOG_BODY_LIMIT : MiB
+}
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/u
 const FINGERPRINT_PREFIX = /^[a-f0-9]{4,64}$/u
 /** Bound into the AES-GCM associated data, so a sealed session-log Key opens only as one. */
@@ -217,8 +224,71 @@ async function store(env, { batch, id, formatVersion }, { keyFingerprint, sealed
   return { stored: fresh.length, duplicates: batch.events.length - fresh.length }
 }
 
-/** POST /v1/session-logs. Never 401: an upload without a Key is stored as anonymous. */
-export async function sessionLogUpload(request, env) {
+// 旧水位没有账号。仅允许原 Key 对应的组织成员续传自己的旧会话，不向客户端提供日志正文。
+// 每次写入都在正常上传共用的串行队列中重新核对，避免覆盖新进度或重新创建已删日志。
+const BACKFILL_PAGE = 50
+async function backfillRows(env, owner, id) {
+  const exact = id !== undefined
+  const { results } = await env.MARKET_SESSION_LOG_DB.prepare(`
+    SELECT s.session_id AS id, s.created_at AS createdAt, s.max_seq AS maxSeq,
+      s.client_version AS version, t.seq AS startSeq, t.time AS startTime
+    FROM session_log_sessions s JOIN session_log_events t
+      ON t.session_id=s.session_id AND t.format_version=s.format_version
+      AND t.seq=(SELECT MAX(seq) FROM session_log_events WHERE session_id=s.session_id
+        AND format_version=s.format_version AND type IN ('turn/start','turn/end'))
+    WHERE t.type='turn/start' AND s.format_version=4 AND s.event_count=s.max_seq+1
+      AND s.account_id=? AND s.key_fingerprint=? AND s.client_version LIKE '0.7.%'
+      AND s.created_at IS NOT NULL AND t.time IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM session_log_keys k WHERE k.session_id=s.session_id
+        AND k.format_version=s.format_version AND k.key_fingerprint<>s.key_fingerprint)
+      AND s.session_id ${exact ? '=' : '>'} ? ORDER BY s.session_id LIMIT ?`)
+    .bind(owner.account, owner.fp, id ?? owner.after, exact ? 1 : BACKFILL_PAGE + 1).all()
+  return results
+}
+
+export async function sessionLogBackfill(request, env) {
+  if (!['GET', 'POST'].includes(request.method)) return reply({ error: 'method not allowed' }, 405)
+  const key = bearer(request)
+  const account = request.headers.get('x-tcw-account')
+  if (!key || !/^[1-9]\d{0,18}$/u.test(account ?? '')) return reply({ error: 'unauthorized' }, 401)
+  if (!configured(env)) return reply({ error: 'unavailable' }, 503)
+  try {
+    const fp = await fingerprint(key, env.MARKET_HMAC_SECRET)
+    const wait = rateWait(env, 'backfill:' + fp, Date.now())
+    if (wait) return reply({ error: 'too many requests' }, 429, { 'retry-after': String(wait) })
+    const identity = await resolveIdentity(key, env)
+    if (!identity.organization || !identity.user || String(identity.user.id) !== account) return reply({ error: 'forbidden' }, 403)
+    const after = new URL(request.url).searchParams.get('after') || ''
+    if (after && !SESSION_ID.test(after)) return reply({ error: 'invalid cursor' }, 400)
+    const owner = { account, fp, after }
+    if (request.method === 'POST') return sessionLogUpload(request, env, owner)
+    const rows = await backfillRows(env, owner)
+    const items = rows.slice(0, BACKFILL_PAGE).map(({ id, createdAt, maxSeq, startSeq, startTime }) =>
+      ({ id, createdAt, maxSeq, startSeq, startTime }))
+    return reply({ account, items, next: rows.length > BACKFILL_PAGE ? items.at(-1).id : null })
+  } catch {
+    return reply({ error: 'unavailable' }, 503)
+  }
+}
+
+async function appendBackfill(env, owner, parsed, credentials, now) {
+  const { id, formatVersion, batch } = parsed
+  const [row] = await backfillRows(env, owner, id)
+  if (!row || formatVersion !== 4 || batch.account?.id !== owner.account ||
+    batch.session.createdAt !== row.createdAt || batch.afterSeq !== row.maxSeq ||
+    batch.throughSeq !== row.maxSeq + batch.events.length ||
+    batch.events.some((event, i) => event.seq !== row.maxSeq + 1 + i ||
+      event.type === 'turn/start' || event.type === 'step/start' ||
+      (event.type === 'turn/end' && (event.seq !== batch.throughSeq || event.data?.reason?.kind !== 'completed')))) {
+    throw sizedError('stale or invalid backfill', 409)
+  }
+  // 保留原始版本号，分批传输被打断后仍能找到同一未结束回合。
+  batch.client = { ...batch.client, version: row.version }
+  return store(env, parsed, credentials, now)
+}
+
+/** POST /v1/session-logs. Regular uploads without a Key remain anonymous. */
+export async function sessionLogUpload(request, env, owner = null) {
   if (request.method !== 'POST') return reply({ error: 'method not allowed' }, 405, { allow: 'POST' })
   if (!configured(env)) return reply({ error: '会话日志未配置' }, 503)
   try {
@@ -238,10 +308,13 @@ export async function sessionLogUpload(request, env) {
     const parsed = parseBatch(bytes)
     // No encryption secret, no Key: it is never stored in the clear.
     const sealedKey = key && env.MARKET_KEY_ENCRYPTION_SECRET ? await sealKey(key, SEALED_FOR, keyFingerprint, env) : null
-    const result = await serialized(`${parsed.id}\0${parsed.formatVersion}`, () => store(env, parsed, { keyFingerprint, sealedKey }, now))
+    const credentials = { keyFingerprint, sealedKey }
+    const result = await serialized(`${parsed.id}\0${parsed.formatVersion}`, () => owner
+      ? appendBackfill(env, owner, parsed, credentials, now)
+      : store(env, parsed, credentials, now))
     return reply({ ok: true, ...result })
   } catch (error) {
-    if ([400, 413].includes(error?.status)) return reply({ error: error.message }, error.status)
+    if ([400, 409, 413].includes(error?.status)) return reply({ error: error.message }, error.status)
     // Only the error class is logged: a message could quote the body, and the body is not redacted.
     console.error('session-log upload failed:', error?.code ?? error?.name ?? 'Error')
     return reply({ error: '会话日志暂时不可用' }, 503)

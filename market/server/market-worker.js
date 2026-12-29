@@ -6,7 +6,7 @@ import { reply } from './http/response.js'
 import { registryRoute } from './private-registry/routes.js'
 import { selectCatalogSources } from './services/catalog-source-service.js'
 import { localizeCatalog } from './services/catalog-locale-service.js'
-import { sessionLogUpload } from './services/session-logs.js'
+import { sessionLogBackfill, sessionLogUpload } from './services/session-logs.js'
 import { createDocsCode, readerDocImage, readerPluginDocs, readerPlugins, redeemDocsCode } from './services/docs.js'
 import { body } from './http/request.js'
 import { iconPath, iconVersions, servePluginIcon } from './services/icons.js'
@@ -110,6 +110,7 @@ export default {
       return api
     }
     if (url.pathname === '/v1/session-logs') return sessionLogUpload(request, env)
+    if (url.pathname === '/v1/session-logs/backfill') return sessionLogBackfill(request, env)
     // Which desktop app version this installation is offered (services/app-releases.js).
     if (url.pathname === '/v1/app/update') return appUpdateRoute(request, env, url)
     // The update feed of the app on the official base (0.8.0+), by the same rules (services/app-feed.js).

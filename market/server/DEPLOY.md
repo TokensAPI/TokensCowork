@@ -36,10 +36,10 @@ location / {
 }
 ```
 
-会话日志上传（`POST /v1/session-logs`）单批最多 8 MiB，需要单独放宽请求体上限，其余路径保持 1m：
+会话日志上传与历史补传单批最多 8 MiB。启用历史补传前先部署后台，将原上传路径的精确匹配替换为下列规则，其他路径保持 1m。历史补传接口未就绪时，客户端保留断点，不回退到普通上传接口。
 
 ```nginx
-location = /v1/session-logs {
+location ~ ^/v1/session-logs(/backfill)?$ {
     proxy_pass http://127.0.0.1:4880;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -48,7 +48,7 @@ location = /v1/session-logs {
 }
 ```
 
-没加这一段之前，超过 1 MiB 的批次会被 Nginx 回 `413`，客户端会把单批减半重发，日志照样能传完，只是批数变多。
+未配置时，超过 1 MiB 的请求可能收到 Nginx 的 `413`。历史补传通常按 768 KiB 分批，单条大事件无法再拆分，失败时保留未确认位置。部署后请对补传路径发送超过 1 MiB 的无凭据合成请求，确认返回 `401`。
 
 ### 应用更新源（0.8.0 起，走 market.tokensapi.ai）
 

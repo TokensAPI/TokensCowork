@@ -12,7 +12,7 @@ import { createAssets, createD1Database } from '../runtime/adapters.mjs'
 import { createLocalObjectStore } from '../runtime/session-log-storage.mjs'
 import { fingerprint } from '../security/key-fingerprint.js'
 import { MIGRATIONS } from '../database/migrate.mjs'
-import { purgeExpiredSessionLogs } from '../services/session-logs.js'
+import { purgeExpiredSessionLogs, requestBodyLimit, SESSION_LOG_BODY_LIMIT } from '../services/session-logs.js'
 import { sessionLogZip, zipEntryBytes, ZIP_END_BYTES, MAX_ZIP_ENTRIES, ZIP32_MAX_ENTRIES } from '../services/session-log-zip.js'
 import { SessionLogExports, EXPORT_PART_BYTES, closeSessionLogExports, cleanupExpiredSessionLogExports, startSessionLogExportCleanup } from '../services/session-log-exports.js'
 import { mkdir, utimes, readdir, writeFile } from 'node:fs/promises'
@@ -85,6 +85,96 @@ const selfTest = {
   events: [{ seq: 0, time: 1793318400000, type: 'user/message', data: { text: 'hello' } }],
   client: { product: 'TokensCowork', version: 'selftest', platform: 'win32' },
 }
+
+
+test('only log upload and backfill POSTs have the session-log body budget', () => {
+  for (const path of ['/v1/session-logs', '/v1/session-logs/backfill', '/v1/session-logs/backfill?after=s']) {
+    assert.equal(requestBodyLimit('POST', path), SESSION_LOG_BODY_LIMIT)
+    assert.equal(requestBodyLimit('GET', path), 1024 * 1024)
+  }
+  assert.equal(requestBodyLimit('POST', '/v1/session-logs/backfill/other'), 1024 * 1024)
+})
+
+// 旧客户端缺少所属账号断点。用真实索引和对象存储检查配对与追加范围。
+function historicalIdentity() {
+  return { MARKET_ORGANIZATIONS: { resolveIdentity: async key => ({
+    user: { id: key === KEY ? 9001 : 9002, name: 'member' }, organization: { id: 7, name: 'Seven' },
+  }) } }
+}
+function historyRequest(env, { account = '9001', key = KEY, data, after } = {}) {
+  return worker.fetch(new Request(ORIGIN + '/v1/session-logs/backfill' + (after ? '?after=' + after : ''), {
+    method: data ? 'POST' : 'GET',
+    headers: { 'x-tcw-account': account, ...(key ? { authorization: 'Bearer ' + key } : {}),
+      ...(data ? { 'content-encoding': 'gzip', 'content-type': 'application/json' } : {}) },
+    body: data ? gzipSync(JSON.stringify(data)) : undefined,
+  }), env, {})
+}
+const oldPrefix = () => batch([event(0, 'turn/start', { turn: 1 }), event(1, 'step/start')])
+const oldTail = () => batch([event(2, 'assistant/message'), event(3, 'turn/end', { reason: { kind: 'completed' } })])
+
+test('history requires matching identity, organization and original Key before returning positions', async t => {
+  const { env, upload } = await fixture(t, historicalIdentity())
+  await upload(oldPrefix())
+  assert.equal((await historyRequest(env, { key: '' })).status, 401)
+  assert.equal((await historyRequest(env, { key: OTHER_KEY })).status, 403)
+  assert.equal((await historyRequest(env, { key: OTHER_KEY, account: '9002', data: oldTail() })).status, 409)
+  assert.deepEqual((await (await historyRequest(env, { key: OTHER_KEY, account: '9002' })).json()).items, [])
+  const response = await historyRequest(env)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { account: '9001', items: [
+    { id: SESSION_ID, createdAt: CREATED, startSeq: 0, startTime: CREATED, maxSeq: 1 },
+  ], next: null })
+  env.MARKET_ORGANIZATIONS = { resolveIdentity: async () => ({ user: { id: 9001, name: 'member' }, organization: null }) }
+  assert.equal((await historyRequest(env)).status, 403)
+  assert.equal((await historyRequest(env, { data: oldTail() })).status, 403)
+})
+
+test('history rejects gaps, wrong owner, different creation, later turns and deleted sessions', async t => {
+  const { env, upload, index, rows } = await fixture(t, historicalIdentity())
+  await upload(oldPrefix())
+  for (const invalid of [
+    { sessionFormatVersion: 3 }, { account: { id: '9002' } }, { session: { id: SESSION_ID, createdAt: CREATED + 1 } },
+    { afterSeq: 0 }, { throughSeq: 5 }, { events: [event(4), event(5)] }, { events: [event(2, 'turn/start'), event(3)] },
+    { events: [event(2, 'step/start'), event(3)] }, { events: [event(2), event(3, 'turn/end', { reason: { kind: 'error' } })] },
+  ]) assert.equal((await historyRequest(env, { data: { ...oldTail(), ...invalid } })).status, 409)
+  assert.equal(rows('SELECT max_seq FROM session_log_sessions')[0].max_seq, 1)
+  index.database.exec('DELETE FROM session_log_sessions')
+  assert.equal((await historyRequest(env, { data: oldTail() })).status, 409)
+  assert.equal(rows('SELECT COUNT(*) AS n FROM session_log_sessions')[0].n, 0)
+})
+
+test('history resumes a partial batch and races safely against duplicate completion', async t => {
+  const { env, upload, rows } = await fixture(t, historicalIdentity())
+  await upload(oldPrefix())
+  const partial = batch(oldTail().events.slice(0, 1))
+  partial.client.version = '0.8.7'
+  assert.equal((await historyRequest(env, { data: partial })).status, 200)
+  assert.equal((await (await historyRequest(env)).json()).items[0].maxSeq, 2)
+  const data = batch(oldTail().events.slice(1))
+  const responses = await Promise.all([historyRequest(env, { data }), historyRequest(env, { data })])
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409])
+  assert.deepEqual((await (await historyRequest(env)).json()).items, [])
+  assert.deepEqual(rows('SELECT max_seq,event_count FROM session_log_sessions'), [{ max_seq: 3, event_count: 4 }])
+})
+
+test('history excludes mixed Keys, completed, gapped and current sessions, and paginates safely', async t => {
+  const { env, upload } = await fixture(t, historicalIdentity())
+  const add = (id, events, version = '0.7.19', key = KEY) => upload({ ...batch(events, { id }), client: { version } }, { key })
+  const events = oldPrefix().events
+  await add('session-mixed', events)
+  await add('session-mixed', [event(2)], '0.7.19', OTHER_KEY)
+  await add('session-mixed', [event(3)])
+  await add('session-done', [...events, ...oldTail().events])
+  await add('session-gap', [events[0], event(5, 'step/start')])
+  await add('session-current', events, '0.8.7')
+  for (let i = 0; i <= 50; i++) await add('session-item-' + String(i).padStart(2, '0'), events)
+  const first = await (await historyRequest(env)).json()
+  assert.equal(first.items.length, 50)
+  assert.equal(first.next, 'session-item-49')
+  const last = await (await historyRequest(env, { after: first.next })).json()
+  assert.deepEqual(last.items.map(item => item.id), ['session-item-50'])
+  assert.equal(last.next, null)
+})
 
 test('the contract self-test request sent twice is accepted twice and stored once', async t => {
   const { upload, rows, objects } = await fixture(t)
@@ -1227,6 +1317,14 @@ test('the actual runtime server boots with isolated synthetic storage, uploads, 
     await new Promise(resolve => setTimeout(resolve, 10))
   assert.deepEqual(await readdir(resolve(dir, 'tokenscowork-session-exports')), [])
   const origin = 'http://127.0.0.1:' + match[1]
+  // The HTTP layer must let a large batch reach the handler, which still requires identity.
+  const largeBatch = gzipSync(randomBytes(1024 * 1024 + 4096))
+  assert.ok(largeBatch.length > 1024 * 1024)
+  const denied = await fetch(origin + '/v1/session-logs/backfill', {
+    method: 'POST', headers: { 'content-encoding': 'gzip' }, body: largeBatch,
+  })
+  assert.equal(denied.status, 401)
+  assert.deepEqual(await denied.json(), { error: 'unauthorized' })
   const headers = { authorization: 'Bearer synthetic-admin', origin }
   assert.equal((await fetch(origin + '/v1/session-logs', { method: 'POST', body: JSON.stringify(batch([event(0)], { id: 'session-real-runtime' })) })).status, 200)
   const listed = await (await fetch(origin + '/api/v1/session-logs', { headers })).json()
