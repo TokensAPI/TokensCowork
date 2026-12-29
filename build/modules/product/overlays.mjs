@@ -115,13 +115,34 @@ export function noProtocolClaim(source) {
     'dsh protocol')
 }
 
-/** 宿主进程拿到产品版本（品牌插件侧栏显示「TokensCowork + 版本」；DSH_CLIENT_VERSION 是 dsh 自己的版本）。 */
-export function productVersionToHost(source, product) {
+function desktopVersionDisplay(source, product) {
+  // 开发模式的 app.getVersion() 是基座版本，仍供运行时兼容性判断使用。
+  let main = insertAfter(source, 'app.setAppLogsPath()\n',
+    `const tokensCoworkVersion = app.isPackaged ? app.getVersion() : '${product.product.version}'\n`, 'product display version')
+  main = replaceOnce(main, `additionalArguments: ${policyArgs},`,
+    `additionalArguments: ['${versionArg}' + tokensCoworkVersion, ...(${policyArgs})],`, 'desktop version argument')
+  main = replaceOnce(main, 'locale.messages.aboutVersion, { version: app.getVersion() }',
+    'locale.messages.aboutVersion, { version: tokensCoworkVersion }', 'about dialog version')
+  return replaceOnce(main, 'applicationVersion: app.getVersion(),',
+    'applicationVersion: tokensCoworkVersion,', 'native about panel version')
+}
+
+function desktopVersionSpec(source, product) {
+  let spec = replaceOnce(source, `additionalArguments: enabled ? ['${policyFlag}'] : []`,
+    `additionalArguments: ['${versionArg}' + harness.app.setAboutPanelOptions.mock.calls[0]![0].applicationVersion, ...(enabled ? ['${policyFlag}'] : [])]`, 'about version parity')
+  spec = replaceOnce(spec, "new URL('./expected/about-panel.json', import.meta.url), 'utf8')) as Record<string, unknown>",
+    `new URL('./expected/about-panel.json', import.meta.url), 'utf8')) as Record<string, { options: { applicationVersion: string } }>
+    const expectedVersion = packaged ? '1.0.0' : '${product.product.version}'
+    if (!packaged) expected[\`\${platform}:\${locale}\`]!.options.applicationVersion = expectedVersion`, 'about panel fixture version')
+  return replaceOnce(spec, "detail: zh ? '版本 V1.0.0' : 'Version V1.0.0'",
+    "detail: (zh ? '版本 V' : 'Version V') + expectedVersion", 'about dialog test version')
+}
+
+/** 让侧栏显示与设置、关于窗口相同的版本，宿主仍使用 DSH_CLIENT_VERSION 判断兼容性。 */
+export function productVersionToHost(source) {
   return replaceOnce(source,
     '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },\n',
-    '      // TokensCowork: the product release for plugins that show it (dsh-tokensapi-ui sidebar wordmark).\n'
-    + '      // Packaged builds carry it as the app version; a dev run reports the dsh package version, so use product.json.\n'
-    + `      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), TOKENSCOWORK_VERSION: app.isPackaged ? app.getVersion() : '${product.product.version}' },\n`,
+    '      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion(), TOKENSCOWORK_VERSION: tokensCoworkVersion },\n',
     'host environment')
 }
 
@@ -290,7 +311,7 @@ export default [
   {
     id: 'product.settings-version',
     phase: 'prepare',
-    upstream: ['harness'],
+    upstream: ['harness', 'product'],
     kind: 'customization',
     files: {
       main: `${desktop}/src/main.ts`,
@@ -301,18 +322,16 @@ export default [
       preloadSpec: `${desktop}/tests/preload-app.spec.ts`,
       rowSpec: 'packages/client/ui-settings-general/tests/components.client.spec.tsx',
     },
-    apply: ({ main, ipc, preload, row, startup, preloadSpec, rowSpec }) => ({
+    apply: ({ main, ipc, preload, row, startup, preloadSpec, rowSpec }, { product }) => ({
       // 与 policy-switch 共用窗口参数。版本只经受限的主页面桥传入，不修改 DSH 的兼容性版本。
-      main: replaceOnce(main, `additionalArguments: ${policyArgs},`,
-        `additionalArguments: ['${versionArg}' + app.getVersion(), ...(${policyArgs})],`, 'desktop version argument'),
+      main: desktopVersionDisplay(main, product),
       ipc: insertAfter(ipc, '  readonly protocolVersion: 1\n', '  readonly appVersion: string | undefined\n', 'desktop version API'),
       preload: insertAfter(preload, '    protocolVersion: 1,\n',
         `    appVersion: process.argv.findLast(arg => arg.startsWith('${versionArg}'))?.slice('${versionArg}'.length),\n`, 'desktop version bridge'),
       row: replaceOnce(row, '  const version = process.env.DSH_CLIENT_VERSION',
         `  const desktop = (globalThis as typeof globalThis & { dshDesktop?: { protocolVersion: number; appVersion?: string } }).dshDesktop
   const version = (desktop?.protocolVersion === 1 && desktop.appVersion) || process.env.DSH_CLIENT_VERSION`, 'settings version'),
-      startup: replaceOnce(startup, `additionalArguments: enabled ? ['${policyFlag}'] : []`,
-        `additionalArguments: ['${versionArg}' + harness.app.setAboutPanelOptions.mock.calls[0]![0].applicationVersion, ...(enabled ? ['${policyFlag}'] : [])]`, 'about version parity'),
+      startup: desktopVersionSpec(startup, product),
       preloadSpec: insertAfter(preloadSpec, "vi.mock('../src/preload-mandatory-overlay.ts', () => ({ installMandatoryUpdateOverlay: vi.fn() }))\n",
         `
 it('exposes the installed app version including the build suffix', async () => {
@@ -334,7 +353,7 @@ it('exposes the installed app version including the build suffix', async () => {
   })
 `, 'settings version test'),
     }),
-    why: '通用设置原先显示 DSH 基座版本。桌面主窗口传入与关于窗口相同的 app.getVersion()，保留完整预发布后缀，网页继续显示客户端构建版本。',
+    why: '通用设置、关于窗口和侧栏统一显示产品版本。开发版读取 product.json，安装版读取 app.getVersion()，保留完整预发布后缀。网页继续显示客户端构建版本。',
     retireWhen: '上游通用设置支持独立的桌面产品版本后删除。复查正式版与演练版、网页回退及连续五次点击解锁更新渠道。',
   },
   {
@@ -412,7 +431,7 @@ ${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').m
     upstream: ['harness'],
     kind: 'customization',
     files: { main: `${desktop}/src/main.ts` },
-    apply: ({ main }, { product }) => ({ main: productVersionToHost(main, product) }),
+    apply: ({ main }) => ({ main: productVersionToHost(main) }),
     why: '侧栏品牌显示产品版本：宿主环境里只有 dsh 自己的 DSH_CLIENT_VERSION，产品版本（安装版取 app.getVersion()，开发版取 product.json）经 TOKENSCOWORK_VERSION 交给宿主，品牌插件的宿主半边转给页面。',
     retireWhen: '上游给插件提供应用版本（宿主服务或客户端接口）后改用它。',
   },
