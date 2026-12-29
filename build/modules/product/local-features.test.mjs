@@ -23,14 +23,16 @@ test('automatic auxiliary tasks follow the selected model without probing either
   assert.match(upstream, /for \(const \{ provider, model \} of this\.config\.candidates\)[\s\S]+const route = typeof fallback/u)
 })
 
-test('every preset limits summary generation in its own compaction scope', () => {
-  const presets = transform(runtime.find(o => o.id === 'runtime.preset-compaction-limit'))
+test('all five presets use the native summary budget', () => {
+  assert.ok(!runtime.some(o => o.id === 'runtime.preset-compaction-limit'))
+  assert.doesNotMatch(patch, /- id: compaction-basic/u)
   const manifest = JSON.parse(read('packages/bundle/web-app/package.json'))
-  const names = manifest.dsh.bundle.patch.flatMap(p => p.match(/presets\/(.+)\.patch\.yml$/u)?.slice(1) ?? [])
-  assert.deepEqual(Object.keys(presets).sort(), names.sort())
-  for (const [name, text] of Object.entries(presets)) {
-    assert.match(text, /- id: compaction-basic\s+name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens: 32768\b/u, name)
-    assert.doesNotMatch(text, /maxTokens: 32768\s+config:/u)
+  const names = manifest.dsh.bundle.patch.filter(p => p.includes('presets/'))
+  assert.equal(names.length, 5)
+  for (const name of names) {
+    const text = read('packages/bundle/web-app/' + name)
+    assert.match(text, /name: '@deepseek-ai\/dsh-compaction-basic'/u, name)
+    assert.doesNotMatch(text, /name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens:/u, name)
   }
 })
 

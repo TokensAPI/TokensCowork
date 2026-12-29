@@ -1,11 +1,4 @@
-/**
- * TokensCowork runtime.output-limit: a long replayed conversation keeps the configured output limit.
- *
- * DSH replays history to pi-ai without provider usage, so pi-ai's clamp estimates the whole
- * conversation at 3.5 characters per token. Without the product hunk on the pi-ai patch a
- * conversation estimated near the window sends max_tokens in the hundreds; with it the request
- * body carries the route's configured limit. Copied into staging by build/modules/runtime.
- */
+// Verify model budgets on the unmodified DSH pi-ai dependency.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -24,7 +17,7 @@ afterEach(async () => {
   await closeMockServers()
 })
 
-async function route(baseURL: string, modelLimit?: number, contextWindow = WINDOW): Promise<Context> {
+async function route(baseURL: string, modelLimit?: number, contextWindow?: number): Promise<Context> {
   vi.stubEnv('TCW_TEST_KEY', 'test-key')
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
@@ -35,9 +28,13 @@ async function route(baseURL: string, modelLimit?: number, contextWindow = WINDO
         apiKeyEnv: 'TCW_TEST_KEY',
         api: 'openai-completions',
         baseURL,
-        defaultContextWindow: contextWindow,
+        defaultContextWindow: WINDOW,
         defaultMaxTokens: LIMIT,
-        models: [{ id: 'tc-model', ...(modelLimit === undefined ? {} : { maxTokens: modelLimit }) }],
+        models: [{
+          id: 'tc-model',
+          ...(contextWindow === undefined ? {} : { contextWindow }),
+          ...(modelLimit === undefined ? {} : { maxTokens: modelLimit }),
+        }],
       },
     },
   })
@@ -78,9 +75,9 @@ describe('TokensCowork output limit', { timeout: 60_000 }, () => {
     expect(sentLimit(server.requests[0])).toBe(modelLimit)
   })
 
-  it('sends the configured max tokens for a long conversation without reported usage', async () => {
+  it.each([undefined, 1_048_576])('budgets long input with model window %s and no usage', async window => {
     const server = await mockServer([{ events: textEvents }])
-    const ctx = await route(server.url)
+    const ctx = await route(server.url, undefined, window)
     await assemble(ctx, {
       provider: 'tokensapi',
       model: 'tc-model',
@@ -89,7 +86,8 @@ describe('TokensCowork output limit', { timeout: 60_000 }, () => {
         source: { kind: 'model', provider: 'tokensapi', model: 'tc-model' },
       })],
     })
-    expect(sentLimit(server.requests[0])).toBe(LIMIT)
+    const value = sentLimit(server.requests[0])
+    expect(value).toBe(window === undefined ? 905 : LIMIT)
   })
 
   it('keeps an explicit smaller request limit', async () => {
@@ -100,7 +98,7 @@ describe('TokensCowork output limit', { timeout: 60_000 }, () => {
       model: 'tc-model',
       maxTokens: 777,
       messages: [createUserMessage({
-        content: [{ type: 'text', text: LONG_TEXT }],
+        content: [{ type: 'text', text: 'Hello' }],
         source: { kind: 'model', provider: 'tokensapi', model: 'tc-model' },
       })],
     })

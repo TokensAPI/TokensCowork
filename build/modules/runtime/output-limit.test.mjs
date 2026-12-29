@@ -1,34 +1,25 @@
-// runtime.output-limit：在固定的上游 pi-ai patch 上叠加 hunk 的转换函数。
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { test } from 'node:test'
-import { addOutputLimitHunk, OUTPUT_LIMIT_HUNK, PI_AI_PATCH } from './overlays.mjs'
+import { harnessDir } from '../../pipeline/paths.mjs'
+import runtime from './overlays.mjs'
 
-const pinned = resolve(import.meta.dirname, '../../../deepseek-harness', PI_AI_PATCH)
-
-test('appends the clamp hunk to the pinned upstream pi-ai patch, once', { skip: !safeRead(pinned) && 'deepseek-harness 子模块未检出' }, () => {
-  const upstream = readFileSync(pinned, 'utf8')
-  const patched = addOutputLimitHunk(upstream)
-  assert.ok(patched.startsWith(upstream.replaceAll('\r\n', '\n')))
-  assert.ok(patched.endsWith(OUTPUT_LIMIT_HUNK))
-  assert.throws(() => addOutputLimitHunk(patched), /simple-options\.js/u)
+test('the product keeps the pinned DSH pi-ai patch and lock hash', () => {
+  const upstream = readFileSync(resolve(harnessDir(), 'pnpm-lock.yaml'), 'utf8')
+  const patch = readFileSync(new URL('../../pipeline/product-lock.patch', import.meta.url), 'utf8')
+  const entry = upstream.match(/'@earendil-works\/pi-ai@[^']+': ([a-f0-9]{64})/u)
+  assert.ok(entry)
+  assert.ok(!patch.includes('-  ' + entry[0]))
+  assert.ok(!runtime.some(item => item.id === 'runtime.output-limit'))
+  const tests = runtime.find(item => item.id === 'runtime.model-budget-tests')
+  assert.deepEqual(Object.keys(tests.files), ['spec'])
+  assert.match(tests.files.spec.path, /\/tests\/tokenscowork-output-limit\.spec\.ts$/u)
 })
 
-test('the hunk keeps the configured limit only when no usage was reported', () => {
-  assert.match(OUTPUT_LIMIT_HUNK, /^@@ -13,7 \+13,14 @@/mu)
-  assert.match(OUTPUT_LIMIT_HUNK, /^\+    if \(estimate\.lastUsageIndex === null\)$/mu)
-  assert.match(OUTPUT_LIMIT_HUNK, /^-    const input = estimateContextTokens\(context\)\.tokens;$/mu)
-  const removed = OUTPUT_LIMIT_HUNK.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---'))
-  const added = OUTPUT_LIMIT_HUNK.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++'))
-  assert.equal(removed.length, 1)
-  assert.equal(added.length, 8)
+test('the pinned official summary and threshold defaults match the documented budget', () => {
+  const source = readFileSync(resolve(harnessDir(), 'packages/compaction/compaction-basic/src/config.ts'), 'utf8')
+  assert.match(source, /const DEFAULT_THRESHOLD_RATIO = 0\.9\b/u)
+  assert.match(source, /const DEFAULT_HEADROOM_TOKENS = 32_768\b/u)
+  assert.match(source, /const DEFAULT_SUMMARY_TOKENS = 65_536\b/u)
 })
-
-test('refuses an upstream patch whose anchor file changed', () => {
-  assert.throws(() => addOutputLimitHunk('diff --git a/dist/other.js b/dist/other.js\n'), /openai-completions/u)
-})
-
-function safeRead(path) {
-  try { return readFileSync(path, 'utf8') } catch { return undefined }
-}

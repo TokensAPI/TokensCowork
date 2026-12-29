@@ -166,8 +166,9 @@ export function verifyPackage({ output, target, version, product = readProduct()
   for (const preset of ['standard', 'chat', 'minimal', 'ptc', 'cordis']) {
     const path = dsh + `web-app/presets/${preset}.patch.yml`
     const text = asar.has(path) ? asar.read(path).toString('utf8') : ''
-    check(`preset identity and summary limit: ${preset}`, text.includes('TokensCowork')
-      && /name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens: 32768\b/u.test(text))
+    check(`preset identity and native compaction: ${preset}`, text.includes('TokensCowork')
+      && text.includes("name: '@deepseek-ai/dsh-compaction-basic'")
+      && !/name: '@deepseek-ai\/dsh-compaction-basic'\s+config:\s+maxTokens:/u.test(text))
   }
   const main = asar.read('lib/main.js').toString('utf8')
   check('main bundles the built-in list', builtinPackages(product).every(pkg => main.includes(pkg)))

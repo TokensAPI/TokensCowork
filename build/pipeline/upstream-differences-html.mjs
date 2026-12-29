@@ -162,15 +162,32 @@ function implementationText(vs) {
 
 const nativeAnchor = group => 'native-' + group.kind + '-' + group.items[0]
 
+function renderModelBudgets() {
+  return `<div class="howto"><b>0.9.0 模型配置清单 · DSH 0.4.0-rc.1</b>
+    <p><strong>上下文优先读 TokensAPI，缺省用 262,144（256K）。</strong>新增模型无需改客户端。模型目录刷新成功后，同一模型的 <code>context_length</code> 从 1,048,576 调到 65,536，窗口就跟着变为 65,536。撤回声明且没有内置目录值时，恢复 262,144。刷新失败时保留已加载的目录。单次输出单独读取，缺省沿用 DSH 的 128,000。</p>
+    <div class="tablewrap"><table class="vstable budget"><caption>窗口和生成预算（单位为 token，比例除外）</caption><thead><tr><th>配置项</th><th>DSH 默认</th><th>0.9.0 默认</th><th>实际生效规则</th></tr></thead><tbody>
+<tr><td>上下文窗口</td><td>1,000,000</td><td>262,144</td><td>接口按模型声明容量，目录刷新成功后生效。</td></tr>
+<tr><td>单次输出</td><td>128,000</td><td>128,000</td><td>目录可单独声明，发送前按剩余空间下调。</td></tr>
+<tr><td>自动压缩比例</td><td>90%</td><td>90%</td><td>与安全余量共同决定触发点。</td></tr>
+<tr><td>压缩安全余量</td><td>32,768</td><td>32,768</td><td>给新增内容留空间，不限制单次回答。</td></tr>
+<tr><td>压缩摘要上限</td><td>65,536</td><td>65,536</td><td>五种预设共用官方默认值，实际可用空间可能更小。</td></tr>
+<tr><td>回放历史时的输出</td><td>按剩余空间调整</td><td>按剩余空间调整</td><td>缺少真实用量时也按官方估算。</td></tr>
+</tbody></table></div>
+    <p>表中对比的是 TokensCowork 使用的通用适配器 llm-pi-ai。DSH 的 DeepSeek 专用适配器另有 256,000 的默认输出，内置 Flash 模型窗口为 1,048,576。通过 TokensAPI 选择同名模型不会切换到这条专用线路。</p>
+    <p><b>撤回补丁后的边界测试</b>　使用 262,144 的窗口和 90 万个重复英文字母模拟长输入。没有历史用量时，旧补丁仍请求 128,000，恢复官方计算后只请求 905 个 token。同样的输入在接口声明的 1,048,576 窗口下仍请求 128,000。该例直接测试请求层，正常会话还会先检查是否需要压缩。</p>
+    <p><b>仍保留</b>　无效摘要保护只在拒答或敷衍短句可能覆盖历史时拦截，见<a href="#M7">摘要保护</a>。正常压缩和超限恢复沿用 DSH。</p>
+  </div>`
+}
+
 function renderCompaction() {
-  const windows = [1048576, 262144].map(size => {
+  const windows = [262144, 1048576, 1000000].map(size => {
     const threshold = Math.floor(Math.min(size * 0.9, size - 32768))
     return `<div><b>${size.toLocaleString('en-US')} 窗口</b>
       <div class="pressure-track" aria-hidden="true"><span style="width:${100 * threshold / size}%"></span></div>
       估算达到 <b>${threshold.toLocaleString('en-US')}</b> tokens 开始处理</div>`
   })
   return `<div class="howto">
-    <p><b>沿用 DSH 官方压缩机制</b>　宿主负责触发、生成摘要与超限恢复。TokensCowork 提供模型窗口配置，设置<a href="#M6">摘要输出上限</a>，并<a href="#M7">拦截无效摘要</a>。客户端不自行分段压缩，也不根据单次报错改写模型容量。</p>
+    <p><b>沿用 DSH 官方压缩机制</b>　宿主负责触发、生成摘要与超限恢复。TokensCowork 按<a href="#M6">模型配置清单</a>接入目录，并<a href="#M7">拦截无效摘要</a>。客户端不自行分段压缩，也不根据单次报错改写模型容量。</p>
     <p><b>何时开始压缩</b>　每步前，宿主结合上次可用的用量与新增内容，估算系统提示、工具定义、历史消息、图片和工具结果的总量。新输入或本步工具结果仍可能让实际请求超出估算。</p>
     <p>默认阈值取两项中的较小值，向下取整。默认保留 32,768 tokens，触发点不再扣除输出上限。色条表示阈值占各自窗口的比例。</p>
     <p><code>min(窗口 × 90%, 窗口 − 32,768)</code></p>
@@ -205,6 +222,7 @@ function renderPoint(point, byId, capabilities) {
     `<h4><span class="pid">${id}</span><span class="etitle">${inline(point.title)}</span><a class="anchor" href="#${id}" aria-label="链接到 ${id}">#</a></h4>`,
     `<div class="tags">${tags.join('')}</div>`,
     ...(point.id === 'M5' ? [renderCompaction()] : []),
+    ...(point.id === 'M6' ? [renderModelBudgets()] : []),
     `<dl class="facts">${rows.map(([label, text]) => `<div class="row"><dt>${label}</dt><dd><p>${rich(text)}</p></dd></div>`).join('')}`,
     `<div class="row implementation"><dt>当前状态</dt><dd>${implementationText(point.implementation)}</dd></div>`,
     nativeLinks.length ? `<div class="row"><dt>原生能力</dt><dd>${nativeLinks.join(' · ')}</dd></div>` : '',
@@ -402,6 +420,17 @@ table{border-collapse:collapse;width:100%;font-size:13.5px;margin:var(--s3) 0}
 th,td{padding:7px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
 th{font-weight:600;color:var(--text-2);border-bottom-color:var(--line-strong)}
 .tablewrap{overflow-x:auto}
+@media screen and (max-width:650px){
+table.budget,table.budget tbody,table.budget caption{display:block;width:100%}
+table.budget thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+table.budget tbody tr{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border,var(--line));padding:8px 0}
+table.budget tbody td{display:block;width:auto;border:0;padding:3px 6px}
+table.budget tbody td:first-child,table.budget tbody td:last-child{grid-column:1/-1}
+table.budget tbody td:first-child{font-weight:600}
+table.budget tbody td:nth-child(2)::before,table.budget tbody td:nth-child(3)::before{display:block;color:var(--muted);font-size:12px}
+table.budget tbody td:nth-child(2)::before{content:"DSH 默认"}
+table.budget tbody td:nth-child(3)::before{content:"0.9.0 默认"}
+}
 .marks td.mark{white-space:nowrap;font-weight:600}
 .reqtable{table-layout:fixed}
 .reqtable col.c-id{width:4.5em}.reqtable col.c-text{width:48%}

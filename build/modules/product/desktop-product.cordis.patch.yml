@@ -76,11 +76,6 @@
   config:
     timeoutMs: 150000
 
-# Summary output has its own budget, independent of the conversation model.
-- id: compaction-basic
-  config:
-    maxTokens: 32768
-
 # The built-in loop guard (@tokens/dsh-loop-guard) replaces the upstream reminder
 # with near-duplicate detection and a hard stop; both on would remind twice.
 - id: repeat-tool-reminder

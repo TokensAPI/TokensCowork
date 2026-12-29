@@ -147,6 +147,17 @@ h1{font-size:28px}h2{font-size:22px}h3{font-size:18px}body,.lead{font-size:15px}
 table{font-size:14px}td,th{padding:8px}td:first-child{width:26%}.archhead{flex-wrap:wrap}.client,.services{grid-template-columns:1fr;gap:6px}.wire:after{display:inline;content:' ↓';background:transparent;clip-path:none}
 .branch{display:none}.services{border-top:1px dashed var(--wire);margin-top:14px;padding-top:10px}.services:before{content:'本地宿主按需连接的远端服务';font-size:13px;color:var(--muted);text-align:center}.unit{padding:9px}.flow{gap:4px 8px}.flow span:not(:last-child):after{margin-left:8px}.archive td:first-child{width:30%}
 }
+@media screen and (max-width:650px){
+table.budget,table.budget tbody,table.budget caption{display:block;width:100%}
+table.budget thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+table.budget tbody tr{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border,var(--line));padding:8px 0}
+table.budget tbody td{display:block;width:auto;border:0;padding:3px 6px}
+table.budget tbody td:first-child,table.budget tbody td:last-child{grid-column:1/-1}
+table.budget tbody td:first-child{font-weight:600}
+table.budget tbody td:nth-child(2)::before,table.budget tbody td:nth-child(3)::before{display:block;color:var(--muted);font-size:12px}
+table.budget tbody td:nth-child(2)::before{content:"DSH 默认"}
+table.budget tbody td:nth-child(3)::before{content:"0.9.0 默认"}
+}
 @media print{
 :root,:root[data-theme]{color-scheme:light;--bg:white;--side:#f6f6f6;--text:#222;--fg:#111;--border:#aaa;--tint:#eee;--muted:#444}
 body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:block}main{padding:0;max-width:none}h1,h2,h3,thead{break-after:avoid}tr,figure,.flow,.note{break-inside:avoid}h2{font-size:17pt}h3{font-size:13pt}section{margin-bottom:16px}table,.lead{font-size:10.5pt}a{text-decoration:underline}mark{border:none;background:none}
@@ -312,15 +323,24 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p>关闭、低、高、最高是界面上的四个选项。模型插件按接口协议和后台换算规则生成请求参数。例如，同样选择“最高”，不同接口可能使用 <code>max</code> 或 <code>xhigh</code>。选择 <code>auto</code> 时，客户端仍按普通模型发送，实际路由由服务端决定。</p>
 <p><strong>图片识别。</strong>主模型支持图片时直接接收图片。明确不支持时，产品模型插件先请求视觉模型转述图片，再把文字结果交给主模型。遇到“纯文字能回答、图片失败”，应单独核对当前接口的视觉模型及能力检测结果。</p>
 <div class="ref"><a href="upstream-differences.html#M13">思考档位与协议</a><a href="upstream-differences.html#M12">视觉模型代看</a></div>
-<h3 id="context"><a class="num" href="#context">2.1.4</a> 长会话怎样压缩和重试</h3>
-<p><strong>DSH 官方实现。</strong>接近模型上下文上限时，官方压缩器会为已回答的历史生成摘要，保留继续任务所需的近期内容。识别到上下文溢出后也可触发压缩和重试。压缩改变后续请求携带的内容，用户仍可回看本地历史。</p>
-<p><strong>上下文容量。</strong>上下文窗口容纳本次请求的历史、输入和新生成的内容。DSH 通用适配器默认窗口为 1,000,000 个 token。TokensCowork 优先读取所选接口的目录，缺失时采用已知模型配置或默认 262,144 个 token。五种预设生成压缩摘要时，单独使用 32,768 个 token 的输出预算。</p>
-<p><strong>单次回答能写多长？</strong>客户端优先使用目录里每个模型的输出上限，切换接口或刷新目录时重新计算。未声明时沿用 DSH 的模型资料和适配器默认值。当前通用适配器回退到 128,000 个 token。只有原 TokensAPI 地址的旧版 <code>deepseek-v4-flash</code> 在缺少声明时保留 32,768 的兼容值，后续的 <code>deepseek-v4.1-flash</code> 不继承此限制。</p>
-<p><strong>为什么窗口还很空，回答却停了？</strong>单次输出上限与上下文容量分别配置。即便窗口还有空间，思考、正文和工具参数也可能用完整次输出额度。例如，同样的 1,048,576 个 token 窗口，在模拟接口中把模型的 32,768 限制移除后，请求采用了通用适配器的 128,000 回退值。服务端仍可能另设限制。</p>
+<h3 id="context"><a class="num" href="#context">2.1.4</a> 模型配置、压缩与重试</h3>
+<p><strong>上下文优先读 TokensAPI，缺省用 262,144（256K）。</strong>新增模型无需改客户端。模型目录刷新成功后，同一模型的 <code>context_length</code> 从 1,048,576 调到 65,536，窗口就跟着变为 65,536。撤回声明且没有内置目录值时，恢复 262,144。刷新失败时保留已加载的目录。单次输出单独读取，缺省沿用 DSH 的 128,000。</p>
+<table class="budget"><caption>表 4　模型配置清单 · DSH 0.4.0-rc.1（单位为 token，比例除外）</caption><thead><tr><th>配置项</th><th>DSH 默认</th><th>0.9.0 默认</th><th>实际生效规则</th></tr></thead><tbody>
+<tr><td>上下文窗口</td><td>1,000,000</td><td>262,144</td><td>接口按模型声明容量，目录刷新成功后生效。</td></tr>
+<tr><td>单次输出</td><td>128,000</td><td>128,000</td><td>目录可单独声明，发送前按剩余空间下调。</td></tr>
+<tr><td>自动压缩比例</td><td>90%</td><td>90%</td><td>与安全余量共同决定触发点。</td></tr>
+<tr><td>压缩安全余量</td><td>32,768</td><td>32,768</td><td>给新增内容留空间，不限制单次回答。</td></tr>
+<tr><td>压缩摘要上限</td><td>65,536</td><td>65,536</td><td>五种预设共用官方默认值，实际可用空间可能更小。</td></tr>
+<tr><td>回放历史时的输出</td><td>按剩余空间调整</td><td>按剩余空间调整</td><td>缺少真实用量时也按官方估算。</td></tr>
+</tbody></table>
+<p>表中对比的是 TokensCowork 使用的通用适配器 llm-pi-ai。DSH 的 DeepSeek 专用适配器另有 256,000 的默认输出，内置 Flash 模型窗口为 1,048,576。通过 TokensAPI 选择同名模型不会切换到这条专用线路。</p>
+<p><strong>自动压缩。</strong>触发点取窗口的 90% 与窗口减去 32,768 两者中较小的值，向下取整。缺省窗口 262,144 对应 229,376。接口声明 1,048,576 时，触发点随之升到 943,718。摘要由官方机制生成，保留近期对话。客户端仍检查无效摘要，防止一句拒答覆盖历史。</p>
+<p><strong>撤回了哪些限制？</strong>主、备用线路不再按模型名填写固定容量。已撤回旧的 32,768 输出、备用模型 384,000 输出和五种预设的 32,768 摘要上限。接口若明确声明同样的数值，仍按声明执行。</p>
+<p><strong>为什么还可能截断？</strong>思考、正文和工具参数会占用单次生成额度。现在即使回放历史缺少真实用量，官方也会估算剩余空间。使用 262,144 的窗口和 90 万个重复英文字母模拟长输入。没有历史用量时，旧补丁仍请求 128,000，恢复官方计算后只请求 905 个 token。同样的输入在接口声明的 1,048,576 窗口下仍请求 128,000。该例直接测试请求层，正常会话还会先检查是否需要压缩。</p>
 <p><strong>看到“已达到输出 token 上限”时。</strong>生成 HTML 时，如果写文件的参数中途被截断，文件可能还没有写入。先检查文件，再决定是否继续。DSH 保留已有内容并提示截断，默认不会自动追加请求。</p>
 <p>2026-12-29 核对当前账号时，TokensAPI 目录的 32 条记录均未提供最大输出。桌面可选的 10 个模型也未从详情接口取得上限。模拟接口已核对请求参数，线上可生成的实际长度仍取决于服务端。</p>
 <p class="note"><strong>为什么还会超限？</strong>如果目录声明约 100 万个 token，而实际线路只接受 262,144 个，输入 282,415 个时服务端已经拒绝，本机却可能尚未达到主动压缩条件。排查时应对照所选模型、目录容量和错误中返回的实际上限。</p>
-<div class="ref"><a href="upstream-differences.html#M5">官方压缩机制</a><a href="upstream-differences.html#M6">输出与摘要上限</a></div>
+<div class="ref"><a href="upstream-differences.html#M5">官方压缩机制</a><a href="upstream-differences.html#M6">模型配置清单</a></div>
 </section>
 <section id="data">
 <h2><span class="num">2.2</span> 会话、附件与检索</h2>
@@ -335,7 +355,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p>TokensCowork 沿用官方查询和自动刷新逻辑，不追加自己的索引批次。父会话与分支可能先后出现。若首屏没找到旧会话，先等索引完成，再用会话正文中的关键词复查。查找工作区里的文件内容则应使用文件检索工具。</p>
 <h3 id="deletion"><a class="num" href="#deletion">2.2.3</a> 右键删除会话时发生了什么</h3>
 <p>TokensCowork 在会话右键菜单提供“删除”和不可恢复的确认提示。确认后，产品释放自己持有的会话引用，把删除请求交给官方工作区服务。DSH 负责检查占用、锁定会话树、删除记录和通知索引更新。</p>
-<table><caption>表 4　确认删除后的数据范围</caption><thead><tr><th>对象</th><th>处理结果</th></tr></thead><tbody>
+<table><caption>表 5　确认删除后的数据范围</caption><thead><tr><th>对象</th><th>处理结果</th></tr></thead><tbody>
 <tr><td>主会话与分支</td><td>主会话、所属子智能体和侧对话记录一起删除。会话目录内的文件随目录移除。属于父会话的子记录需要随父会话处理。</td></tr>
 <tr><td>界面与检索</td><td>删除成功后释放对应选择、清理工作区引用并更新检索索引。若会话仍被占用，先关闭占用它的任务或窗口，等停止完成后重试。</td></tr>
 <tr><td>独立附件库</td><td>不会随会话自动清理。即便某份附件只有这一条会话引用，文件仍会保留。</td></tr>
@@ -352,7 +372,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p>预设决定本轮可用的工具范围，技能告诉助手怎样完成一类工作，工具执行具体操作，自动化任务决定指令何时进入会话。启用其中一项不会自动授予其他权限。</p>
 <h3 id="presets"><a class="num" href="#presets">2.3.1</a> 选择预设与判断工具权限</h3>
 <p>DSH 为不同预设组合工具和指令，并在执行前检查权限。TokensCowork 统一五种预设中的产品身份，保留各自的能力差异。改用更强的模型不会给当前预设增加文件写入权限。</p>
-<table><caption>表 5　五种助手预设</caption><thead><tr><th>预设</th><th>适合的任务与限制</th></tr></thead><tbody>
+<table><caption>表 6　五种助手预设</caption><thead><tr><th>预设</th><th>适合的任务与限制</th></tr></thead><tbody>
 <tr><td>标准</td><td>日常项目工作。可使用文件、终端、文档、技能、计划、定时任务和子智能体。插件管理仍受配置和审批限制。</td></tr>
 <tr><td>聊天</td><td>问答和资料查找。原生工具白名单只含搜索与抓取，不适合直接修改工作区文件。</td></tr>
 <tr><td>PTC</td><td>把多次工具调用组织成程序，通过受限执行环境运行。适合需要按规则反复处理数据的任务。</td></tr>
@@ -413,7 +433,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h3 id="compatibility"><a class="num" href="#compatibility">2.4.3</a> 升级宿主是否必须重发所有插件</h3>
 <p>DSH 根据插件声明和当前宿主版本做安装预检。若原声明已经覆盖新宿主，按正常路径处理。声明没有覆盖时，TokensCowork 可对固定版本组合补做验证，只有经过核对的组合才纳入兼容记录。</p>
 <p>CI 按固定源码和包版本检查入口加载、工具调用、权限、卸载与功能用例。更换宿主或插件版本后需要重新验证。若只是版本范围过旧，可继续使用原包。如果插件实际调用了已移除的接口，就要处理接口差异再复验。</p>
-<table><caption>表 6　市场插件兼容验证</caption><thead><tr><th>插件版本</th><th>DSH 0.4.0-rc.1 的核对结果</th></tr></thead><tbody>
+<table><caption>表 7　市场插件兼容验证</caption><thead><tr><th>插件版本</th><th>DSH 0.4.0-rc.1 的核对结果</th></tr></thead><tbody>
 <tr><td>连接中心 2.11.1</td><td>原插件调用旧分页入口。宿主将该入口接到官方会话读取方法后，48 项宿主检查通过。真实 IM 收发和市场投放需另外核对。</td></tr>
 <tr><td>媒体生成 0.3.16</td><td>原包注册 6 个工具，103 项功能用例通过。未调用付费生成服务。</td></tr>
 <tr><td>智能图像编辑 0.1.21</td><td>原包注册 2 个工具，204 项功能用例通过。工具注册结果不能代表账号已经获得授权。</td></tr>
@@ -477,8 +497,8 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h3 id="verification"><a class="num" href="#verification">3.1.2</a> 自动检查与 0.9.0 验收记录</h3>
 <p><code>desktop-regression.yml</code> 负责桌面和插件回归。它先检查构建脚本、Windows 卸载逻辑、发布说明格式和上游差异页，再实际构建宿主，验证市场类型、功能、会话访问权限和桌面用例。内置插件和市场插件按固定版本分别检查能否加载、调用和卸载。</p>
 <p>发布工作流会调用这套回归，回归成功后才进入平台打包。下表按验证对象列出本地记录。不同批次可能重复运行同一用例，数量不累加。</p>
-<table class="matrix"><caption>表 7　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
-<tr><td>源码与构建</td><td>2026-12-29 复跑构建与脚本测试，195 项通过，含模型输出上限回归。Windows 干净构建记录中，76 项装配规则无失败，12 项构建检查通过，8 个随包组件通过宿主版本核对。</td><td>这些结果来自开发环境。还需用同一候选提交核对三平台安装包与更新附件。</td></tr>
+<table class="matrix"><caption>表 8　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
+<tr><td>源码与构建</td><td>2026-12-29 复跑构建与脚本测试，195 项通过，含模型输出上限回归。本轮撤回预设上限后，75 项装配规则无失败。此前 Windows 干净构建中，12 项构建检查通过，8 个随包组件通过宿主版本核对。</td><td>这些结果来自开发环境。还需用同一候选提交核对三平台安装包与更新附件。</td></tr>
 <tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件通过宿主检查，兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。目标账号能否看到对应版本、外部服务能否执行真实操作，需分别验证。</td></tr>
 <tr><td>升级与数据</td><td>用 0.8.7 副本核对 76 份会话文件、10,837 条事件和 215 个附件，校验事件内容、附件及任务绑定。任务存储升级到版本 3。</td><td>真实安装后还要复查登录、手选模型、插件启停和设置、任务投递目标。回退旧版应使用升级前备份。</td></tr>
 <tr><td>检索与删除</td><td>早期测试首次查询只找到子会话。后续专项复测确认，索引完成后父会话和分支都能找到。另验证了占用时拒绝删除、解除占用后删除和重启后保留独立附件。</td><td>沿用官方分批检索。仍需在桌面右键删除正在打开的测试会话，重启后同时核对侧栏与搜索结果。</td></tr>
@@ -525,7 +545,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h2><span class="num">3.2</span> 与上游的差异</h2>
 <p>升级 DSH 时，先确定新版本已经提供哪些能力，再决定产品还要保留哪些差异。可用官方实现满足的需求优先沿用官方行为，产品专有的账号、模型和组织策略由配置或插件承担。</p>
 <h3 id="review-method"><a class="num" href="#review-method">3.2.1</a> 从需求追踪到实现</h3>
-<table><caption>表 8　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
+<table><caption>表 9　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
 <tr><td>确定能力来源</td><td><a href="upstream-differences.html#native">官方原生能力</a>　核对官方提供、产品启用和实际验证的区别。</td></tr>
 <tr><td>追踪产品需求</td><td><a href="upstream-differences.html#requirements">产品需求库</a>　从需求进入具体实现和验收证据。</td></tr>
 <tr><td>定位适配代码</td><td><a href="upstream-differences.html#appendix-a">改动位置</a>　按构建模块、配置与插件查找来源。</td></tr>
@@ -543,7 +563,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <section id="weekly">
 <h2><span class="num">3.3</span> 周度迭代会</h2>
 <p>周会记录说明当时做了哪些改动、哪些已经进入安装包、哪些只完成了本地验证。判断当前版本是否可发布，请回到<a href="#verification">3.1.2 验收记录</a>核对目标版本和平台。</p>
-<table class="archive"><caption>表 9　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
+<table class="archive"><caption>表 10　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
 <tr><td>2026-12-28</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-28.html">上周工作与 0.8.7 进度</a><br>区分客户端预发布、后台模型管理上线和仍待打包的日志补传。</td></tr>
 <tr><td>2026-12-21</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-21.html">0.8.7 预发布与本地改动</a><br>核对思考强度、账号功能以及预发布后完成的模型默认值和插件列表调整。</td></tr>
 <tr><td>2026-12-14</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-14.html">0.8.3 至 0.8.6 的迭代</a><br>查看官方底座升级、模型接口切换、分块下载原理与 Windows 实测。</td></tr>

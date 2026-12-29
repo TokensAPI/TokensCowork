@@ -16,7 +16,7 @@
 | 仍需源码改动、尚未移植 | 10 | 见下 |
 
 ### 尚未移植（0.8.0 前要决定做或不做）
-1. ~~`runtime.output-limit`~~ **已移植（T0130）**：`modules/runtime` 在上游 `patches/@earendil-works__pi-ai@1.9.0.patch` 末尾叠加 `dist/api/simple-options.js` 的 hunk（没有上报用量时发送配置上限），锁里的 patch 哈希由 product-lock.patch 带上；staging 用例 `tokenscowork-output-limit.spec.ts` 随 check 运行。
+1. `runtime.output-limit` 已在 0.9.0 撤回。使用 DSH 固定版本的 pi-ai 补丁和剩余空间计算。随宿主运行 `tokenscowork-output-limit.spec.ts`，覆盖已知用量和缺少用量的请求。
 2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
 3. `session.agent-handles` + `session.delete-bundle` 使用官方工作区删除接口。产品负责右键确认、本机访问校验、停止时释放保留的句柄以及成功后清除选择，存储和索引由宿主管理。
 4. ~~`platform.system-proxy-bridge` + `platform.web-fetch-proxy-fallback`~~ **已移植（T0130）**：`platform.system-proxy`——Electron 主进程起 127.0.0.1 转发代理，以 `HTTP(S)_PROXY` 交给宿主，每条连接按 URL 问 Chromium 系统代理（PAC / 绕过 / 运行中切换），覆盖模型、网页、市场全部出站；用户显式代理变量优先。

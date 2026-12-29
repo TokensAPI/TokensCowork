@@ -108,12 +108,12 @@
     },
     {
       "kind": "rows",
-      "status": "fixed",
-      "title": "自动压缩的输出上限",
-      "note": "标准、聊天、PTC、极简、定制分别组装压缩策略，llm.stream 接收的摘要上限均为 32,768。未发送线上请求。",
+      "status": "upstream",
+      "title": "自动压缩与摘要预算",
+      "note": "标准、聊天、PTC、极简和定制均不写入摘要上限。官方摘要默认最多 65,536，压缩安全余量为 32,768。实际摘要长度还受剩余空间约束。",
       "links": ["M6", "M7"],
       "items": ["compaction", "compaction-basic", "command-compact", "token-meter", "tool-result-pruner"],
-      "result": "五种预设的摘要上限均为 32,768",
+      "result": "五种预设沿用官方预算",
       "evidence": "compaction-basic/src/config.ts、summarizer.ts · resolveCompactSpec → summarizeWithLlm → llm.stream"
     },
     {

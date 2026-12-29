@@ -62,8 +62,8 @@ async function loadManager(t, storedKeys) {
   assert.doesNotThrow(() => new Function(client))
   for (const name of ['modelCapabilities.js', 'spawnHidden.js', 'vision-schema.json']) copyFileSync(join(plugin, name), join(dir, name))
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
-  writeFileSync(join(dir, 'index.js'), host + '\nexport { managerRuntime }')
-  const { __modelManager: api, managerRuntime, TOKENSAPI } = await import(pathToFileURL(join(dir, 'index.js')))
+  writeFileSync(join(dir, 'index.js'), host + '\nexport { managerRuntime, replaceOfflineFallbackModel }')
+  const { __modelManager: api, managerRuntime, TOKENSAPI, replaceOfflineFallbackModel } = await import(pathToFileURL(join(dir, 'index.js')))
   const keys = storedKeys ?? new Map([[TOKENSAPI.credentialRef, 'fixture'],
     [TOKENSAPI.verificationRef, api.managedCredentialFingerprint('fixture')]])
   const ctx = { credentials: {
@@ -72,15 +72,17 @@ async function loadManager(t, storedKeys) {
     describe: async ref => ({ configured: keys.has(ref) }),
     resolve: async ref => keys.has(ref) ? { value: keys.get(ref) } : undefined,
   } }
-  return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx) }
+  return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx), replaceOfflineFallbackModel }
 }
 
-test('the bootstrap and the managed route defer to DSH unless the catalogue sizes output', async t => {
-  assert.doesNotMatch(assembleModelManager().bootstrap, /(?:defaultMaxTokens|maxTokens):/)
+test('catalogue refresh resizes the same model independently of output and restores the 256K fallback', async t => {
+  const { bootstrap } = assembleModelManager()
+  assert.match(bootstrap, /^        defaultContextWindow: 262144$/m)
+  assert.doesNotMatch(bootstrap, /(?:defaultMaxTokens|maxTokens|contextWindow):/)
   const { api, ctx, state, TOKENSAPI } = await loadManager(t)
   state.declareOutputLimits = true
   const id = TOKENSAPI.mainModel
-  let route = { defaultMaxTokens: 32768, models: [{ id, maxTokens: 32768 }] }
+  let route = { defaultContextWindow: 1000000, defaultMaxTokens: 32768, models: [{ id, maxTokens: 32768 }] }
   state.settings = {
     get: ns => ns === 'llm-pi-ai' ? { providers: { tokensapi: route } } : undefined,
     update: async (ns, patch) => {
@@ -96,20 +98,61 @@ test('the bootstrap and the managed route defer to DSH unless the catalogue size
   const model = name => route.models.find(m => m.id === name)
   await refresh()
   assert.equal(route.defaultMaxTokens, 128000)
+  const windowFor = name => model(name).contextWindow ?? route.defaultContextWindow
+  assert.equal(route.defaultContextWindow, 262144)
+  assert.equal(windowFor('auto'), 262144)
+  assert.equal(windowFor('future-chat'), 262144)
   assert.equal(model(id).contextWindow, 1048576)
   assert.ok(!('maxTokens' in model(id)))
   assert.ok(!('maxTokens' in model('auto')))
   assert.equal(model('future-chat').maxTokens, 98304)
   assert.equal(model('small-model').maxTokens, 8192)
-  assert.equal(model('deepseek-v4-flash').maxTokens, 32768)
+  assert.equal(model('deepseek-v4-flash').maxTokens, undefined)
+  assert.equal(model('deepseek-v4-flash').contextWindow, undefined)
+  metadata = { context_length: 65536 }
+  await refresh()
+  assert.equal(windowFor(id), 65536)
+  assert.equal(model(id).maxTokens, undefined)
   metadata = { max_output_tokens: 65536, max_tokens: 32768 }
   await refresh()
   assert.equal(model(id).maxTokens, 65536)
+  assert.equal(model(id).contextWindow, undefined)
+  assert.equal(windowFor(id), 262144)
   metadata = { context_length: 262144 }
   await refresh()
   assert.ok(!('maxTokens' in model(id)))
+  assert.equal(model(id).contextWindow, 262144)
   await api.setManagedModels(ctx, { baseURL: 'https://example.invalid/v1' }, request)
+  assert.equal(windowFor('deepseek-v4-flash'), 262144)
   assert.ok(!('maxTokens' in model('deepseek-v4-flash')))
+})
+
+test('fallback models take independent capacity fields from the selected interface', async t => {
+  const { api, ctx, state, replaceOfflineFallbackModel } = await loadManager(t)
+  const models = await api.parseFallbackModels(Response.json({ data: [
+    { id: 'deepseek-flash', limit: { context: 200000, output: 8192 } },
+    { id: 'deepseek-v4-pro' }, { id: 'future', inputTokenLimit: 500000, outputTokenLimit: 96000 },
+  ] }))
+  state.activeChannel = 'official'
+  state.fallbackModel = 'deepseek-v4-pro'
+  let route
+  state.settings = { update: async (_, patch) => { [route] = Object.values(patch.providers) } }
+  for (const endpoint of ['https://api.deepseek.com/v1', 'https://other.invalid/v1']) {
+    state.fallbackBaseURL = endpoint
+    assert.deepEqual(await replaceOfflineFallbackModel(ctx, models), [])
+    assert.equal(route.defaultContextWindow, 262144)
+    assert.equal(route.models.find(m => m.id === 'future').contextWindow, 500000)
+    assert.equal(route.models[0].contextWindow, undefined)
+    await replaceOfflineFallbackModel(ctx, [{ id: state.fallbackModel, contextWindow: 131072 }])
+    assert.equal(route.models[0].contextWindow, 131072)
+    const entry = id => api.fallbackRouteModel(models.find(m => m.id === id), endpoint, true)
+    assert.equal(entry('deepseek-flash').contextWindow, 200000)
+    assert.equal(entry('deepseek-flash').maxTokens, 8192)
+    assert.equal(entry('deepseek-v4-pro').contextWindow, undefined)
+    assert.equal(entry('deepseek-v4-pro').maxTokens, undefined)
+    assert.equal(entry('future').contextWindow, 500000)
+    assert.equal(entry('future').maxTokens, 96000)
+  }
 })
 
 test('output limits follow official discovery fields and reject invalid capacities', async t => {
