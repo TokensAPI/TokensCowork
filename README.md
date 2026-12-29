@@ -1,6 +1,8 @@
 # TokensCowork
 
-TokensCowork 桌面产品的纯构建 Superproject。`master` 是 **0.8 线**：以 DeepSeek 官方 monorepo `deepseek-harness`（`apps/desktop` 是桌面端，DSH 0.2.3）为底座，顶层只固定子模块提交、持有产品覆盖与组装脚本，并负责跨平台打包、验收与发布。
+`master` 当前开发 **TokensCowork 0.9.0**，桌面基座为 **DSH 0.4.0-rc.1**。本仓库固定源码、应用产品配置和适配，负责跨平台构建、验收与发布。产品版本以 `VERSION` 为准，基座以 `product.json` 的 `harness` 为准。
+
+[项目总览](docs/index.html) · [验收记录](docs/index.html#verification) · [架构与上游差异](docs/upstream-differences.html) · [0.9.0 发布说明](docs/releases/v0.9.0.md)
 
 所有产品加工只发生在生成目录 `.build/official/`（`deepseek-harness` 固定提交的 git worktree）；`deepseek-harness/` 与 `plugins/` 子模块始终只读。
 
@@ -9,7 +11,7 @@ TokensCowork 桌面产品的纯构建 Superproject。`master` 是 **0.8 线**：
 ## 目录
 
 ```text
-deepseek-harness/            官方 monorepo 子模块（固定标签，跟上游只改这个指针与 product.json 的 harness 段）
+deepseek-harness/            官方 monorepo 子模块（按提交固定，apps/desktop 为桌面端）
 plugins/                     内置插件源码子模块（每个插件一个独立仓库）
 packages/dsh-market/         产品插件市场 @tokensapi/dsh-market（官方插件页的「发现」标签）
 build/                       组装、验收与打包：build.mjs 入口，modules/*/overlays.mjs 产品覆盖，pipeline/ 流水线
@@ -19,12 +21,12 @@ market/                      插件市场服务（market/server）及其私有 n
 download/                    静态下载页（GitHub Pages 自动部署）
 .github/workflows/           产品发布、市场包检查、下载页、市场部署与公证运维
 VERSION                      唯一可编辑的产品版本源
-product.json                 产品身份、底座 pin、内置插件清单（officialBase 段是 0.8 的产品配置）
+product.json                 产品身份、底座 pin、内置插件清单（officialBase 定义产品包、市场、发布者和更新源）
 ```
 
 ## 初始化
 
-需要 Git、Node.js 24（22.19+ 亦可）、pnpm（版本取 `deepseek-harness/package.json` 的 packageManager）。Windows 打包另需 Visual Studio Build Tools（C++ 与 Windows SDK）、.NET 10 SDK、PowerShell 7。
+需要 Git、Node.js 24.22.3（上游声明 `^24.22.3 || >=26.13.1`）、pnpm（版本取 `deepseek-harness/package.json` 的 packageManager）。Windows 打包另需 Visual Studio Build Tools（C++ 与 Windows SDK）、.NET 10 SDK、PowerShell 7。
 
 ```powershell
 git submodule update --init --recursive
@@ -41,20 +43,20 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1
 
 | 开关 | 作用 |
 | --- | --- |
-| （默认，真实数据） | Harness 目录 `~/.dsh`（与官方桌面端、0.8 安装包相同，官方会就地升级旧会话格式）。浏览器数据在 `.build/dev-official/` |
+| （默认，真实数据） | Harness 目录 `~/.dsh`（与官方桌面端、当前安装包共用，官方会就地升级旧会话格式）。浏览器数据在 `.build/dev-official/` |
 | `-Sandbox` | 数据都在 `.build/dev-sandbox-official/`，全新用户；删目录即重置 |
 | `-Prepare` | 强制重新装配（改了 `product.json` / 覆盖 / 市场包时会按内容指纹自动重新装配，一般不用加） |
 | `-Build` | 只重新构建（在 staging 里直接试改源码时；`stage` 会清掉这些改动，最终要落回覆盖） |
 | `-NoLaunch` | 只装配 / 构建，不启动 |
 | `-WhatIf` | 只打印将要做的事（装配、构建、启动都不执行） |
-| `-Force` | 已安装的 0.8 TokensCowork 正在运行（与真实数据模式共用 `~/.dsh`）时由脚本关闭它 |
+| `-Force` | 仅请求已安装的 TokensCowork 正常退出。取消退出或超时会停止启动 |
 | `-DevTools` | 打开开发者工具 |
 | `-StageName official-xxx` | 另用一个 staging（`.build/official-xxx`），并行验证时用 |
 | `-CheckPlugins` | 启动前：内置插件 + 市场插件在这个 staging 的真实宿主上跑契约用例（`check:host`） |
 | `-TestPlugins` | 启动前：内置插件的功能回归（`test:cases`，宿主用例也用这个 staging） |
 | `-TestMarketPlugins` | 启动前：只跑市场插件的契约用例 |
 
-插件回归开关都是 `node build/pipeline/plugin-gate.mjs contracts|cases`（报告在 `.build/plugin-gate/`；宿主根 `.build/official-host` 由 staging 生成）。0.7 脚本的 `-Watch` 在 0.8 没有对应。网页冒烟见 `build/pipeline/web-smoke.mjs`。
+插件回归开关都是 `node build/pipeline/plugin-gate.mjs contracts|cases`（报告在 `.build/plugin-gate/`；宿主根 `.build/official-host` 由 staging 生成）。当前脚本不支持 `-Watch`。网页冒烟见 `build/pipeline/web-smoke.mjs`。
 
 ## 构建命令
 
@@ -77,7 +79,8 @@ powershell -ExecutionPolicy Bypass -File scripts\dev-desktop.ps1
 
 | YML | Actions 名称 | 用途与触发 |
 | --- | --- | --- |
-| [release-desktop.yml](.github/workflows/release-desktop.yml) | 发布 · 桌面应用 | 手动：`rehearse` 只构建安装包与附件不发布；`build` 发 0.8.x **预发布**（打 `v<VERSION>` 标签）；`promote` 暂不开放（转正式版要用户点头） |
+| [release-desktop.yml](.github/workflows/release-desktop.yml) | 发布 · 桌面应用 | 手动：`rehearse` 只构建安装包与附件不发布；`build` 按 `VERSION` 发 **预发布**（打 `v<VERSION>` 标签）；`promote` 暂不开放（转正式版要用户点头） |
+| [desktop-regression.yml](.github/workflows/desktop-regression.yml) | 检查 · 桌面与插件 | 核对差异页、构建宿主，执行市场、内置与外部插件回归。发布流程会调用它 |
 | [market-plugin.yml](.github/workflows/market-plugin.yml) | 检查 · 插件市场 | 市场包、覆盖或流水线变更后在固定 DSH 上做类型检查、构建与用例 |
 | [deploy-plugin-market.yml](.github/workflows/deploy-plugin-market.yml) | 部署 · 插件市场 | `master` 上市场服务及生成输入变更后测试并部署 market.tokensapi.ai |
 | [deploy-download-page.yml](.github/workflows/deploy-download-page.yml) | 部署 · 下载页 | 发布成功或下载页文件变更后更新 GitHub Pages |
@@ -89,7 +92,7 @@ gh workflow run release-desktop.yml --ref master -f operation=rehearse   # 演�
 gh workflow run release-desktop.yml --ref master -f operation=build      # 预发布 v<VERSION>
 ```
 
-0.8.x 的应用更新走官方 electron-updater，更新源是 `https://market.tokensapi.ai/dsh-desk/feeds/<target>/<渠道>.yml`，由市场后台「版本发布」按账号 / 组织 / 比例决定谁先拿到；新版本默认草稿。每个 Release 的附件约定（三平台 feed yml、安装包与 blockmap、0.7 更新插件认的旧名安装包、SHA256SUMS）见 `build/pipeline/release-assets.mjs`。
+桌面应用更新走官方 electron-updater，更新源是 `https://market.tokensapi.ai/dsh-desk/feeds/<target>/<渠道>.yml`，由市场后台「版本发布」按账号 / 组织 / 比例决定谁先拿到；新版本默认草稿。每个 Release 的附件约定（三平台 feed yml、安装包与 blockmap、0.7 更新插件认的旧名安装包、SHA256SUMS）见 `build/pipeline/release-assets.mjs`。
 
 每个版本必须提供 `docs/releases/vX.Y.Z.md`（`scripts/validate-release-notes.mjs` 校验）。`VERSION=x.y.z bash scripts/set-version.sh` 同步版本到 `package.json`、`product.json` 与市场组件清单。
 
@@ -109,7 +112,7 @@ gh workflow run release-desktop.yml --ref master -f operation=build      # 预�
 
 ## 更多文档
 
-- [build/README.md](build/README.md) — 0.8 构建结构、命令与跟上游步骤
+- [build/README.md](build/README.md) — 构建结构、命令与跟上游步骤
 - [market/README.md](market/README.md) — 插件市场与 Registry
 - [docs/plugin-guide.md](docs/plugin-guide.md) — DSH 插件开发教程
-- [docs/manual-release.md](docs/manual-release.md)、[docs/upstream-upgrade.md](docs/upstream-upgrade.md) — 0.7.x 时期的手动发布与上游升级指南（`desktop/` 布局），0.7.x 维护时参照 `release/0.7` 上的版本
+- [docs/manual-release.md](docs/manual-release.md)、[docs/upstream-upgrade.md](docs/upstream-upgrade.md) — 当前桌面版构建、演练、发布与上游升级指南

@@ -1,8 +1,8 @@
 # 产品构建（官方 DeepSeek Harness 桌面端底座）
 
-`master`（0.8 线；0.7.x 在 `release/0.7`）：TokensCowork 以 `deepseek-harness` 子模块（官方 monorepo，`apps/desktop` 是桌面端）为底座。
+`master` 的 TokensCowork 0.9.0 使用 `deepseek-harness` 子模块中的 `apps/desktop`，固定 DSH 0.4.0-rc.1。参见[项目总览与验收](../docs/index.html#verification)。
 子模块只读；产品改动全部是 `build/modules/*/overlays.mjs` 里登记的覆盖，作用在生成的 staging（默认 `.build/official`，
-子模块固定提交的 git worktree）上。跟上游只改子模块指针与 `product.json` 的 `harness` 段，然后重跑。
+子模块固定提交的 git worktree）上。升级时同步子模块指针与 `product.json` 的 `harness`，逐项复核原生能力、适配与插件兼容性。
 
 ## 目录
 
@@ -27,8 +27,8 @@ build/
    │              不出 DeepSeek 欢迎页、不抢 dsh://、产品 bundle（patch 关掉 DeepSeek 服务）、产品包进工作区与包集
    ├─ brand/      用户可见文案与图标（assets/ 预生成，generate-artwork.mjs 重新生成）
    ├─ builtins/   内置插件在线更新：resolveBundleDir profile 优先 + 启动对账
-   ├─ runtime/    模型请求运行时：输出上限（pi-ai patch 上叠加 hunk）
-   ├─ session/    永久删除会话：产品 bundle 的宿主路由 + 右键菜单；dsh-agent 保留 AgentHandle
+   ├─ runtime/    宿主请求恢复、插件清单读取、断管保护、模型预算回归和压缩摘要检查
+   ├─ session/    右键确认后调用官方工作区删除接口，释放引用和写锁，成功后清除选中状态
    ├─ market/     产品市场 packages/dsh-market（@tokensapi/dsh-market）进 staging；插件页只留一个「插件」；Desktop 重启服务
    ├─ updates/    官方 electron-updater 接市场更新源：yml 请求带 Key 与界面语言、单段 Range 差分、更新说明进对话框、Windows 未签名也带更新源
    └─ plugins/    内置插件按 product.json pin 从子模块导入；需要构建的（dsh-tokensapi-ui）用 artifact npm-tgz：下载 → sha256 / integrity 校验 → 解包（缓存 .build/cache/plugin-artifacts）
@@ -56,6 +56,7 @@ Windows 打包需要 Visual Studio Build Tools（C++ 与 Windows SDK）、.NET 1
 
 1. 改子模块指针和 `product.json` 的 `harness`（标签、提交、运行时版本）。
 2. `node build/build.mjs doctor`：失败的覆盖按 id 修锚点；`○ 无变化` 的是删除候选。
-3. `node build/build.mjs refresh-lock`；`check`；在 GitHub 跑「发布 · 桌面应用」rehearse。
+3. 依赖或上游锁有变化时用 `node build/build.mjs refresh-lock` 更新并检查锁补丁。用 `node build/build.mjs check` 验证装配和集成。
 4. 复核上游新增的 DeepSeek 服务行（遥测、远程配置、账户、反馈），需要时加进 `modules/product/desktop-product.cordis.patch.yml`（每行上方写注释，差异页取它作说明）。
 5. 按 `docs/upstream-differences.html`「上游更新时怎么检查」核对；改了覆盖或补丁就在 `build/modules/differences-by-feature.json` 登记并重新生成该页。
+6. 通过[上游升级检查](../docs/upstream-upgrade.md)后，按[构建与发布指南](../docs/manual-release.md)区分本地检查、GitHub 演练和预发布。

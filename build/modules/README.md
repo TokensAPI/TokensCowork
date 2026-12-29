@@ -4,7 +4,13 @@
 由 `pipeline/overlay-engine.mjs` 在 staging 上按 `platform → product → brand → builtins → runtime → session → market → updates → plugins` 执行。
 转换函数只用 `pipeline/anchors.mjs` 的锚点工具；锚点数量不对立即报 `[覆盖 id] 文件：原因`。`node build/build.mjs doctor` 体检全部覆盖。
 
-## 0.7.x（anywhere-labs 2.0.18 底座）的 113 条覆盖去向（T0124，2026-12-10，对照 dsh-v0.2.3-alpha.4）
+## 当前适配与验证
+
+0.9.0 对应 DSH 0.4.0-rc.1。先看[产品需求库](../../docs/upstream-differences.html#requirements)和[上游能力清单](../../docs/upstream-differences.html#native)，按[升级指南](../../docs/upstream-upgrade.md)核对固定源码、覆盖和插件。现行验收进度见[项目总览](../../docs/index.html#verification)。
+
+## 历史记录 · 2026-12-10 的 113 条覆盖迁移盘点
+
+以下保留从 0.7.x 迁移至 dsh-v0.2.3-alpha.4 时的决策依据。数量和进度仅适用于当时的基线。
 
 | 去向 | 条数 | 内容 |
 |---|---|---|
@@ -15,7 +21,7 @@
 | 插件工作 | 49 | T0125（已完成）：市场 46 条——39 条在 `packages/dsh-market`（@tokensapi/dsh-market）源码里；桌面侧 7 条改为市场注册官方插件页「发现」标签（无自己的侧栏行）+ `market/overlays.mjs` 4 条（插件页隐藏市场自身与官方实验性市场、「添加插件」打开「发现」不再有 npm / Git / 路径安装、Host 的 desktopActions 与主进程重启通道）；T0126（插件分支 `next/dsh-0.2.3`，同一份代码兼容 DSH 0.2.1 / 0.2.3）：model-manager 自带 `defaultMaxTokens` 与 `X-Session-Id`（0.2.3 钩子 `llm-pi-ai/request-headers`，不改 dsh-llm-pi-ai 源码），`plugins.model-manager-max-tokens` 已删；登录插件侧栏账号行按宿主行距变量对齐；**待办**：loop-guard 内置时在产品 bundle 关 `repeat-tool-reminder`（0.2.3 上实测两者同时提醒，第 5 次重复出现两条提醒） |
 | 仍需源码改动、尚未移植 | 10 | 见下 |
 
-### 尚未移植（0.8.0 前要决定做或不做）
+### 当时的待决项及后续处理
 1. `runtime.output-limit` 已在 0.9.0 撤回。使用 DSH 固定版本的 pi-ai 补丁和剩余空间计算。随宿主运行 `tokenscowork-output-limit.spec.ts`，覆盖已知用量和缺少用量的请求。
 2. `runtime.compaction-summary`：`packages/compaction/compaction-basic/src/summarizer.ts` 重写过；建议只加输出闸门（拒绝 ACK / 拒答 / 截断，保留历史），不要再改为隔离调用（会失去 prompt cache）。
 3. `session.agent-handles` + `session.delete-bundle` 使用官方工作区删除接口。产品负责右键确认、本机访问校验、停止时释放保留的句柄以及成功后清除选择，存储和索引由宿主管理。
