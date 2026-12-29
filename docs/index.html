@@ -339,7 +339,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p><strong>为什么还可能截断？</strong>思考、正文和工具参数会占用单次生成额度。现在即使回放历史缺少真实用量，官方也会估算剩余空间。使用 262,144 的窗口和 90 万个重复英文字母模拟长输入。没有历史用量时，旧补丁仍请求 128,000，恢复官方计算后只请求 905 个 token。同样的输入在接口声明的 1,048,576 窗口下仍请求 128,000。该例直接测试请求层，正常会话还会先检查是否需要压缩。</p>
 <p><strong>看到“已达到输出 token 上限”时。</strong>生成 HTML 时，如果写文件的参数中途被截断，文件可能还没有写入。先检查文件，再决定是否继续。DSH 保留已有内容并提示截断，默认不会自动追加请求。</p>
 <p>2026-12-29 核对当前账号时，TokensAPI 目录的 32 条记录均未提供最大输出。桌面可选的 10 个模型也未从详情接口取得上限。模拟接口已核对请求参数，线上可生成的实际长度仍取决于服务端。</p>
-<p class="note"><strong>为什么还会超限？</strong>如果目录声明约 100 万个 token，而实际线路只接受 262,144 个，输入 282,415 个时服务端已经拒绝，本机却可能尚未达到主动压缩条件。排查时应对照所选模型、目录容量和错误中返回的实际上限。</p>
+<p class="note"><strong>为什么还会超限？</strong>模型窗口不超过 32,768 时，官方默认压缩预留会占满窗口。现有会话切换到这类模型可能失败，接入前需单独配置 DSH 的 <code>modelPolicies</code>。如果目录声明约 100 万个 token，而实际线路只接受 262,144 个，输入 282,415 个时服务端已经拒绝，本机却可能尚未达到主动压缩条件。排查时应对照所选模型、目录容量和错误中返回的实际上限。</p>
 <div class="ref"><a href="upstream-differences.html#M5">官方压缩机制</a><a href="upstream-differences.html#M6">模型配置清单</a></div>
 </section>
 <section id="data">
@@ -462,13 +462,14 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p>当前装配同时监听 <code>step/start</code> 和 <code>turn/end</code>。同一会话的上传按顺序进行。若上一次请求还在发送，新事件只延长本次需要发送的范围，等前一批确认后再继续，不要求用户再发一条消息。</p>
 <p>临时失败时，客户端从最近确认的位置重试，依次等待 2、5、15、30、60 秒。五次重试后仍未成功就保留待处理进度，后续恢复时继续核对账号和会话。界面已经显示回答，只能证明本机已经收到内容。</p>
 <h3 id="history-recovery"><a class="num" href="#history-recovery">2.5.3</a> 历史补传怎样避免串号和重复</h3>
-<p>历史补传面向旧版本遗留的末轮缺口。它需要原设备上仍有会话和上传进度，后台也有对应记录。没有历史上传凭据或本地记录已删除时，不会通过这项机制重建整条会话。</p>
+<p>历史补传仅核对 0.7.x 上传、会话格式为 4 且最后一轮没有结束标记的连续记录。它需要原设备上仍有会话和上传进度，后台也有对应记录。没有历史上传凭据或本地记录已删除时，不会通过这项机制重建整条会话。</p>
 <ol>
-<li><strong>确认归属。</strong>按上传目标和登录账号分别记录完成状态。后台只返回当前账号的候选会话，客户端再核对本机上传进度。运行中切换账号或凭据时停止本次处理。</li>
+<li><strong>确认归属。</strong>按上传目标和登录账号分别记录完成状态。后台核对组织身份、账号和原 Key，只返回候选会话的标识、时间及进度，客户端再核对本机上传进度。运行中切换账号或凭据时停止本次处理。</li>
 <li><strong>定位缺口。</strong>对照会话 ID、创建时间、该轮开始时间和事件序号，从服务端已确认事件的下一条开始读取。本地事件必须连续，并在同一轮以完成状态结束。遇到新步骤、新一轮或未完成记录时不跨过去补传。</li>
 <li><strong>限速和去重。</strong>补传请求至少间隔 2 秒。常规上传正在处理的会话暂不并发发送。回执丢失时先复查后台进度，已确认部分不重发。限流、暂时失败或服务端接口未就绪时，不把本次核对标为完成。</li>
 </ol>
-<p class="note"><strong>当前验证范围。</strong>本地联测已覆盖末轮补齐、失败重试、切换账号和重启去重。生产补传接口仍待部署验收，不能据此认定线上历史记录已经全部补齐。</p>
+<p class="note"><strong>后台已上线，客户端尚未发布。</strong>2026-12-29，市场后台单独部署了 <code>0221164</code>（GitHub Actions 52471755562），已核对数据库备份。<code>/v1/session-logs/backfill</code> 上线前返回 404。上线后，未携带凭据的 GET 和 POST 均返回 401，含 1,131,241 字节的合成请求。该检查验证公网路由、鉴权入口及这一大小的请求可通过代理。</p>
+<p><strong>实际写入验证。</strong>在隔离环境用同一后台版本与 0.9.0 客户端联测。首次写入模拟 503，重试仅补齐末尾 3 条事件，数据库共 6 条，重启后没有重复发送。未向生产库写入测试会话。组织账号真实补传及非组织账号对照仍待专用测试账号验证。</p>
 <div class="ref"><a href="upstream-differences.html#S3">末轮上传、历史补传和验收记录</a></div>
 <h3 id="export"><a class="num" href="#export">2.5.4</a> 平台管理员如何筛选和导出日志</h3>
 <p>原始会话日志未脱敏，后台仅允许平台管理员查看，读取行为写入活动日志。导出文件包含原始记录，下载后应按相同的访问范围保管。</p>
@@ -485,7 +486,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h2><span class="num">3.1</span> 构建、验证与更新</h2>
 <p>从源码到用户安装新版，要分别确认三件事。构建能否从固定源码生成正确的安装包，安装包能否在目标平台安全升级，以及后台是否向这台设备提供该版本。每一步都有独立的验证结果。</p>
 <div class="flow"><span>固定版本</span><span>装配与回归</span><span>分平台打包</span><span>升级验收</span><span>发布附件</span><span>按范围投放</span></div>
-<p class="note"><strong>0.9.0 当前状态</strong>　版本配置与 DSH 固定提交已核对，已有 Windows 本地构建和 0.8.7 数据副本升级记录。当前工作区缺少 <code>docs/releases/v0.9.0.md</code>，尚不能通过预发布说明检查。三平台候选包的安装与更新结果仍待验收。</p>
+<p class="note"><strong>0.9.0 当前状态</strong>　版本配置与 DSH 固定提交已核对，已有 Windows 本地构建和 0.8.7 数据副本升级记录。<a href="releases/v0.9.0.md">中英文发布说明</a>已通过完整格式校验，按 TokensCowork 的实际使用场景介绍功能。客户端尚未发布。三平台候选包的安装与更新结果仍待验收。</p>
 <h3 id="release"><a class="num" href="#release">3.1.1</a> 从固定源码装配桌面版</h3>
 <p>DSH 提供桌面应用、宿主和平台打包工具。TokensCowork 的构建仓库负责固定输入、应用产品配置、装入插件并核验结果。开发时能启动窗口，只能说明当前环境里的程序可以运行。</p>
 <ol>
@@ -494,15 +495,17 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <li><strong>生成产品副本。</strong>构建脚本在 <code>.build/official/</code> 中应用 <code>build/modules/</code> 的规则，加入产品配置包、市场和六个内置插件。官方与插件子模块保持只读。随后按锁文件安装依赖。</li>
 <li><strong>区分检查和打包。</strong><code>doctor</code> 在单独副本中检查适配规则是否仍能应用。<code>check</code> 构建宿主并运行市场与桌面集成用例。<code>package</code> 在对应操作系统上生成安装包并核对产物。前一步通过不能代替后一步。</li>
 </ol>
+<p><strong>更新说明与技术版本。</strong>0.8.7 使用 DSH 0.3.0-rc.3，0.9.0 已核对 0.3.0-rc.4、0.3.0-rc.5 和 0.4.0-rc.1 的变化。更新弹窗读取 TokensCowork 发布说明的摘要和功能条目。用户看到的是本产品可用的功能，底座版本、插件接口变更和适配依据在架构文档中查阅。</p>
 <h3 id="verification"><a class="num" href="#verification">3.1.2</a> 自动检查与 0.9.0 验收记录</h3>
 <p><code>desktop-regression.yml</code> 负责桌面和插件回归。它先检查构建脚本、Windows 卸载逻辑、发布说明格式和上游差异页，再实际构建宿主，验证市场类型、功能、会话访问权限和桌面用例。内置插件和市场插件按固定版本分别检查能否加载、调用和卸载。</p>
 <p>发布工作流会调用这套回归，回归成功后才进入平台打包。下表按验证对象列出本地记录。不同批次可能重复运行同一用例，数量不累加。</p>
 <table class="matrix"><caption>表 8　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
-<tr><td>源码与构建</td><td>2026-12-29 复跑构建与脚本测试，195 项通过，含模型输出上限回归。本轮撤回预设上限后，75 项装配规则无失败。此前 Windows 干净构建中，12 项构建检查通过，8 个随包组件通过宿主版本核对。</td><td>这些结果来自开发环境。还需用同一候选提交核对三平台安装包与更新附件。</td></tr>
+<tr><td>源码与构建</td><td>2026-12-29 核对 446c0b6，201 项项目与发布脚本检查通过，隔离宿主 14 个文件共 75 项集成测试通过。模型与压缩专项 598 项通过。另有 75 项装配规则无失败。此前 Windows 干净构建中，12 项构建检查通过，8 个随包组件通过宿主版本核对。</td><td>需在相同的候选提交上跑 GitHub Actions，核对 Windows x64、macOS ARM64 和 x64 安装包与更新附件。</td></tr>
+<tr><td>模型与长对话</td><td>Windows 开发版曾用 DeepSeek 和 Qwen 收到回复。模拟目录已验证容量调大、缩小和撤回。</td><td>GLM 5.3 FlashX 曾返回资源不足（429）。新接入小窗口模型前核对压缩余量，见 <a href="#context">2.1.4</a>。</td></tr>
 <tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件通过宿主检查，兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。目标账号能否看到对应版本、外部服务能否执行真实操作，需分别验证。</td></tr>
 <tr><td>升级与数据</td><td>用 0.8.7 副本核对 76 份会话文件、10,837 条事件和 215 个附件，校验事件内容、附件及任务绑定。任务存储升级到版本 3。</td><td>真实安装后还要复查登录、手选模型、插件启停和设置、任务投递目标。回退旧版应使用升级前备份。</td></tr>
 <tr><td>检索与删除</td><td>早期测试首次查询只找到子会话。后续专项复测确认，索引完成后父会话和分支都能找到。另验证了占用时拒绝删除、解除占用后删除和重启后保留独立附件。</td><td>沿用官方分批检索。仍需在桌面右键删除正在打开的测试会话，重启后同时核对侧栏与搜索结果。</td></tr>
-<tr><td>日志与电脑操作</td><td>本地后台模拟 503 后重试成功，重启没有重复发送。电脑操作已有平台组件和指针相关检查。</td><td>生产日志补传要核对组织权限、代理限制和入库去重。电脑操作要由模型在真机执行并确认目标窗口实际变化。</td></tr>
+<tr><td>日志与电脑操作</td><td>本地后台模拟 503 后重试成功，重启没有重复发送。电脑操作已有平台组件和指针相关检查。</td><td>后台接口已上线，公网未登录请求按预期返回 401。仍需专用账号验证生产入库和权限隔离。电脑操作要由模型在真机执行并确认目标窗口实际变化。</td></tr>
 </tbody></table>
 <div class="ref"><a href="upstream-differences.html#checklist">升级检查清单</a><a href="upstream-differences.html#IN8">数据目录与升级</a><a href="upstream-differences.html#S5">检索验证</a><a href="upstream-differences.html#S3">补传验证</a></div>
 <h3 id="packaging"><a class="num" href="#packaging">3.1.3</a> 分平台打包与附件核验</h3>
@@ -578,7 +581,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <li><strong>核对功能。</strong>从<a href="upstream-differences.html#requirements">产品需求库</a>查需求，结合<a href="upstream-differences.html#native">官方能力表</a>和<a href="upstream-differences.html#appendix-b">技术适配记录</a>定位实现。</li>
 <li><strong>开发和投放插件。</strong>先读<a href="plugin-guide.md">插件开发入门</a>，再通过<a href="market-access-subjects.md">插件市场授权名录</a>核对账号、组织与标签的访问范围。</li>
 <li><strong>核对构建。</strong><code>build/build.mjs</code> 定义装配、检查与打包入口。<code>build/pipeline/packaged-verify.mjs</code> 检查包内文件，<code>release-assets.mjs</code> 核对分发附件。</li>
-<li><strong>核对发布。</strong>查看<a href="../.github/workflows/desktop-regression.yml">桌面与插件回归工作流</a>和<a href="../.github/workflows/release-desktop.yml">桌面发布工作流</a>。可参考<a href="releases/v0.8.7.md">0.8.7 版本说明</a>了解上一版的实际交付范围。</li>
+<li><strong>核对发布。</strong>查看<a href="../.github/workflows/desktop-regression.yml">桌面与插件回归工作流</a>和<a href="../.github/workflows/release-desktop.yml">桌面发布工作流</a>。对照<a href="releases/v0.9.0.md">0.9.0 发布说明</a>和<a href="releases/v0.8.7.md">0.8.7 版本说明</a>核对升级范围。</li>
 <li><strong>排查更新。</strong><code>market/server/services/app-feed.js</code> 处理平台更新清单，<code>app-releases.js</code> 与 <code>rollouts.js</code> 选择适用版本。客户端处理见<a href="upstream-differences.html#updates">更新适配记录</a>。</li>
 </ul>
 </section>
