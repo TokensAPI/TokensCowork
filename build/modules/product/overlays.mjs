@@ -399,9 +399,13 @@ it('exposes the installed app version including the build suffix', async () => {
       // 保留上游欢迎页分支的全部断言，同时单独验证产品在未登录时直接进入工作区。
       const scenario = "  it.each([\n    ['darwin', 'Command+,'],\n    ['win32', 'Control+,'],\n"
         + "  ] as const)('gates Settings menu availability across welcome, workspace, window restore, sign-out, and mandatory updates (%s)', async (platform, expectedAccelerator) => {\n"
+      const quitScenario = "  it.each(['hidden', 'minimized', 'destroyed'])('restores only a destroyed welcome window after cancelling quit (%s)', async (state) => {\n"
+      // 仅在依赖欢迎窗口的原生用例内恢复官方判断，afterEach 会清理 spy。
+      const useWelcome = "    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').mockImplementation(auth => !auth.loggedIn && !auth.hasApiKey)\n"
+      const withQuitScenario = insertAfter(startup, quitScenario, useWelcome, 'upstream welcome quit scenario')
       return {
         welcome: noDeepSeekWelcome(welcome),
-        startup: replaceOnce(startup, scenario, `  it('enters the TokensCowork workspace without a DeepSeek account or key', async () => {
+        startup: replaceOnce(withQuitScenario, scenario, `  it('enters the TokensCowork workspace without a DeepSeek account or key', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     await import('../src/main.ts')
     await harness.preparing.promise
@@ -418,8 +422,7 @@ it('exposes the installed app version including the build suffix', async () => {
     expect(harness.windows).toHaveLength(1)
   })
 
-${scenario}    vi.spyOn(await import('../src/welcome-api.ts'), 'needsWelcome').mockImplementation(auth => !auth.loggedIn && !auth.hasApiKey)
-`, 'upstream welcome scenario'),
+${scenario}${useWelcome}`, 'upstream welcome scenario'),
       }
     },
     why: '首次启动不出现「登录 DeepSeek / 官方 Key」欢迎页，由内置的 TokensAPI 登录插件在工作区里接管。',
