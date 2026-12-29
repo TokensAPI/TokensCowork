@@ -150,11 +150,11 @@
       "kind": "rows",
       "status": "verified",
       "title": "定时任务与技能",
-      "note": "四种主题均可打开技能库并查看内置精选。0.8.6 合成任务在 0.8.7 隔离副本中按时投递到原会话，过期任务补发一次，重启不重复。使用模拟接收端，未运行用户任务。",
+      "note": "DSH 提供定时任务、技能发现和调用。独立技能库来自 Tokens Cowork UI 插件，未提供对应服务时不显示入口。0.8.7 的旧任务投递验证使用模拟接收端，未运行用户任务。",
       "links": ["UI9", "UI13"],
       "items": ["schedule", "ui-schedule", "tool-schedule", "skill", "skill-filesystem", "tool-skill", "upstream-skills", "ui-skill"],
-      "result": "四种主题的技能库入口和已有任务投递均已验证",
-      "evidence": "schedule/tests/target-restart.spec.ts、recovery.spec.ts、source-delivery.spec.ts，skill-filesystem.spec.ts，dsh-market/tests/browser-plugin.spec.ts，隔离宿主四主题点击及技能接口验证"
+      "result": "已核对插件提供和未提供界面服务时的入口行为，旧任务投递有隔离验证记录",
+      "evidence": "DSH ui-skill、UI 插件 register-builtins.tsx 和市场 browser-plugin.spec.ts。任务验证见 schedule 的 target-restart、recovery、source-delivery 用例。"
     },
     {
       "kind": "packages",
@@ -548,8 +548,8 @@
       "kind": "rows",
       "status": "check",
       "title": "侧栏全文搜索",
-      "note": "Web 组合开启 SQLite 索引预热。首次父子会话检索曾只返回子会话。完整复跑通过，另验了索引未完成时的重查。仍需核对产品删除后的索引清理和模型检索权限。",
-      "links": ["S2", "IN8"],
+      "note": "沿用官方 SQLite 索引预热和分批搜索。建立索引时可先显示部分结果，侧栏自动刷新。验收时检查最终结果，另核对桌面删除后的索引和模型检索权限。",
+      "links": ["S5", "S2", "IN8"],
       "items": ["session-search-sqlite"]
     },
     {
