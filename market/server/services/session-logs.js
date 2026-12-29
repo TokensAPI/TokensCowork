@@ -15,7 +15,7 @@ import { resolveIdentity } from './organizations.js'
 //   MARKET_SESSION_LOG_STORE — raw batches, one gzip object per accepted batch (see
 //                              runtime/session-log-storage.mjs for the contract);
 //   MARKET_SESSION_LOG_DB    — the index, a SQLite file of its own.
-// Nobody is looked up anywhere: the uploader is identified only by the account id the client
+// Only backfill verifies membership. Regular uploads use the account id the client
 // reports (unverified) and the Bearer Key. The index keys sessions by the Key's keyed fingerprint
 // and keeps the Key itself only sealed with MARKET_KEY_ENCRYPTION_SECRET, so the console can show
 // it; without that secret the Key is not kept at all. It is never logged or written to an object.
@@ -27,6 +27,12 @@ const MiB = 1024 * 1024
 export const SESSION_LOG_JSON_LIMIT = 8 * MiB
 /** Compressed body per request. Incompressible gzip is a little larger than its input. */
 export const SESSION_LOG_BODY_LIMIT = SESSION_LOG_JSON_LIMIT + MiB / 2
+/** Keep the larger wire allowance exclusive to the two session-log upload paths. */
+export function requestBodyLimit(method, url) {
+  const path = url?.split('?', 1)[0]
+  return method === 'POST' && (path === '/v1/session-logs' || path === '/v1/session-logs/backfill')
+    ? SESSION_LOG_BODY_LIMIT : MiB
+}
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/u
 const FINGERPRINT_PREFIX = /^[a-f0-9]{4,64}$/u
 /** Bound into the AES-GCM associated data, so a sealed session-log Key opens only as one. */

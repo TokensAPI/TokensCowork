@@ -24,7 +24,7 @@ import { sealKey } from '../security/key-vault.js'
 import { createTokensApiOrganizations } from '../integrations/tokensapi-organizations.js'
 import { createAssets, createD1Database } from '../runtime/adapters.mjs'
 import { createSessionLogBindings } from '../runtime/session-log-storage.mjs'
-import { SESSION_LOG_BODY_LIMIT } from '../services/session-logs.js'
+import { requestBodyLimit } from '../services/session-logs.js'
 import { demoSessionBatches, DEMO_PARENT } from './session-log-demo.mjs'
 import { migrate } from '../database/migrate.mjs'
 import { APP_RELEASES_URL } from '../services/app-releases.js'
@@ -366,7 +366,7 @@ async function start(port) {
       for await (const chunk of incoming) {
         size += chunk.length
         // The same limits as runtime/server.mjs: an icon or a docs page upload is larger than 64 KB.
-        if (size > (incoming.url === '/v1/session-logs' ? SESSION_LOG_BODY_LIMIT : 1024 * 1024)) { outgoing.writeHead(413); outgoing.end('Request too large'); return }
+        if (size > (requestBodyLimit(incoming.method, incoming.url))) { outgoing.writeHead(413); outgoing.end('Request too large'); return }
         chunks.push(chunk)
       }
       const headers = new Headers()

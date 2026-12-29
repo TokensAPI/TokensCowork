@@ -12,7 +12,7 @@ import { createAssets, createD1Database } from '../runtime/adapters.mjs'
 import { createLocalObjectStore } from '../runtime/session-log-storage.mjs'
 import { fingerprint } from '../security/key-fingerprint.js'
 import { MIGRATIONS } from '../database/migrate.mjs'
-import { purgeExpiredSessionLogs } from '../services/session-logs.js'
+import { purgeExpiredSessionLogs, requestBodyLimit, SESSION_LOG_BODY_LIMIT } from '../services/session-logs.js'
 import { sessionLogZip, zipEntryBytes, ZIP_END_BYTES, MAX_ZIP_ENTRIES, ZIP32_MAX_ENTRIES } from '../services/session-log-zip.js'
 import { SessionLogExports, EXPORT_PART_BYTES, closeSessionLogExports, cleanupExpiredSessionLogExports, startSessionLogExportCleanup } from '../services/session-log-exports.js'
 import { mkdir, utimes, readdir, writeFile } from 'node:fs/promises'
@@ -86,6 +86,14 @@ const selfTest = {
   client: { product: 'TokensCowork', version: 'selftest', platform: 'win32' },
 }
 
+
+test('only log upload and backfill POSTs have the session-log body budget', () => {
+  for (const path of ['/v1/session-logs', '/v1/session-logs/backfill', '/v1/session-logs/backfill?after=s']) {
+    assert.equal(requestBodyLimit('POST', path), SESSION_LOG_BODY_LIMIT)
+    assert.equal(requestBodyLimit('GET', path), 1024 * 1024)
+  }
+  assert.equal(requestBodyLimit('POST', '/v1/session-logs/backfill/other'), 1024 * 1024)
+})
 
 // 旧客户端缺少所属账号断点。用真实索引和对象存储检查配对与追加范围。
 function historicalIdentity() {
@@ -1309,6 +1317,14 @@ test('the actual runtime server boots with isolated synthetic storage, uploads, 
     await new Promise(resolve => setTimeout(resolve, 10))
   assert.deepEqual(await readdir(resolve(dir, 'tokenscowork-session-exports')), [])
   const origin = 'http://127.0.0.1:' + match[1]
+  // The HTTP layer must let a large batch reach the handler, which still requires identity.
+  const largeBatch = gzipSync(randomBytes(1024 * 1024 + 4096))
+  assert.ok(largeBatch.length > 1024 * 1024)
+  const denied = await fetch(origin + '/v1/session-logs/backfill', {
+    method: 'POST', headers: { 'content-encoding': 'gzip' }, body: largeBatch,
+  })
+  assert.equal(denied.status, 401)
+  assert.deepEqual(await denied.json(), { error: 'unauthorized' })
   const headers = { authorization: 'Bearer synthetic-admin', origin }
   assert.equal((await fetch(origin + '/v1/session-logs', { method: 'POST', body: JSON.stringify(batch([event(0)], { id: 'session-real-runtime' })) })).status, 200)
   const listed = await (await fetch(origin + '/api/v1/session-logs', { headers })).json()

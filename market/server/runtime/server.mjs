@@ -14,7 +14,7 @@ import { startSessionLogExportCleanup } from '../services/session-log-exports.js
 import worker from '../_worker.js'
 import { createAssets, createD1Database, createTarballCache } from './adapters.mjs'
 import { createSessionLogBindings } from './session-log-storage.mjs'
-import { SESSION_LOG_BODY_LIMIT, purgeExpiredSessionLogs } from '../services/session-logs.js'
+import { requestBodyLimit, purgeExpiredSessionLogs } from '../services/session-logs.js'
 import { purgeStaleInstallations } from '../services/app-releases.js'
 import { purgeStalePluginOffers } from '../services/plugin-releases.js'
 
@@ -78,7 +78,7 @@ const server = createServer(async (incoming, outgoing) => {
     const chunks = []
     let size = 0
     // Session-log batches carry up to 8 MiB of JSON; every other request stays at 1 MiB.
-    const limit = incoming.url === '/v1/session-logs' ? SESSION_LOG_BODY_LIMIT : 1024 * 1024
+    const limit = requestBodyLimit(incoming.method, incoming.url)
     for await (const chunk of incoming) {
       size += chunk.length
       if (size > limit) { outgoing.writeHead(413); outgoing.end('Request too large'); return }
