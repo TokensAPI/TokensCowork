@@ -11,6 +11,7 @@ import { dirname, join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { reasoningDefaults } from './model-preferences.mjs'
 import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
+import { modelOutputLimits } from './model-output.mjs'
 import { sessionLogDelivery } from './session-log-delivery.mjs'
 import { AnchorError } from '../../pipeline/anchors.mjs'
 import { PRODUCT_PACKAGES, root } from '../../pipeline/paths.mjs'
@@ -180,12 +181,16 @@ export default [
   {
     id: 'plugins.model-endpoint',
     phase: 'prepare',
-    upstream: ['plugin:tokens-model-manager', 'plugin:tokens-login'],
+    upstream: ['harness', 'plugin:tokens-model-manager', 'plugin:tokens-login'],
     kind: 'customization',
     files: { host: dir('tokens-model-manager/dsh/index.js'), client: dir('tokens-model-manager/dsh/client.js'),
-      login: dir('tokens-login/dsh/index.js') },
-    apply: files => ({ ...routeModelRequests(files), login: syncLoginKey(files.login) }),
-    why: '启动时核对当前账号的登录 Key。模型目录、对话、视觉和探测共用所选地址的自定义 Key，清空后跟随登录 Key。',
+      login: dir('tokens-login/dsh/index.js'), bootstrap: dir('tokens-model-manager/cordis.patch.yml'),
+      adapter: 'packages/llm/llm-pi-ai/src/config.ts' },
+    apply: files => {
+      const { host, client } = routeModelRequests(files)
+      return { ...modelOutputLimits(host, files.bootstrap, files.adapter), client, login: syncLoginKey(files.login) }
+    },
+    why: '模型目录、对话、视觉和探测共用所选地址的自定义 Key，清空后跟随登录 Key。输出优先使用目录声明，未声明时按 DSH 适配器取值，刷新旧版路由。',
     retireWhen: '模型插件原生支持独立切换模型接口且同步目录、探测、视觉和主线路后移除。复查启动同步、跨地址隔离、清空恢复、失败回退和登录状态。',
   },
   {

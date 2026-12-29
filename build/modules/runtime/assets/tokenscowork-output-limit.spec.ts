@@ -15,7 +15,7 @@ import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 
 const WINDOW = 262_144
-const LIMIT = 32_768
+const LIMIT = 128_000
 /** About 257K estimated tokens: upstream's clamp leaves fewer than 1,000 output tokens. */
 const LONG_TEXT = 'x'.repeat(900_000)
 
@@ -24,7 +24,7 @@ afterEach(async () => {
   await closeMockServers()
 })
 
-async function route(baseURL: string): Promise<Context> {
+async function route(baseURL: string, modelLimit?: number, contextWindow = WINDOW): Promise<Context> {
   vi.stubEnv('TCW_TEST_KEY', 'test-key')
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
@@ -35,9 +35,9 @@ async function route(baseURL: string): Promise<Context> {
         apiKeyEnv: 'TCW_TEST_KEY',
         api: 'openai-completions',
         baseURL,
-        defaultContextWindow: WINDOW,
+        defaultContextWindow: contextWindow,
         defaultMaxTokens: LIMIT,
-        models: [{ id: 'tc-model' }],
+        models: [{ id: 'tc-model', ...(modelLimit === undefined ? {} : { maxTokens: modelLimit }) }],
       },
     },
   })
@@ -50,6 +50,34 @@ function sentLimit(body: unknown): unknown {
 }
 
 describe('TokensCowork output limit', { timeout: 60_000 }, () => {
+  it.each([32_768, undefined])('keeps the same 1M context with model limit %s', async modelLimit => {
+    const server = await mockServer([{ events: textEvents }])
+    const ctx = await route(server.url, modelLimit, 1_048_576)
+    await assemble(ctx, {
+      provider: 'tokensapi',
+      model: 'tc-model',
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'Write a short HTML page.' }],
+        source: { kind: 'model', provider: 'tokensapi', model: 'tc-model' },
+      })],
+    })
+    expect(sentLimit(server.requests[0])).toBe(modelLimit ?? LIMIT)
+  })
+
+  it.each([8192, 65536, 98304])('sends the advertised model output limit %i instead of the route fallback', async modelLimit => {
+    const server = await mockServer([{ events: textEvents }])
+    const ctx = await route(server.url, modelLimit)
+    await assemble(ctx, {
+      provider: 'tokensapi',
+      model: 'tc-model',
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'OK' }],
+        source: { kind: 'model', provider: 'tokensapi', model: 'tc-model' },
+      })],
+    })
+    expect(sentLimit(server.requests[0])).toBe(modelLimit)
+  })
+
   it('sends the configured max tokens for a long conversation without reported usage', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await route(server.url)

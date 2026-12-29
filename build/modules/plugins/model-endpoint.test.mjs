@@ -7,6 +7,19 @@ import { tmpdir } from 'node:os'
 import { root } from '../../pipeline/paths.mjs'
 import { restoredModelChoice } from './model-preferences.mjs'
 import { routeModelRequests, syncLoginKey } from './model-endpoint.mjs'
+import overlays from './overlays.mjs'
+
+function assembleModelManager() {
+  const read = name => readFileSync(join(root, name), 'utf8')
+  const manager = name => read('plugins/tokens_DshModelManager_code/' + name)
+  const overlay = overlays.find(item => item.id === 'plugins.model-endpoint')
+  return overlay.apply({
+    host: manager('dsh/index.js'), client: manager('dsh/client.js'),
+    bootstrap: manager('cordis.patch.yml'),
+    adapter: read('deepseek-harness/' + overlay.files.adapter),
+    login: read('plugins/tokens_DshLogin_code/dsh/index.js'),
+  })
+}
 
 test('model and login overlays produce identical output for LF, CRLF and mixed checkouts', () => {
   const read = (plugin, name) => readFileSync(join(root, 'plugins', plugin, 'dsh', name), 'utf8')
@@ -42,8 +55,7 @@ async function loadManager(t, storedKeys) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-endpoint-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const plugin = join(root, 'plugins/tokens_DshModelManager_code/dsh')
-  const read = file => readFileSync(join(plugin, file), 'utf8').replaceAll('\r\n', '\n')
-  const { host, client } = routeModelRequests({ host: read('index.js'), client: read('client.js') })
+  const { host, client } = assembleModelManager()
   assert.match(client, /endpointChanged/)
   assert.ok(client.includes('endpointKey: keyChanged ? endpointKey.trim() : undefined'))
   assert.ok(client.includes('清空并恢复默认'))
@@ -62,6 +74,55 @@ async function loadManager(t, storedKeys) {
   } }
   return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx) }
 }
+
+test('the bootstrap and the managed route defer to DSH unless the catalogue sizes output', async t => {
+  assert.doesNotMatch(assembleModelManager().bootstrap, /(?:defaultMaxTokens|maxTokens):/)
+  const { api, ctx, state, TOKENSAPI } = await loadManager(t)
+  state.declareOutputLimits = true
+  const id = TOKENSAPI.mainModel
+  let route = { defaultMaxTokens: 32768, models: [{ id, maxTokens: 32768 }] }
+  state.settings = {
+    get: ns => ns === 'llm-pi-ai' ? { providers: { tokensapi: route } } : undefined,
+    update: async (ns, patch) => {
+      if (ns === 'llm-pi-ai') route = { ...route, ...patch.providers.tokensapi }
+    },
+  }
+  let metadata = { context_length: 1048576 }
+  const request = async url => String(url).endsWith('/models') ? Response.json({ data: [
+    { id, ...metadata }, { id: 'auto' }, { id: 'future-chat', max_output_tokens: 98304 },
+    { id: 'small-model', max_tokens: 8192 }, { id: 'deepseek-v4-flash' },
+  ] }) : new Response('', { status: 503 })
+  const refresh = () => api.modelManagerStatus(ctx, request, { forceModels: true })
+  const model = name => route.models.find(m => m.id === name)
+  await refresh()
+  assert.equal(route.defaultMaxTokens, 128000)
+  assert.equal(model(id).contextWindow, 1048576)
+  assert.ok(!('maxTokens' in model(id)))
+  assert.ok(!('maxTokens' in model('auto')))
+  assert.equal(model('future-chat').maxTokens, 98304)
+  assert.equal(model('small-model').maxTokens, 8192)
+  assert.equal(model('deepseek-v4-flash').maxTokens, 32768)
+  metadata = { max_output_tokens: 65536, max_tokens: 32768 }
+  await refresh()
+  assert.equal(model(id).maxTokens, 65536)
+  metadata = { context_length: 262144 }
+  await refresh()
+  assert.ok(!('maxTokens' in model(id)))
+  await api.setManagedModels(ctx, { baseURL: 'https://example.invalid/v1' }, request)
+  assert.ok(!('maxTokens' in model('deepseek-v4-flash')))
+})
+
+test('output limits follow official discovery fields and reject invalid capacities', async t => {
+  const { api } = await loadManager(t)
+  for (const fields of [
+    { maxOutputTokens: 40000 }, { max_output_tokens: 40000 }, { maxTokens: 40000 }, { max_tokens: 40000 },
+    { limit: { output: 40000 } }, { top_provider: { max_completion_tokens: 40000 } },
+    { max_completion_tokens: 40000 }, { outputTokenLimit: 40000 },
+  ]) assert.equal(api.managedModelMaxTokens(fields), 40000)
+  for (const max_tokens of [0, -1, 0.5, null, '40000', Infinity, 16000001]) {
+    assert.equal(api.managedModelMaxTokens({ max_tokens, context_length: 1048576 }), undefined)
+  }
+})
 
 test('changing the model endpoint replaces the catalog without changing login', async t => {
   const { ctx, api, state, TOKENSAPI } = await loadManager(t)

@@ -76,7 +76,7 @@
   config:
     timeoutMs: 150000
 
-# Keep summary output within the 32,768-token TokensAPI route limit.
+# Summary output has its own budget, independent of the conversation model.
 - id: compaction-basic
   config:
     maxTokens: 32768
