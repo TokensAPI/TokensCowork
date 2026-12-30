@@ -21,6 +21,7 @@ jobs:
         include:
           - { target: win-x64, runner: windows-2022 }
           - { target: mac-arm64, runner: macos-26 }
+          - { target: mac-x64, runner: macos-26-intel }
     env:
       BUILD_ID: '52697482000'
       BUILD_SHA: '94a214130d100f73e78376098375d32777552a6c'

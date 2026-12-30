@@ -1,6 +1,7 @@
 // Run only on an ephemeral GitHub-hosted runner with the previous application installed.
 // The old and new installers and the update archive are original artifacts. Redirect only
 // the installed test app's feed, then restore app-update.yml as soon as Electron reads it.
+import { zstdCompressSync, zstdDecompressSync, constants } from 'node:zlib'
 import { strict as assert } from 'node:assert'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -95,6 +96,7 @@ const report = () => {
 async function wait(label,seconds,fn) {
   const end = Date.now()+seconds*1000
   while(Date.now()<end) {
+    if(events().at(-1)?.event==='workspace-failed'){await delay(5500);throw Error('workspace failed')}
     const result = await fn()
     if(result) {console.log('OK',label);report();return result}
     await delay(1000)
@@ -131,7 +133,7 @@ function start() {
   const env = {...process.env,DSH_DESKTOP_UPDATE_JOURNAL_DIR:journal,DSH_TELEMETRY_DISABLED:'1',DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS:'600000'}
   delete env.GH_TOKEN
   delete env.GITHUB_TOKEN
-  const app = spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--lang=en-US'],{env,stdio:['ignore',fd,fd]})
+  const app = spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--lang=en-US'],{env,cwd:homedir(),stdio:['ignore',fd,fd]})
   closeSync(fd)
   app.unref()
   return app
@@ -184,12 +186,56 @@ const skill=join(home,'skills','fixture','SKILL.md')
 mkdirSync(dirname(skill),{recursive:true})
 writeFileSync(skill,'---\nname: fixture\ndescription: upgrade test\n---\nLocal only.\n')
 const skillHash=sha(skill)
+const wsId='c8c0e718-6831-4a42-a7e0-cc969fddfb09'
+const sid='session-2318b706-83e8-4f64-8952-fdbe567938ad'
+const cwd=join(homedir(),'QA087')
+const workspace=join(home,'storages','workspace.json')
+mkdirSync(dirname(workspace),{recursive:true})
+mkdirSync(cwd,{recursive:true})
+const createdAt=Date.now()-60000
+const iso=new Date(createdAt).toISOString()
+writeFileSync(workspace,JSON.stringify({unit:{name:'workspace',version:2},global:{initialized:true,defaultWorkspaceId:wsId,workspaceIds:[wsId],archivedSessionIds:[],pinnedSessionIds:[sid]},tables:{workspaces:{[wsId]:{path:cwd,title:'QA087',sessionIds:[sid],createdAt:iso,updatedAt:iso}}}}))
+const folder='--'+cwd.replace(/[\\/:]+/g,'-').replace(/^-+/,'')+'--'
+const history=join(home,'sessions',folder,sid,'session.v4.jsonl.zstd')
+const message='Upgrade acceptance fixture 087'
+const seed=[{type:'session',version:4,id:sid,createdAt,cwd,isSeeded:false,delegationDepth:0,agentPreset:'standard'}]
+function add(type,data,more={}){seed.push({type,seq:seed.length-1,time:createdAt+seed.length,data,...more})}
+add('permission/preset',{preset:'workspace-write'})
+add('session/end-seed',{})
+add('turn/start',{turn:1})
+add('step/start',{turn:1,step:1})
+add('user/message',{content:[{type:'text',text:message}],source:{kind:'user'},id:'4b867646-74f5-41aa-9f5e-d5dda15cad53',role:'user'},{surfaceOp:'append'})
+add('step/end',{turn:1,step:1})
+add('turn/end',{turn:1,reason:{kind:'completed'}})
+add('session/title',{title:message,messageSeqs:[4],source:{kind:'user'}})
+mkdirSync(dirname(history),{recursive:true})
+writeFileSync(history,Buffer.concat(seed.map(row=>zstdCompressSync(Buffer.from(JSON.stringify(row)+'\n'),{params:{[constants.ZSTD_c_checksumFlag]:1}}))))
+const checkStored=()=>{
+  const r=JSON.parse(readFileSync(workspace,'utf8'))
+  assert(r.tables.workspaces[wsId].sessionIds.includes(sid))
+  assert(r.global.pinnedSessionIds.includes(sid))
+  const saved=zstdDecompressSync(readFileSync(history)).toString().trim().split('\n').map(line=>JSON.parse(line))
+  assert.deepEqual(saved.slice(0,seed.length),seed)
+  console.log('Session events and pinned workspace verified, schema',r.unit.version)
+  return r.unit.version
+}
+function printErrors(){
+  const files=[join(temp,'test-process.log')]
+  const logs=win?join(process.env.APPDATA,'TokensCowork','logs'):join(homedir(),'Library','Logs','TokensCowork')
+  if(existsSync(logs))for(const f of readdirSync(logs,{recursive:true}).filter(n=>/crash-.*\.log$/.test(n)).slice(-3)) files.push(join(logs,f))
+  for (const f of files)if(existsSync(f)){
+    const text=readFileSync(f,'utf8').split('\n').filter(l=>/error|failed|exception|cannot|denied|mismatch|invalid|\.dsh|ENOENT|ERR_/i.test(l)&&!/token=|api.key|access.token|password|authorization|bearer|sk-|secret|cookie/i.test(l))
+    for(const line of text.slice(-12))console.log('QA diagnostic',line.slice(0,260))
+  }
+}
+
 let app
 try {
   app=start()
   await wait('previous workspace ready',180,()=>stateSeen('0.8.7','workspace-ready'))
   await wait('running old client exposes update UI',90,readStatus)
   await delay(3000)
+  evidence.oldSchema=checkStored()
   const oldSessions = sessionPaths().map(f=>basename(dirname(f)))
   evidence.sessionCount=oldSessions.length
   const previousId=app.pid
@@ -254,6 +300,8 @@ try {
   assert(!existsSync(join(homedir(),'.tokenscowork')))
   const ids=sessionPaths().map(f=>basename(dirname(f)))
   assert(oldSessions.every(s=>ids.includes(s)),'old session missing after restart')
+  evidence.newSchema=checkStored()
+  assert.equal(evidence.newSchema,3)
   evidence.retained={attachment:true,skill:true,credential:true,oldSessions:oldSessions.length}
   evidence.finalStatus=final.phase
   evidence.passed=true
@@ -262,6 +310,7 @@ try {
   restore?.()
   report()
   if (!evidence.passed) {
+    printErrors()
     console.log('Milestones',JSON.stringify(evidence.events),stats)
     console.log('Desktop pages',(await pages()).map(x=>x.url.split('?')[0].slice(0,72)))
   }
