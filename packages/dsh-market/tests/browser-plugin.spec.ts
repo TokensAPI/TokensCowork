@@ -117,37 +117,34 @@ afterEach(() => {
 })
 
 describe('community market browser plugin', () => {
-  it('links the existing skills panel only when the theme has no top navigation', async () => {
+  it('leaves skills navigation to the UI plugin on every theme and sidebar remount', async () => {
     const b = bench()
     const root = document.documentElement
-    const skills = () => b.entries('sidebar.panellist').filter(row => row.options.id === 'tokens-capability:skills')
+    const previousTheme = root.dataset.theme
+    const sidebarIds = () => b.entries('sidebar.panellist').map(row => row.options.id)
     try {
       root.dataset.theme = 'clean'
       const stop = b.declare('sidebar.panellist')
       b.apply()
-      expect(skills()).toHaveLength(0)
+      expect(sidebarIds()).toEqual([MARKET_PANEL_ID])
       b.provide('tokensWorkspace', {})
       for (const theme of ['clean', 'unififi', 'electrox', 'runzhou']) {
         root.dataset.theme = theme
         await Promise.resolve()
-        expect(skills()).toHaveLength(theme === 'electrox' ? 0 : 1)
-        expect(b.entries('sidebar.panellist').filter(row => row.options.id === MARKET_PANEL_ID)).toHaveLength(1)
+        expect(sidebarIds()).toEqual([MARKET_PANEL_ID])
       }
-      const label = skills()[0]?.options.label as () => string
-      expect(label()).toBe('技能库')
-      b.setLocale('en')
-      expect(label()).toBe('Skills')
       stop()
       root.dataset.theme = 'clean'
       await Promise.resolve()
-      expect(skills()).toHaveLength(0)
+      expect(sidebarIds()).toEqual([])
       b.declare('sidebar.panellist')
-      expect(skills()).toHaveLength(1)
+      expect(sidebarIds()).toEqual([MARKET_PANEL_ID])
     } finally {
       b.dispose()
-      delete root.dataset.theme
+      if (previousTheme === undefined) delete root.dataset.theme
+      else root.dataset.theme = previousTheme
     }
-    expect(skills()).toHaveLength(0)
+    expect(sidebarIds()).toEqual([])
   })
 
   it('installs the market surface and modal size contract', () => {
