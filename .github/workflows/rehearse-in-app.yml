@@ -19,7 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: win-x64, runner: windows-2022 }
           - { target: mac-arm64, runner: macos-26 }
           - { target: mac-x64, runner: macos-26-intel }
     env:
