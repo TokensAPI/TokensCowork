@@ -45,6 +45,11 @@ const record = () => writeFileSync(join(temp,'upgrade-result.json'), JSON.string
 let restore
 const server = createServer((req,res) => {
   const name = basename(decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname))
+  if(req.url==='/api/user/self') {
+    res.writeHead(200,{'Content-Type':'application/json'})
+    res.end(JSON.stringify({success:true,data:{id:987654,username:'QAIdentity',display_name:'QAIdentity'}}))
+    return
+  }
   if (/\.yml$/.test(name)) {
     stats.checks++
     restore?.()
@@ -166,6 +171,31 @@ async function act() {
   return true
 }
 
+async function showPinnedSession(label) {
+  let clicked=0
+  const seen=await wait(label+' opens pinned session',90,async()=>{
+    const page=(await pages()).find(isApp)
+    if(!page)return false
+    const result=await evaluate(page,`(()=>{
+      const row=document.querySelector('[data-row-key="session:${sid}"]')
+      const text=document.body.innerText
+      if(!row)return {sidebar:false}
+      if(row.getAttribute('aria-selected')!=='true')row.click()
+      return {
+        sidebar:true,selected:row.getAttribute('aria-selected')==='true',
+        title:row.textContent.includes('Upgrade acceptance fixture 087'),
+        body:text.includes('Synthetic persisted body 087'),
+        account:text.includes('QAIdentity'),
+        broken:/stored log is corrupt|历史加载失败|failed to load history/i.test(text)
+      }
+    })()`).catch(()=>null)
+    if(result && clicked++%10===0)console.log('Pinned session status',result)
+    if(result?.broken) throw Error('session content failed to load')
+    return result?.account && result?.selected && result?.title && result?.body ? result : false
+  })
+  console.log('UI confirms title and message',seen)
+  return seen
+}
 function processRunning() {
   try {
     if(win) return Number(execFileSync('pwsh',['-NoProfile','-Command',"(Get-Process -Name TokensCowork -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $env:INSTALLED_EXE} | Select-Object -First 1).Id"],{encoding:'utf8'}).trim())
@@ -181,8 +211,11 @@ mkdirSync(dirname(marker),{recursive:true})
 writeFileSync(marker,'synthetic-attachment')
 const markerHash=sha(marker)
 const credentials=join(home,'.credentials.yaml')
-writeFileSync(credentials,'version: 1\nrefs:\n  TOKENSAPI_API_KEY: "sk-rehearsal-fixture"\n',{mode:0o600})
+writeFileSync(credentials,'version: 1\nrefs:\n  TOKENSAPI_API_KEY: "sk-rehearsal-fixture"\n  TOKENSAPI_API_KEY_VERIFIED_SHA256: "sha256:'+createHash('sha256').update('sk-rehearsal-fixture').digest('hex')+'"\n  TOKENSAPI_ACCESS_TOKEN: "offline-synthetic-test"\n  TOKENSAPI_USER_ID: "987654"\n',{mode:0o600})
 if (!win) assert.equal(statSync(credentials).mode & 0o077,0)
+const profilePatch=join(home,'profiles','desktop','cordis.patch.yml')
+mkdirSync(dirname(profilePatch),{recursive:true})
+writeFileSync(profilePatch,'- id: tokens-login\n  config:\n    site: '+local+'\n')
 const skill=join(home,'skills','fixture','SKILL.md')
 mkdirSync(dirname(skill),{recursive:true})
 writeFileSync(skill,'---\nname: fixture\ndescription: upgrade test\n---\nLocal only.\n')
@@ -205,10 +238,10 @@ add('permission/preset',{preset:'workspace-write'})
 add('session/end-seed',{})
 add('turn/start',{turn:1})
 add('step/start',{turn:1,step:1})
-add('user/message',{content:[{type:'text',text:message}],source:{kind:'user'},id:'4b867646-74f5-41aa-9f5e-d5dda15cad53',role:'user'},{surfaceOp:'append'})
+add('user/message',{content:[{type:'text',text:'Synthetic persisted body 087'}],source:{kind:'user'},id:'4b867646-74f5-41aa-9f5e-d5dda15cad53',role:'user'},{surfaceOp:'append'})
 add('step/end',{turn:1,step:1})
 add('turn/end',{turn:1,reason:{kind:'completed'}})
-add('session/title',{title:message,messageSeqs:[4],source:{kind:'user'}})
+add('session/title',{title:message,messageSeqs:[],source:{kind:'user'}})
 mkdirSync(dirname(history),{recursive:true})
 const frames=seed.map(row=>zstdCompressSync(Buffer.from(JSON.stringify(row)+'\n'),{params:{[constants.ZSTD_c_checksumFlag]:1}}))
 const originalHistory=Buffer.concat(frames)
@@ -258,6 +291,7 @@ try {
   await wait('previous workspace ready',180,()=>stateSeen('0.8.7','workspace-ready'))
   await wait('running old client exposes update UI',90,readStatus)
   await delay(3000)
+  evidence.oldUI=await showPinnedSession('0.8.7')
   evidence.oldSchema=checkStored()
   const oldSessions = sessionPaths().map(f=>basename(dirname(f)))
   evidence.sessionCount=oldSessions.length
@@ -320,6 +354,8 @@ try {
     assert.equal(sample.phase,'idle')
     return sample
   })
+  evidence.newUI=await showPinnedSession('candidate')
+  assert(readFileSync(profilePatch,'utf8').includes('127.0.0.1:'+server.address().port))
   evidence.display=await wait('installed candidate product version',75,async()=>{
     const page=(await pages()).find(isApp)
     if(!page)return false
@@ -327,6 +363,7 @@ try {
     return result?.version===version && result.sidebar>0 ? result : false
   })
   console.log('Installed display',evidence.display)
+  assert(evidence.display.workspace && evidence.display.pin)
   assert.equal(final.phase,'idle')
   assert(!final.version)
   assert(!events().slice(beforeEvents).some(x=>['available','downloading','ready'].includes(x.phase)))
