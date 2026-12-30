@@ -313,7 +313,20 @@ try {
     return stats.checks>checks && st.phase==='idle' && !st.version
   })
   await delay(3000)
-  const final=await readStatus()
+  // Navigation may replace the startup document between status samples.
+  const final=await wait('confirmed settled update status',75,async()=>{
+    const sample=await readStatus()
+    if(!sample || sample.phase==='checking')return false
+    assert.equal(sample.phase,'idle')
+    return sample
+  })
+  evidence.display=await wait('installed candidate product version',75,async()=>{
+    const page=(await pages()).find(isApp)
+    if(!page)return false
+    const result=await evaluate(page,`({version:window.dshDesktop.appVersion, workspace:document.body.innerText.includes('QA087'), pin:document.body.innerText.includes('Upgrade acceptance fixture 087'), sidebar:document.querySelectorAll('[data-row-key^="session:"]').length})`).catch(()=>null)
+    return result?.version===version && result.sidebar>0 ? result : false
+  })
+  console.log('Installed display',evidence.display)
   assert.equal(final.phase,'idle')
   assert(!final.version)
   assert(!events().slice(beforeEvents).some(x=>['available','downloading','ready'].includes(x.phase)))

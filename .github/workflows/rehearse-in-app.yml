@@ -19,11 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: mac-x64, runner: macos-26-intel }
+          - { target: win-x64, runner: windows-2022 }
     env:
-      BUILD_ID: '52697482000'
-      BUILD_SHA: '94a214130d100f73e78376098375d32777552a6c'
-      CANDIDATE: '0.9.0-test.20261230.104'
+      BUILD_ID: '52719669735'
+      BUILD_SHA: 'c8ce45199685b3cef5160275026729d5bb3e9ec5'
+      CANDIDATE: '0.9.0-test.20261230.105'
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
