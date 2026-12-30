@@ -16,24 +16,25 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  actions: read
+  pages: read
 
 concurrency:
   group: github-pages
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: 部署 · 下载页
+  build:
+    name: 生成并核对下载页
     if: >-
       github.ref == 'refs/heads/master' &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      artifact_name: ${{ steps.ready.outputs.artifact_name }}
 
     steps:
       - name: 准备 · 获取源码
@@ -51,6 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          node --test build/pipeline/pages-artifact.test.mjs
           corepack yarn test:release:display
           mkdir -p .pages
           cp -R download/. .pages/
@@ -68,10 +70,35 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: 准备 · 上传下载页
+        id: upload
         uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: .pages
 
+      - name: 等待本次上传的文件可查
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          node build/pipeline/pages-artifact.mjs
+          echo "artifact_name=$PAGES_ARTIFACT" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: 部署 · 下载页
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: 部署 · 下载页
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
