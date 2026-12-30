@@ -26,6 +26,7 @@ import { prepareSearchFixture } from './search-contract-fixture.mjs'
 import { prepareSessionLogFixture, prepareWindowsHelper } from './session-log-contract-fixture.mjs'
 import { prepareFixture as prepareMeetingFixture } from './meeting-contract-fixture.mjs'
 import { prepareFixture as prepareReportFixture } from './report-contract-fixture.mjs'
+import { prepareFlightCases } from './flight-contract-fixture.mjs'
 
 const CONFIG = join(root, 'build', 'pipeline', 'plugin-gate.json')
 export const HOST_ROOT = resolve(root, '.build', 'official-host')
@@ -222,6 +223,7 @@ async function prepareMarket(context) {
     env.TOKENS_MEETING_FFPROBE = '/usr/bin/ffprobe'
   }
   if (id === 'tokens-flight-booking') prepareWindowsHelper(directory, stage, id)
+  if (id === 'tokens-flight-booking' && mode === 'cases') prepareFlightCases(directory)
   if (id === 'tokens-dark-image-edit' && mode === 'cases') {
     // The plugin accepts an unpacked app directory. Use the exact SDK and
     // schema runtime built by this job instead of a local macOS installation.
