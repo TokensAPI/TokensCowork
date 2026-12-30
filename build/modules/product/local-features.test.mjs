@@ -50,6 +50,27 @@ test('Desktop guards public calls before approval or removal and exposes no inst
   assert.match(creator, /await validateGeneratedBundle\(directory, bundleName\)[\s\S]+manager\.installProductBundle/u)
 })
 
+test('packaging verifies direct denial before installing its own fixture and probing the installed route', async () => {
+  const { smoke } = transform(installPolicy)
+  assert.match(smoke, /if \(!installation\.ok \|\| !installed\.ok \|\| await installed\.text\(\) !== 'installed plugin ready'\)/u)
+  const source = smoke.match(/const fixture = \$\{JSON\.stringify\(installedPlugin\)\}[\s\S]*?installProductBundle\(fixture\)\)\)/u)?.[0]
+  assert.ok(source)
+  const fixture = 'C:\\test space\\desktop-installed-smoke-plugin'
+  const run = new Function('ctx', 'response', 'return (async () => {' +
+    source.replace('${JSON.stringify(installedPlugin)}', JSON.stringify(fixture)) + '})()')
+  const calls = []
+  const attempt = result => run({ pluginManager: {
+    installBundle(path) { assert.equal(path, fixture); return result },
+    installProductBundle(path) { calls.push(path); return { changed: true } },
+  } }, { end(body) { assert.equal(JSON.parse(body).changed, true) } })
+  const denied = { changed: false, application: 'failed', error: { diagnostic: '请从 TokensCowork 插件市场安装。' } }
+  await assert.rejects(attempt({ changed: true }), /market-only rejection/u)
+  await assert.rejects(attempt({ ...denied, error: { diagnostic: 'other failure' } }), /market-only rejection/u)
+  assert.deepEqual(calls, [])
+  await attempt(denied)
+  assert.deepEqual(calls, [fixture])
+})
+
 test('local recognition only, no registration of a cloud fallback', () => {
   const { patch, zh, help } = feature('product.local-voice')
   assert.match(patch, /defaultProvider: sensevoice-local\s+autoOrder: \[sensevoice-local\]/u)
