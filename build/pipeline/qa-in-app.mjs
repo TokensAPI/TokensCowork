@@ -1,0 +1,271 @@
+// Run only on an ephemeral GitHub-hosted runner with the previous application installed.
+// The old and new installers and the update archive are original artifacts. Redirect only
+// the installed test app's feed, then restore app-update.yml as soon as Electron reads it.
+import { strict as assert } from 'node:assert'
+import { spawn, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, createReadStream, statSync, openSync, closeSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { assembleTarget, releaseNames } from './release-assets.mjs'
+
+const [target, version] = process.argv.slice(2)
+const win = process.platform === 'win32'
+assert.equal(process.env.RUNNER_ENVIRONMENT || process.env.RUNNER_KIND, 'github-hosted')
+assert.equal(process.env.GITHUB_REF, 'refs/heads/ci/rehearse-0.9.0')
+assert.match(version, /^0\.9\.0-test\.\d{8}\.\d+$/)
+assert.equal(target, win ? 'win-x64' : 'mac-' + process.arch)
+const temp = process.env.RUNNER_TEMP
+const from = join(temp, 'candidate')
+const out = join(temp, 'feed')
+const journal = join(temp, 'events')
+const home = join(homedir(), '.dsh')
+const exe = win ? process.env.INSTALLED_EXE : '/Applications/TokensCowork.app/Contents/MacOS/TokensCowork'
+const config = win ? join(dirname(exe), 'resources', 'app-update.yml') : resolve(dirname(exe),'../Resources/app-update.yml')
+const readVersion = () => win ? execFileSync('pwsh', ['-NoProfile','-Command',
+  '(Get-ItemProperty -LiteralPath $env:INSTALL_KEY).DisplayVersion'], {encoding:'utf8'}).trim()
+  : ['CFBundleShortVersionString','CFBundleVersion'].map(k=>execFileSync('/usr/libexec/PlistBuddy', ['-c','Print :'+k,resolve(dirname(exe),'../Info.plist')], {encoding:'utf8'}).trim()).find(v=>v===version || v==='0.8.7')
+for (const dir of [out, journal]) mkdirSync(dir)
+const product = 'TokensCowork'
+const names = releaseNames(product,version,target)
+const old = releaseNames(product,'0.8.7',target)
+assert.equal(readVersion(), '0.8.7')
+await assembleTarget({product,version,target,from,out})
+const payload = win ? names.installer : names.zip
+const size = statSync(join(out,payload)).size
+const allowed = new Map([payload, names.blockmap].map(name => [name,join(out,name)]))
+allowed.set(old.blockmap, join(temp,'previous',old.blockmap))
+const feed = readFileSync(join(out,names.feed),'utf8')
+const stats = { checks:0, downloaded:0, ranges:0, full:0, size, oldMap:0, newMap:0 }
+const evidence = { target, from:'0.8.7', version, stats }
+const record = () => writeFileSync(join(temp,'upgrade-result.json'), JSON.stringify(evidence,null,2))
+let restore
+const server = createServer((req,res) => {
+  const name = basename(decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname))
+  if (/\.yml$/.test(name)) {
+    stats.checks++
+    restore?.()
+    res.writeHead(200, {'Content-Type':'text/yaml','Cache-Control':'no-store'})
+    res.end(feed)
+    return
+  }
+  const path = allowed.get(name)
+  if (!path || !existsSync(path)) { res.writeHead(404); res.end(); return }
+  if (name === old.blockmap) stats.oldMap++
+  if (name === names.blockmap) stats.newMap++
+  const total = statSync(path).size
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '')
+  if (req.headers.range && !range) { res.writeHead(416); res.end(); return }
+  const start = range ? Number(range[1]) : 0
+  const end = range?.[2] ? Number(range[2]) : total-1
+  if (start > end || end >= total) { res.writeHead(416); res.end(); return }
+  const len = end-start+1
+  if (name === payload && req.method !== 'HEAD') {
+    stats.downloaded += len
+    if (range) stats.ranges++
+    else stats.full++
+  }
+  res.writeHead(range ? 206 : 200, {'Content-Type':'application/octet-stream', 'Content-Length':len,'Accept-Ranges':'bytes',
+    ...(range ? {'Content-Range':'bytes '+start+'-'+end+'/'+total} : {})})
+  if (req.method === 'HEAD') { res.end(); return }
+  const stream = createReadStream(path,{start,end})
+  res.on('close',()=>stream.destroy())
+  stream.pipe(res)
+})
+await new Promise(r => server.listen(0,'127.0.0.1',r))
+const local = 'http://127.0.0.1:'+server.address().port+'/'
+function redirectFeed() {
+  const original = readFileSync(config,'utf8')
+  const test = original.replace(/^url:.*$/m, 'url: '+local)
+  assert.notEqual(test,original)
+  writeFileSync(config,test)
+  restore = () => {
+    if (existsSync(config) && readFileSync(config,'utf8') === test) writeFileSync(config,original)
+    restore = undefined
+  }
+}
+const events = () => readdirSync(journal).filter(f=>f.endsWith('.jsonl')).sort().flatMap(f=>readFileSync(join(journal,f),'utf8').split('\n').filter(Boolean).flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}}))
+const report = () => {
+  const list = events().filter(x=>x.phase!=='downloading'||x.percent===undefined)
+  evidence.events = list.slice(-40)
+  record()
+}
+async function wait(label,seconds,fn) {
+  const end = Date.now()+seconds*1000
+  while(Date.now()<end) {
+    const result = await fn()
+    if(result) {console.log('OK',label);report();return result}
+    await delay(1000)
+  }
+  throw Error('Timeout: '+label)
+}
+const isApp = x => /^dsh-app:\/\/app\//.test(x.url)
+const isDialog = x => x.url === 'dsh-app://shell/update-dialog.html'
+const port = 25639
+async function pages() {
+  try {return await (await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(1800)})).json()}
+  catch {return []}
+}
+async function evaluate(page,expression) {
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
+  try {
+    return await new Promise((yes,no)=>{
+      const timer = setTimeout(()=>no(Error('desktop bridge timed out')),5500)
+      ws.onopen=()=>ws.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}))
+      ws.onerror=()=>{clearTimeout(timer); no(Error('desktop page unavailable'))}
+      ws.onmessage=({data})=>{
+        const msg = JSON.parse(data)
+        if(msg.id!==1)return
+        clearTimeout(timer)
+        if(msg.error || msg.result.exceptionDetails)no(Error('desktop API not ready'))
+        else yes(msg.result.result.value)
+      }
+    })
+  } finally { ws.close() }
+}
+function start() {
+  redirectFeed()
+  const fd = openSync(join(temp,'test-process.log'),'a')
+  const env = {...process.env,DSH_DESKTOP_UPDATE_JOURNAL_DIR:journal,DSH_TELEMETRY_DISABLED:'1',DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS:'600000'}
+  delete env.GH_TOKEN
+  delete env.GITHUB_TOKEN
+  const app = spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--lang=en-US'],{env,stdio:['ignore',fd,fd]})
+  closeSync(fd)
+  app.unref()
+  return app
+}
+function stop(pid) {
+  if(win) execFileSync('taskkill',['/PID',String(pid),'/T','/F'],{stdio:'ignore'})
+  else process.kill(pid,'SIGTERM')
+}
+async function readStatus() {
+  const page=(await pages()).find(isApp)
+  return page && evaluate(page,'window.dshDesktop.updates.status()').catch(()=>null)
+}
+async function openPrompt() {
+  const page=(await pages()).find(isApp)
+  if(page) await evaluate(page,'void window.dshDesktop.updates.open()')
+}
+async function act() {
+  const dialog = (await pages()).find(isDialog)
+  if(!dialog)return false
+  const view = await evaluate(dialog,'window.dshUpdateDialog.status()').catch(()=>null)
+  if(!view || view.busyButton!=null)return false
+  const primary = view.buttons[0]
+  if(!/^(Download update|Install and Restart|下载更新|安装并重启)$/i.test(primary)) {
+    if(/error|failed|failure|失败|错误/i.test(view.title+' '+view.message))throw Error('Updater reported an error '+view.title)
+    return false
+  }
+  assert(view.message.includes(version),'wrong version in confirmation')
+  console.log('Confirming',primary,version)
+  await evaluate(dialog,'void window.dshUpdateDialog.respond('+Number(view.revision)+',0)').catch(()=>{})
+  return true
+}
+
+function processRunning() {
+  try {
+    if(win) return Number(execFileSync('pwsh',['-NoProfile','-Command',"(Get-Process -Name TokensCowork -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $env:INSTALLED_EXE} | Select-Object -First 1).Id"],{encoding:'utf8'}).trim())
+    return Number(execFileSync('pgrep',['-x','TokensCowork'],{encoding:'utf8'}).trim().split('\n')[0])
+  } catch {return 0}
+}
+function stateSeen(v,action) {return events().some(x=>x.version===v && x.event===action)}
+const sessionPaths=()=>existsSync(join(home,'sessions'))?readdirSync(join(home,'sessions'),{recursive:true}).filter(f=>/session\.v\d+\.jsonl(\.zstd)?$/.test(f)):[]
+const sha=file=>createHash('sha256').update(readFileSync(file)).digest('hex')
+const marker=join(home,'attachments','v1','objects','ab','fixture')
+assert(!existsSync(home),'runner must have a fresh home')
+mkdirSync(dirname(marker),{recursive:true})
+writeFileSync(marker,'synthetic-attachment')
+const markerHash=sha(marker)
+const credentials=join(home,'.credentials.yaml')
+writeFileSync(credentials,'version: 1\nrefs:\n  TOKENSAPI_API_KEY: "sk-rehearsal-fixture"\n')
+const skill=join(home,'skills','fixture','SKILL.md')
+mkdirSync(dirname(skill),{recursive:true})
+writeFileSync(skill,'---\nname: fixture\ndescription: upgrade test\n---\nLocal only.\n')
+const skillHash=sha(skill)
+let app
+try {
+  app=start()
+  await wait('previous workspace ready',180,()=>stateSeen('0.8.7','workspace-ready'))
+  await wait('running old client exposes update UI',90,readStatus)
+  await delay(3000)
+  const oldSessions = sessionPaths().map(f=>basename(dirname(f)))
+  evidence.sessionCount=oldSessions.length
+  const previousId=app.pid
+  let last='',openAt=0
+  await wait('0.8.7 confirmed update installation',280,async()=>{
+    if(stateSeen('0.8.7','install-confirmed'))return true
+    const st=await readStatus()
+    if(!st)return false
+    if(st.phase!==last){
+      console.log('Status',st.phase,st.failure??'',stats)
+      last=st.phase
+      openAt=0
+      report()
+    }
+    if(st.phase==='error')throw Error('Client update error '+st.failure)
+    if(await act()){openAt=Date.now();return false}
+    if(['available','idle','ready'].includes(st.phase) && Date.now()-openAt>12000) {
+      openAt=Date.now()
+      await openPrompt()
+    }
+    return false
+  })
+  assert(stats.checks>0 && stats.downloaded>0)
+  assert(stateSeen('0.8.7','download-requested'))
+  assert(events().some(x=>x.phase==='ready' && x.targetVersion===version))
+  evidence.downloadMode=stats.full>0?'full':'differential'
+  evidence.ready=true
+  report()
+  await wait('installed version replaced',300,()=>{try{return readVersion()===version}catch{return false}})
+  const restarted=await wait('new process after automatic restart',180,()=>{
+    const pid=processRunning()
+    return pid && pid!==previousId ? pid : false
+  })
+  await delay(35000)
+  const running = processRunning()
+  assert(running && running!==previousId,'new process did not stay open')
+  evidence.autoRestart=true
+  evidence.journalRestart=stateSeen(version,'workspace-ready')
+  console.log('New version',readVersion(),'automatic restart',restarted,'workspace recorded',evidence.journalRestart)
+  if(win) execFileSync('taskkill',['/IM','TokensCowork.exe','/T','/F'],{stdio:'ignore'})
+  else execFileSync('pkill',['-TERM','-x','TokensCowork'])
+  await wait('isolated application exited',35,()=>!processRunning())
+  await delay(3000)
+  const checks=stats.checks
+  const beforeEvents=events().length
+  app=start()
+  await wait('candidate workspace ready',180,()=>events().slice(beforeEvents).some(x=>x.version===version && x.event==='workspace-ready'))
+  await wait('check same release again',75,async()=>{
+    const st=await readStatus()
+    if(!st)return false
+    if(st.phase==='idle' && stats.checks===checks && Date.now()-openAt>9000){openAt=Date.now();await openPrompt()}
+    return stats.checks>checks && st.phase==='idle' && !st.version
+  })
+  await delay(3000)
+  const final=await readStatus()
+  assert.equal(final.phase,'idle')
+  assert(!final.version)
+  assert(!events().slice(beforeEvents).some(x=>['available','downloading','ready'].includes(x.phase)))
+  assert.equal(sha(marker),markerHash)
+  assert.equal(sha(skill),skillHash)
+  assert(readFileSync(credentials,'utf8').includes('sk-rehearsal-fixture'))
+  assert(!existsSync(join(homedir(),'.tokenscowork')))
+  const ids=sessionPaths().map(f=>basename(dirname(f)))
+  assert(oldSessions.every(s=>ids.includes(s)),'old session missing after restart')
+  evidence.retained={attachment:true,skill:true,credential:true,oldSessions:oldSessions.length}
+  evidence.finalStatus=final.phase
+  evidence.passed=true
+  console.log('PASS',JSON.stringify({...evidence,events:undefined}))
+} finally {
+  restore?.()
+  report()
+  if (!evidence.passed) {
+    console.log('Milestones',JSON.stringify(evidence.events),stats)
+    console.log('Desktop pages',(await pages()).map(x=>x.url.split('?')[0].slice(0,72)))
+  }
+  if(app?.exitCode===null)try{stop(app.pid)}catch{}
+  server.close()
+  server.closeAllConnections()
+}

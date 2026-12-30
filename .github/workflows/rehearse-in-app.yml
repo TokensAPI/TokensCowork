@@ -1,0 +1,104 @@
+name: 验收 · 0.8.7 应用内升级
+on:
+  push:
+    branches: [ci/rehearse-0.9.0]
+    paths:
+      - .github/workflows/rehearse-in-app.yml
+      - build/pipeline/qa-in-app.mjs
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  upgrade:
+    name: 升级 · ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win-x64, runner: windows-2022 }
+          - { target: mac-arm64, runner: macos-26 }
+    env:
+      BUILD_ID: '52697482000'
+      BUILD_SHA: '94a214130d100f73e78376098375d32777552a6c'
+      CANDIDATE: '0.9.0-test.20261230.104'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            build/pipeline
+            scripts
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: 核对固定构建和上一版安装包
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID" --jq .head_sha)"
+          test "$sha" = "$BUILD_SHA"
+          case "$TARGET" in
+            win-x64) installer=windows-amd64-installer.exe; ext=exe ;;
+            mac-arm64) installer=macos-arm64-installer.dmg; ext=zip ;;
+            mac-x64) installer=macos-amd64-installer.dmg; ext=zip ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/previous"
+          gh release download v0.8.7 -D "$RUNNER_TEMP/previous" -p "TokensCowork-0.8.7-$installer" -p "TokensCowork-0.8.7-$TARGET.$ext.blockmap" -p 'TokensCowork-0.8.7-SHA256SUMS.txt'
+          cd "$RUNNER_TEMP/previous"
+          node -e "const f=require('node:fs');const lines=f.readFileSync('TokensCowork-0.8.7-SHA256SUMS.txt','utf8');for(const name of f.readdirSync('.').filter(n=>!n.endsWith('.txt'))){const h=require('node:crypto').createHash('sha256').update(f.readFileSync(name)).digest('hex');if(!lines.split(/\r?\n/).some(l=>l.startsWith(h)&&l.endsWith(name)))throw Error('checksum '+name);console.log('verified',name)}"
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.BUILD_ID }}
+          name: rehearsal-${{ matrix.target }}-${{ env.CANDIDATE }}
+          path: ${{ runner.temp }}/candidate
+      - name: 安装 Windows 0.8.7，隔离生产域名
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -Value ('@@n127.0.0.1 market.tokensapi.ai tokensapi.ai www.tokensapi.ai@@n' -replace '@@n',[Environment]::NewLine)
+          ipconfig /flushdns | Out-Null
+          $previous = Get-ChildItem "$env:RUNNER_TEMP\previous" -Filter '*.exe' | Select-Object -First 1
+          $setup = Start-Process -FilePath $previous.FullName -ArgumentList @('/S','/currentuser') -WindowStyle Hidden -PassThru -Wait
+          if ($setup.ExitCode) {throw 'NSIS installation failed'}
+          $guid = (Get-Content product.json -Raw | ConvertFrom-Json).product.windowsInstallerGuid
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$guid}"
+          if (-not (Test-Path $key)) { $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$guid" }
+          $entry = Get-ItemProperty -LiteralPath $key
+          if ($entry.DisplayVersion -ne '0.8.7') {throw 'wrong installer'}
+          "INSTALLED_EXE=$(Join-Path $entry.InstallLocation 'TokensCowork.exe')" >> $env:GITHUB_ENV
+          "INSTALL_KEY=$key" >> $env:GITHUB_ENV
+      - name: 安装 macOS 0.8.7，隔离生产域名
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '127.0.0.1 market.tokensapi.ai tokensapi.ai www.tokensapi.ai' | sudo tee -a /etc/hosts >/dev/null
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
+          test ! -e /Applications/TokensCowork.app
+          hdiutil attach -nobrowse -readonly "$RUNNER_TEMP"/previous/*.dmg -mountpoint "$RUNNER_TEMP/old-dmg"
+          ditto "$RUNNER_TEMP/old-dmg/TokensCowork.app" /Applications/TokensCowork.app
+          hdiutil detach "$RUNNER_TEMP/old-dmg" -quiet
+          codesign --verify --deep --strict /Applications/TokensCowork.app
+      - name: 仅访问本机更新源，检查下载、安装、自动重启和第二次检查
+        env:
+          RUNNER_KIND: ${{ runner.environment }}
+        timeout-minutes: 18
+        run: node build/pipeline/qa-in-app.mjs "${{ matrix.target }}" "${{ env.CANDIDATE }}"
+      - name: 复核升级后的应用签名
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict /Applications/TokensCowork.app
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upgrade-${{ matrix.target }}-${{ env.CANDIDATE }}
+          path: ${{ runner.temp }}/upgrade-result.json
+          retention-days: 7
