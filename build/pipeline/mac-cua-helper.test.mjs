@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { prepareMacCuaHelper } from './mac-cua-helper.mjs'
+import platform from '../modules/platform/overlays.mjs'
+
+test('the staged helper verifies both executables with the input before -verify_arch', () => {
+  const overlay = platform.find(item => item.id === 'platform.mac-cua-lipo')
+  const source = readFileSync(join(import.meta.dirname, '../../deepseek-harness', overlay.files.helper), 'utf8')
+  const { helper } = overlay.apply({ helper: source })
+  const line = helper.split('\n').find(value => value.includes("run('/usr/bin/lipo'"))
+  assert.equal(line.trim(), "await run('/usr/bin/lipo', [join(application, executable), '-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64'])")
+  assert.ok(helper.includes("['Contents/MacOS/dsh-cua-native', 'Contents/Helpers/dsh-app-cast-helper']"))
+  assert.deepEqual(helper.split('\n').filter(value => value !== line),
+    source.split('\n').filter(value => !value.includes("run('/usr/bin/lipo'")))
+  assert.throws(() => overlay.apply({ helper }), /CUA helper lipo input/)
+})
 
 for (const arch of ['arm64', 'x64']) {
   test(`signed mac-${arch} builds and stages the official helper without reusing the desktop ticket`, () => {

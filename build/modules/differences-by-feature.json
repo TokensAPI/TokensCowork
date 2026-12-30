@@ -2253,11 +2253,12 @@
                 "B6"
               ],
               "upstream": "DSH 0.2.3 的复制过滤已剔除其他 LibreOffice 引擎与 node-pty prebuilds，仍漏 frame-forwarding 的其他平台 prebuilds 与 ConPTY win10-arm64。",
-              "ours": "剔除剩下的异平台原生文件；Windows 7z 压缩级别 3 → 7。",
+              "ours": "剔除剩下的异平台原生文件。Windows 7z 压缩级别由 3 提到 7。Mac 使用官方脚本按目标架构构建、签名、公证并装入 Computer Use 助手。构建副本中将 lipo 的文件路径放在 -verify_arch 前，保留主程序和投屏助手两项架构校验。",
               "why": "减少无用的依赖、下载量和磁盘占用。",
               "ifUpstream": "上游复制过滤补全时 doctor 报无变化，删掉。",
               "refs": [
-                "platform.foreign-native-files"
+                "platform.foreign-native-files",
+                "platform.mac-cua-lipo"
               ],
               "implementation": {
                 "status": "implemented",
