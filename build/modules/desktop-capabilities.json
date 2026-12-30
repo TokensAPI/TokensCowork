@@ -150,11 +150,11 @@
       "kind": "rows",
       "status": "verified",
       "title": "定时任务与技能",
-      "note": "DSH 提供定时任务、技能发现和调用。独立技能库来自 Tokens Cowork UI 插件，未提供对应服务时不显示入口。0.8.7 的旧任务投递验证使用模拟接收端，未运行用户任务。",
+      "note": "DSH 提供定时任务、技能发现和调用。独立技能库入口由 Tokens Cowork UI 插件按组织主题控制。插件市场不添加侧栏入口，各主题均保留官方 / 技能调用。0.8.7 的旧任务投递验证使用模拟接收端，未运行用户任务。",
       "links": ["UI9", "UI13"],
       "items": ["schedule", "ui-schedule", "tool-schedule", "skill", "skill-filesystem", "tool-skill", "upstream-skills", "ui-skill"],
-      "result": "已核对插件提供和未提供界面服务时的入口行为，旧任务投递有隔离验证记录",
-      "evidence": "DSH ui-skill、UI 插件 register-builtins.tsx 和市场 browser-plugin.spec.ts。任务验证见 schedule 的 target-restart、recovery、source-delivery 用例。"
+      "result": "四种主题下市场均不添加技能库。当前 UI 插件仅在粒刻主题显示顶部入口。旧任务投递有隔离验证记录",
+      "evidence": "DSH ui-skill 测试、UI 插件 CapabilityWorkspace.module.css 和市场 browser-plugin.spec.ts。任务验证见 schedule 的 target-restart、recovery、source-delivery 用例。"
     },
     {
       "kind": "packages",

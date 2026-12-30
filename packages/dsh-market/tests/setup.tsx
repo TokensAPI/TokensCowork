@@ -76,6 +76,5 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   IconRightUpOutlineRegular: Icon,
   IconSearchOutlineRegular: Icon,
   IconSettingsOutlineRegular: Icon,
-  IconSkillOutlineRegular: Icon,
   IconTrashOutlineRegular: Icon,
 }))
