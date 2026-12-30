@@ -16,30 +16,33 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+  actions: read
+  pages: read
 
 concurrency:
-  group: github-pages
+  group: ${{ github.ref == 'refs/heads/master' && 'github-pages' || 'download-page-rehearsal' }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: 部署 · 下载页
+  build:
+    name: 生成并核对下载页
     if: >-
-      github.ref == 'refs/heads/master' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      (github.ref == 'refs/heads/master' &&
+       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/rehearse-0.9.0')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    outputs:
+      artifact_name: ${{ steps.ready.outputs.artifact_name }}
+      site_hash: ${{ steps.ready.outputs.site_hash }}
 
     steps:
       - name: 准备 · 获取源码
         uses: actions/checkout@v7
         with:
-          ref: master
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: 准备 · 配置 Node.js
@@ -51,10 +54,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          node --test build/pipeline/pages-artifact.test.mjs
           corepack yarn test:release:display
           mkdir -p .pages
           cp -R download/. .pages/
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add' > .pages/releases.json
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | jq 'add | map(select(.draft == false))' > .pages/releases.json
+          jq -e 'length > 0' .pages/releases.json > /dev/null
           # Release 资产域不带 CORS 头，浏览器无法跨域读取插件清单；
           # 部署时将各版本的 plugins.json 复制进站点，页面走同源请求。
           mkdir -p .pages/plugins
@@ -68,10 +73,60 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: 准备 · 上传下载页
+        id: upload
         uses: actions/upload-pages-artifact@v5
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: .pages
 
+      - name: 等待本次上传的文件可查
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          node build/pipeline/pages-artifact.mjs
+          echo "artifact_name=$PAGES_ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "site_hash=$(cd .pages && sha256sum index.html releases.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: 演练 · 回读下载页（不部署）
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/rehearse-0.9.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+      - name: 核对页面与版本索引
+        env:
+          EXPECTED: ${{ needs.build.outputs.site_hash }}
+        run: |
+          set -euo pipefail
+          tar -xf artifact.tar
+          test -s index.html
+          jq -e 'length > 0 and all(.[]; .draft == false)' releases.json > /dev/null
+          test "$(sha256sum index.html releases.json | sha256sum | cut -d' ' -f1)" = "$EXPECTED"
+          jq '{count: length, latest: .[0].tag_name}' releases.json
+
+  deploy:
+    name: 部署 · 下载页
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: 部署 · 下载页
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
