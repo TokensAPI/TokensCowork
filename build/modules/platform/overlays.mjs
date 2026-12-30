@@ -376,6 +376,21 @@ export default [
     retireWhen: '上游加入同类重试，或 CI / 本机连续出包不再出现 EPERM。',
   },
   {
+    id: 'platform.mac-cua-lipo',
+    phase: 'prepare',
+    upstream: ['harness'],
+    kind: 'workaround',
+    files: { helper: 'scripts/cua-helper/package.ts' },
+    apply: ({ helper }) => ({
+      helper: replaceOnce(helper,
+        "['-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64', join(application, executable)]",
+        "[join(application, executable), '-verify_arch', architecture === 'x64' ? 'x86_64' : 'arm64']",
+        'CUA helper lipo input'),
+    }),
+    why: 'Xcode 26.6 的 lipo 会将 -verify_arch 之后的路径当作架构名。沿用官方 SSH 助手的参数顺序，先给出二进制路径。',
+    retireWhen: '官方助手把输入路径放在 -verify_arch 之前，且两种 Mac 架构均通过打包校验后移除。',
+  },
+  {
     id: 'platform.foreign-native-files',
     phase: 'prepare',
     upstream: ['harness'],
