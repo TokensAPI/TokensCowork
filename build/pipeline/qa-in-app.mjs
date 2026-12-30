@@ -210,13 +210,34 @@ add('step/end',{turn:1,step:1})
 add('turn/end',{turn:1,reason:{kind:'completed'}})
 add('session/title',{title:message,messageSeqs:[4],source:{kind:'user'}})
 mkdirSync(dirname(history),{recursive:true})
-writeFileSync(history,Buffer.concat(seed.map(row=>zstdCompressSync(Buffer.from(JSON.stringify(row)+'\n'),{params:{[constants.ZSTD_c_checksumFlag]:1}}))))
+const frames=seed.map(row=>zstdCompressSync(Buffer.from(JSON.stringify(row)+'\n'),{params:{[constants.ZSTD_c_checksumFlag]:1}}))
+const originalHistory=Buffer.concat(frames)
+writeFileSync(history,originalHistory)
+if (target==='mac-x64') {
+  const cacheName=/^updaterCacheDirName:\s*(.+)$/m.exec(readFileSync(config,'utf8'))?.[1].trim().replace(/['"]/g,'')
+  assert(cacheName && /^[a-zA-Z0-9._-]+$/.test(cacheName) && !cacheName.startsWith('.'))
+  const cache=join(homedir(),'Library','Caches',cacheName)
+  mkdirSync(cache,{recursive:true})
+  const source=join(temp,'previous',old.zip)
+  const zip=join(cache,'update.zip')
+  writeFileSync(zip,readFileSync(source))
+  assert.equal(sha(zip),sha(source))
+  evidence.previousZipSeeded=true
+}
 const checkStored=()=>{
   const r=JSON.parse(readFileSync(workspace,'utf8'))
   assert(r.tables.workspaces[wsId].sessionIds.includes(sid))
   assert(r.global.pinnedSessionIds.includes(sid))
-  const saved=zstdDecompressSync(readFileSync(history)).toString().trim().split('\n').map(line=>JSON.parse(line))
-  assert.deepEqual(saved.slice(0,seed.length),seed)
+  const bytes=readFileSync(history)
+  assert(bytes.subarray(0,originalHistory.length).equals(originalHistory),'original session bytes changed')
+  // Node 24.19 stops after the first frame. Decode every original frame individually.
+  let offset=0
+  const saved=frames.map(frame=>{
+    const slice=bytes.subarray(offset,offset+frame.length)
+    offset+=frame.length
+    return JSON.parse(zstdDecompressSync(slice).toString())
+  })
+  assert.deepEqual(saved,seed)
   console.log('Session events and pinned workspace verified, schema',r.unit.version)
   return r.unit.version
 }
@@ -232,6 +253,7 @@ function printErrors(){
 
 let app
 try {
+  checkStored()
   app=start()
   await wait('previous workspace ready',180,()=>stateSeen('0.8.7','workspace-ready'))
   await wait('running old client exposes update UI',90,readStatus)

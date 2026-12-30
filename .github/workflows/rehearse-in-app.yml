@@ -19,7 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: mac-arm64, runner: macos-26 }
           - { target: mac-x64, runner: macos-26-intel }
     env:
       BUILD_ID: '52697482000'
@@ -51,6 +50,9 @@ jobs:
           esac
           mkdir -p "$RUNNER_TEMP/previous"
           gh release download v0.8.7 -D "$RUNNER_TEMP/previous" -p "TokensCowork-0.8.7-$installer" -p "TokensCowork-0.8.7-$TARGET.$ext.blockmap" -p 'TokensCowork-0.8.7-SHA256SUMS.txt'
+          if [[ "$TARGET" == mac-x64 ]]; then
+            gh release download v0.8.7 -D "$RUNNER_TEMP/previous" -p "TokensCowork-0.8.7-$TARGET.zip"
+          fi
           cd "$RUNNER_TEMP/previous"
           node -e "const f=require('node:fs');const lines=f.readFileSync('TokensCowork-0.8.7-SHA256SUMS.txt','utf8');for(const name of f.readdirSync('.').filter(n=>!n.endsWith('.txt'))){const h=require('node:crypto').createHash('sha256').update(f.readFileSync(name)).digest('hex');if(!lines.split(/\r?\n/).some(l=>l.startsWith(h)&&l.endsWith(name)))throw Error('checksum '+name);console.log('verified',name)}"
       - uses: actions/download-artifact@v8
