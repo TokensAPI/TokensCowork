@@ -35,6 +35,20 @@ function restrictManager(source, product) {
     'new Map((this.productMarketOnly ? [] : OFFICIAL_ON_DEMAND_CATALOG).map(', 'on-demand catalog')
 }
 
+// 打包自检只安装用例刚写入的固定目录。先验证公开入口拒绝，再走与市场相同的宿主安装方法。
+function smokeInstallation(source) {
+  return replaceOnce(source,
+    '        response.end(JSON.stringify(await ctx.pluginManager.installBundle(${JSON.stringify(installedPlugin)})))',
+    `        const fixture = \${JSON.stringify(installedPlugin)}
+        const denied = await ctx.pluginManager.installBundle(fixture)
+        if (denied.changed !== false || denied.application !== 'failed' ||
+            denied.error?.diagnostic !== '请从 TokensCowork 插件市场安装。') {
+          throw new Error('desktop runtime: expected market-only rejection for direct installation')
+        }
+        response.end(JSON.stringify(await ctx.pluginManager.installProductBundle(fixture)))`,
+    'desktop smoke installation')
+}
+
 export const installPolicy = {
   id: 'market.install-policy',
   phase: 'prepare',
@@ -44,9 +58,11 @@ export const installPolicy = {
     manager: 'packages/boot/plugin-manager/src/index.ts',
     tools: 'packages/boot/plugin-manager/src/tools.ts',
     creator: 'packages/extensions/creation-recommendations/src/index.ts',
+    smoke: 'apps/desktop/scripts/smoke-runtime.ts',
   },
-  apply: ({ manager, tools, creator }, { product }) => ({
+  apply: ({ manager, tools, creator, smoke }, { product }) => ({
     manager: restrictManager(manager, product),
+    smoke: smokeInstallation(smoke),
     tools: replaceOnce(tools, '      await approveEscalation({',
       `      if (args.action === 'install_bundle' && ctx.pluginManager.productMarketOnly) {
         throw new ToolArgsError(['请从 TokensCowork 插件市场安装。'])
