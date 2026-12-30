@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: win-x64, runner: windows-2022 }
+          - { target: mac-arm64, runner: macos-26 }
     env:
       BUILD_ID: '52719669735'
       BUILD_SHA: 'c8ce45199685b3cef5160275026729d5bb3e9ec5'
