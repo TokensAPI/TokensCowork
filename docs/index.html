@@ -486,7 +486,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h2><span class="num">3.1</span> 构建、验证与更新</h2>
 <p>从源码到用户安装新版，要分别确认三件事。构建能否从固定源码生成正确的安装包，安装包能否在目标平台安全升级，以及后台是否向这台设备提供该版本。每一步都有独立的验证结果。</p>
 <div class="flow"><span>固定版本</span><span>装配与回归</span><span>分平台打包</span><span>升级验收</span><span>发布附件</span><span>按范围投放</span></div>
-<p class="note"><strong>0.9.0 当前状态</strong>　版本配置、DSH 固定提交和三处版本显示逻辑已核对。已有 Windows 本地构建和 0.8.7 数据副本升级记录。<a href="releases/v0.9.0.md">中英文发布说明</a>已通过完整格式校验，按 TokensCowork 的实际使用场景介绍功能。客户端尚未发布。三平台候选包的安装与更新结果仍待验收。</p>
+<p class="note"><strong>0.9.0 当前状态</strong>　版本配置、DSH 固定提交和三处版本显示逻辑已核对。已有 Windows 本地构建和 0.8.7 数据副本升级记录。<a href="releases/v0.9.0.md">中英文发布说明</a>已通过完整格式校验，按 TokensCowork 的实际使用场景介绍功能。<a href="#packaging">三平台构建演练已通过</a>，客户端尚未发布。仍需验证从 0.8.7 在应用内更新的完整流程。</p>
 <h3 id="release"><a class="num" href="#release">3.1.1</a> 从固定源码装配桌面版</h3>
 <p>DSH 提供桌面应用、宿主和平台打包工具。TokensCowork 的构建仓库负责固定输入、应用产品配置、装入插件并核验结果。开发时能启动窗口，只能说明当前环境里的程序可以运行。</p>
 <ol>
@@ -502,17 +502,17 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <p><strong>开发版现场记录。</strong>12 月 30 日两个 Windows 开发窗口出现白屏，普通重启恢复。测试副本仅变更文件属性即可使旧资源地址失效，尚未确认现场诱因或安装版影响。保留官方加载机制。原目录的 76 份会话文件和 233 个附件前后校验一致，与升级副本分开统计。</p>
 <p><strong>怎么看验收状态。</strong>「待验证」表示已有实现，还缺指定环境的结果。「暂缓」表示本版不安排。<a href="upstream-differences.html#gaps">查看 7 项待验证、2 项暂缓的逐项说明</a>。</p>
 <p><strong>2026-12-30 · Windows 本地回归</strong>　在 <code>42a8097</code> 上复核版本、默认模型、配对入口和生产账号只读权限。12 月 29 日在 <code>d141e59</code> 验证的删除、任务投递和日志补传使用隔离环境中的合成数据。不同批次的测试有重叠，不累加。</p>
-<p>发布工作流会调用 <code>desktop-regression.yml</code>，自动检查通过后才进入平台打包。下表按验证对象列出本地记录。不同批次可能重复运行同一用例，数量不累加。</p>
+<p>发布工作流会调用 <code>desktop-regression.yml</code>，自动检查通过后才进入平台打包。下表汇总本地验证和 GitHub Actions 的结果。</p>
 <table class="matrix"><caption>表 8　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
-<tr><td>源码与构建</td><td>2026-12-29 在 <code>dd98b39</code> 复跑构建、卸载与发布脚本测试，201 项通过，无跳过。此前在 <code>446c0b6</code> 核对的隔离宿主 14 个文件共 75 项集成测试通过。模型与压缩专项 598 项通过。另有 75 项装配规则无失败。此前 Windows 干净构建中，12 项构建检查通过，8 个随包组件通过宿主版本核对。</td><td>需在相同的候选提交上跑 GitHub Actions，核对 Windows x64、macOS ARM64 和 x64 安装包与更新附件。</td></tr>
+<tr><td>源码与构建</td><td>本地 <code>7d0f068</code> 的构建、卸载与发布脚本等 210 项测试全部通过。演练提交 <code>94a2141</code> 检查了 76 项装配规则，75 项生效、1 项无变化。宿主集成测试 75 项通过，兼容性与权限等 178 项通过。此前模型与压缩专项 598 项通过。</td><td><a href="#packaging">第 104 次运行</a>验证了同一提交的三平台产物。演练包带测试后缀，发布版需要使用正式版本号重新构建。</td></tr>
 <tr><td>桌面启动与版本显示</td><td>Windows 本地分别跑完启动测试 218 项、预加载测试 32 项。自动测试覆盖开发版与安装版的版本来源、测试后缀和网页回退。同一已登录窗口的侧栏、通用设置和关于窗口均显示 0.9.0。</td><td>候选包安装后复核三处版本是否都保留完整测试后缀。</td></tr>
 <tr><td>模型与长对话</td><td>独立配置中新会话默认选中 deepseek-v4.1-flash，思考档位 Off。Windows 开发版曾用 DeepSeek 和 Qwen 收到回复。模拟目录已验证容量调大、缩小和撤回。本轮通用设置与辅助模型选择测试 72 项通过。</td><td>GLM 5.3 FlashX 曾返回资源不足（429）。四种辅助任务的实际服务地址和计费归属仍需核对。新接入小窗口模型前核对压缩余量，见 <a href="#context">2.1.4</a>。</td></tr>
-<tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件通过宿主检查，兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。仍需用目标账号核对插件可见性。航司页面选择器与真实订单流程需测试订单。润洲报告的编辑器、云端表格与导出需授权业务账号。</td></tr>
+<tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件均通过宿主与功能检查，机票预订在本地模拟站通过 57/57 项。6 个内置插件的功能测试通过。品牌界面与工具护栏按既有规则免独立宿主检查。兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。仍需用目标账号核对插件可见性。航司页面选择器与真实订单流程需测试订单。润洲报告的编辑器、云端表格与导出需授权业务账号。</td></tr>
 <tr><td>升级与数据</td><td>用 0.8.7 副本核对 76 份会话文件、10,837 条事件和 215 个附件，校验事件内容、附件及任务绑定。任务存储升级到版本 3。同名工作区的旧目录和新版 ID 投递测试均命中目标，接收端为模拟对象。</td><td>真实安装后还要复查登录、手选模型、插件启停和设置、任务投递目标。回退旧版应使用升级前备份。</td></tr>
 <tr><td>检索与删除</td><td>早期测试首次查询只找到子会话。后续专项复测确认，索引完成后父会话和分支都能找到。本轮在隔离目录验证了写入占用时返回 409，解除后删除父子会话，重复请求无副作用。重新加载存储后，无关会话和 4 处引用对应的附件均保留。</td><td>沿用官方分批检索。仍需在桌面右键删除正在打开的测试会话，重启后同时核对侧栏与搜索结果。</td></tr>
 <tr><td>会话日志</td><td>本地后台首次写入返回 503，重试补齐 3 条缺失事件，共 6 条，重启未重复发送。后台部署、更新及日志测试 102 项通过，跳过 1 项大文件导出压力测试。日志页面 24 项、客户端启动及日志相关测试 26 项通过。</td><td>生产只读检查中，未登录返回 401，非组织账号返回 403。组织成员入库和重启去重仍待核实。</td></tr>
 <tr><td>电脑操作与远程连接</td><td>Windows 原生组件两次连接成功。专用测试窗口连续 5 次截图尺寸正确，点击、输入和窗口尺寸变化保护通过。在线模型到达记事本授权步骤。远程连接与配对申请面板能打开。</td><td>授权未完成，尚未验证模型输入和取消。远程连接需第二台设备实际配对。</td></tr>
-<tr><td>更新与公证</td><td>更新清单、版本提醒、角标与协调器测试通过。模拟公证续接确认可复用原提交。</td><td>Windows 和两种架构的 Mac 仍需候选包升级、重启、角标消失和再次检查。Mac x64 公证续接缺少成功记录。</td></tr>
+<tr><td>更新与公证</td><td>三份更新清单核对通过，Mac 两种架构均通过常规公证。版本提醒、角标与协调器测试通过。模拟公证续接确认可复用原提交。</td><td>Windows 和两种架构的 Mac 仍需候选包升级、重启、角标消失和再次检查。Mac x64 公证续接缺少成功记录。</td></tr>
 </tbody></table>
 <p><strong>启动测试说明。</strong>取消退出的 3 个用例要先打开官方欢迎窗口，覆盖隐藏、最小化和已销毁三种状态。现在仅在这些用例中模拟该前提，保留原断言。实际应用仍直接进入工作区，由 TokensAPI 登录插件接管。预加载测试首次与启动测试串行运行时进程启动超时，单独复跑全部通过。</p>
 <div class="ref"><a href="upstream-differences.html#checklist">升级检查清单</a><a href="upstream-differences.html#IN8">数据目录与升级</a><a href="upstream-differences.html#S5">检索验证</a><a href="upstream-differences.html#S3">补传验证</a></div>
@@ -523,7 +523,14 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <li><strong>macOS ARM64 与 x64。</strong>两种架构分别生成 DMG 安装镜像、自动更新用的 ZIP 和分块清单。工作流检查签名、公证票据与 Gatekeeper。公证超时时可使用同一提交和操作的原运行记录续接，避免换包后误用旧票据。</li>
 <li><strong>附件汇总。</strong>按目标核对更新清单中的版本、文件名、大小和 SHA-512，生成内置插件清单与 SHA-256 校验文件。流程还检查兼容文件名能否被旧更新器识别。</li>
 </ul>
-<p class="note"><strong>升级演练的边界。</strong>当前工作流仍有旧版跨代替换和迁移检查。要验收 0.8.7 到 0.9.0，还要从上一版实际安装环境完成下载、校验、覆盖安装、重启和再次检查更新。数据副本测试只覆盖其中的数据读取与升级环节。</p>
+<p><strong>2026-12-30 · 三平台演练通过</strong>　<a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52697482000">GitHub Actions #104</a> 使用同一提交 <code>94a2141</code>，构建版本为 <code>0.9.0-test.20261230.104</code>。三份更新清单使用同一版本，分别指向各平台的更新文件。清单文件的 SHA-256 与校验表相符。产物只保存在 Actions，未创建预发布。</p>
+<table class="matrix"><caption>表 9　三平台构建演练结果</caption><thead><tr><th>目标平台</th><th>安装包检查</th><th>安装与验证结果</th></tr></thead><tbody>
+<tr><td>Windows x64</td><td>64/64 通过</td><td>未签名 EXE 和分块清单已生成。覆盖安装后沿用原目录，卸载后保留数据。</td></tr>
+<tr><td>macOS ARM64</td><td>63/63 通过</td><td>DMG、更新 ZIP 和分块清单已生成。应用与镜像公证票据有效，Gatekeeper 放行应用。</td></tr>
+<tr><td>macOS Intel x64</td><td>63/63 通过</td><td>与 ARM64 相同的签名、公证、安装和更新附件检查通过。本轮无需续接公证。</td></tr>
+</tbody></table>
+<p><strong>本轮修复。</strong>打包自检先验证公开入口拒绝直接安装，再由宿主装入测试插件。机票预订测试等扩展初始化后再点连接，配对失败时关闭模拟站和浏览器。两台 Mac 使用 Xcode 26.6 构建官方 Computer Use 助手，先独立签名、公证和核对架构，再装入桌面包。构建副本只调整了 <code>lipo</code> 检查的参数顺序，详见<a href="upstream-differences.html#IN2">架构差异</a>。</p>
+<p class="note"><strong>升级演练的边界。</strong>三个平台均在构建机上从 0.7.19 覆盖安装，首次启动沿用 <code>~/.dsh</code> 中的测试数据。要验收 0.8.7 到 0.9.0，还要从上一版实际安装环境完成下载、校验、覆盖安装、重启和再次检查更新。数据副本测试只覆盖其中的数据读取与升级环节。</p>
 <h3 id="publishing"><a class="num" href="#publishing">3.1.4</a> 演练、预发布与正式发布</h3>
 <p>桌面发布工作流 <code>release-desktop.yml</code> 需要手动选择操作。普通代码提交触发的回归检查不会创建桌面 Release。下面三种操作的影响不同。</p>
 <ul>
@@ -531,6 +538,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <li><strong>预发布 <code>build</code>。</strong>使用 <code>VERSION</code> 原值，要求有对应的完整发布说明。检查通过并汇总三平台附件后，若同名版本已存在，流程停止。否则以本次提交为目标创建 GitHub Pre-release，并附上安装包、清单和说明。</li>
 <li><strong>转正式 <code>promote</code>。</strong>当前工作流虽然列出这个选项，但准备阶段会直接拒绝。需要另行明确正式发布方案，不能把演练成功或预发布完成记作正式发布。</li>
 </ul>
+<p><strong>静态下载页。</strong>桌面工作流成功后，仓库会从远端 <code>master</code> 和现有 Release 重新生成 GitHub Pages。<a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52709468041">本次刷新</a>后列表最新仍为 0.8.7，未列出 0.9.0。生产后台部署记录未变。</p>
 <p><strong>发布前还要核对后台。</strong>GitHub 的预发布标记和后台的版本投放状态由两套机制管理。后台按版本号、附件和投放规则选包，不能单靠 GitHub 的预发布标记阻止投放。只供手动验证时，应确保该版本没有处于灰度或全量状态的投放记录。</p>
 <h3 id="rollout"><a class="num" href="#rollout">3.1.5</a> 哪些用户会收到更新</h3>
 <div class="flow"><span>检查更新</span><span>按平台筛选版本</span><span>判断投放范围</span><span>返回更新清单</span><span>下载并校验</span></div>
@@ -556,7 +564,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <h2><span class="num">3.2</span> 与上游的差异</h2>
 <p>升级 DSH 时，先确定新版本已经提供哪些能力，再决定产品还要保留哪些差异。可用官方实现满足的需求优先沿用官方行为，产品专有的账号、模型和组织策略由配置或插件承担。</p>
 <h3 id="review-method"><a class="num" href="#review-method">3.2.1</a> 从需求追踪到实现</h3>
-<table><caption>表 9　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
+<table><caption>表 10　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
 <tr><td>确定能力来源</td><td><a href="upstream-differences.html#native">官方原生能力</a>　核对官方提供、产品启用和实际验证的区别。</td></tr>
 <tr><td>追踪产品需求</td><td><a href="upstream-differences.html#requirements">产品需求库</a>　从需求进入具体实现和验收证据。</td></tr>
 <tr><td>定位适配代码</td><td><a href="upstream-differences.html#appendix-a">改动位置</a>　按构建模块、配置与插件查找来源。</td></tr>
@@ -574,7 +582,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 <section id="weekly">
 <h2><span class="num">3.3</span> 周度迭代会</h2>
 <p>周会记录说明当时做了哪些改动、哪些已经进入安装包、哪些只完成了本地验证。判断当前版本是否可发布，请回到<a href="#verification">3.1.2 验收记录</a>核对目标版本和平台。</p>
-<table class="archive"><caption>表 10　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
+<table class="archive"><caption>表 11　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
 <tr><td>2026-12-28</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-28.html">上周工作与 0.8.7 进度</a><br>区分客户端预发布、后台模型管理上线和仍待打包的日志补传。</td></tr>
 <tr><td>2026-12-21</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-21.html">0.8.7 预发布与本地改动</a><br>核对思考强度、账号功能以及预发布后完成的模型默认值和插件列表调整。</td></tr>
 <tr><td>2026-12-14</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-14.html">0.8.3 至 0.8.6 的迭代</a><br>查看官方底座升级、模型接口切换、分块下载原理与 Windows 实测。</td></tr>
