@@ -197,7 +197,12 @@ jobs:
             dotnet --version
             "/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property displayName || true
           else
-            xcodebuild -version || true
+            # The default Xcode 16.4 on both macOS 15 images rejects the pinned CUA helper's actor isolation.
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+            test -d "$DEVELOPER_DIR"
+            xcodebuild -version
+            xcrun swift --version
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           fi
 
       - name: 准备 · 恢复公证超时的原 App（续接）
