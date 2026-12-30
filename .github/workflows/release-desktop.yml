@@ -1,4 +1,4 @@
-name: 发布 · 桌面应用
+name: 仅演练 · TokensCowork 0.9.0
 
 # 当前桌面版：TokensCowork 跑在官方 DeepSeek Harness 桌面端上。0.7.x 的发布流水线在 release/0.7 分支
 # （同名工作流，`--ref release/0.7` 触发，或在该分支上推 v0.7.* 标签）。
@@ -15,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'rehearse 仅构建演练，build 创建预发布，promote 暂不开放'
+        description: '本分支仅构建演练，不发布'
         required: true
         default: rehearse
         type: choice
-        options: [rehearse, build, promote]
+        options: [rehearse]
       tag:
         description: '请留空，版本取自所选提交的 VERSION 文件'
         required: false
