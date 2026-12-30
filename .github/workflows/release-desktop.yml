@@ -242,8 +242,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          app="$(find .build/official/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts -maxdepth 2 -name 'TokensCowork.app' -type d | head -n 1)"
-          journal="$(ls -t .build/official/apps/desktop/.desktop-build/packaging-runs/*/events.jsonl 2>/dev/null | head -n 1 || true)"
+          artifacts=".build/official/apps/desktop/.desktop-build/targets/${{ matrix.target }}/artifacts"
+          if [[ ! -d "${artifacts}" ]]; then echo "no desktop artifacts to resume (failed before signing)"; exit 0; fi
+          app="$(find "${artifacts}" -maxdepth 2 -name 'TokensCowork.app' -type d | sed -n '1p')"
+          journal="$(node -e '
+            const fs = require("node:fs")
+            const [root, target] = process.argv.slice(1)
+            if (!fs.existsSync(root)) process.exit(0)
+            for (const run of fs.readdirSync(root).sort().reverse()) {
+              const file = root + "/" + run + "/run.json"
+              if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file)).target === target) {
+                console.log(root + "/" + run + "/events.jsonl")
+                break
+              }
+            }
+          ' .build/official/apps/desktop/.desktop-build/packaging-runs "${{ matrix.target }}")"
           if [[ -z "${app}" || -z "${journal}" ]]; then echo "no signed App or packaging journal to save (failed before signing)"; exit 0; fi
           submission="$(node .build/official/apps/desktop/scripts/tokenscowork-notary.mjs journal "${journal}")"
           if [[ -z "${submission}" ]]; then echo "the App was never submitted to Apple; nothing to resume"; exit 0; fi

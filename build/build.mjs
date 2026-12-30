@@ -21,6 +21,7 @@ import { parseArgs } from 'node:util'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { writePackageEnvironment } from './pipeline/package-env.mjs'
+import { prepareMacCuaHelper } from './pipeline/mac-cua-helper.mjs'
 import { verifyStagedBuiltins } from './pipeline/builtin-compatibility.mjs'
 import { verifyPackage } from './pipeline/packaged-verify.mjs'
 import { readProduct, root, stageDir } from './pipeline/paths.mjs'
@@ -179,6 +180,7 @@ async function main() {
       const env = writePackageEnvironment({ product, stage: stageRoot, platform: target.platform })
       const unsigned = values.unsigned || env.signing === 'unsigned'
       try {
+        prepareMacCuaHelper({ stage: stageRoot, target: values.target, unsigned, run })
         run('pnpm', ['run', target.script, '--build-version', version, ...unsigned ? ['--unsigned'] : []],
           { cwd: stageRoot, env: packagingEnvironment(target.platform) })
       } finally {
