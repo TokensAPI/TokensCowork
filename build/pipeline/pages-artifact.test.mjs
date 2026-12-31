@@ -46,5 +46,7 @@ test('Pages deploys only after the gate, reusing the build name even on a deploy
   assert.match(build, /name: \$\{\{ env\.PAGES_ARTIFACT \}\}/)
   assert.match(build, /steps\.upload\.outputs\.artifact_id[\s\S]*node build\/pipeline\/pages-artifact\.mjs/)
   assert.doesNotMatch(build, /pages: write|id-token: write|actions\/deploy-pages/)
+  assert.match(build, /verify:[\s\S]*if: github.event_name == 'workflow_dispatch' && github.ref == 'refs\/heads\/ci\/rehearse-0\.9\.0'[\s\S]*actions\/download-artifact/)
+  assert.match(deploy, /if: github.ref == 'refs\/heads\/master'\r?\n/)
   assert.match(deploy, /needs: build[\s\S]*actions\/deploy-pages[\s\S]*artifact_name: \$\{\{ needs\.build\.outputs\.artifact_name \}\}/)
 })
