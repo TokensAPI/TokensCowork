@@ -5,8 +5,7 @@
   },
   "exempt": {
     "contracts": {
-      "dsh-tokensapi-ui": "品牌 / 主题插件，无 agent 会话；只注册 slots、样式与 RPC 通道，由插件仓库自己的用例与网页冒烟（品牌、技能通道）验收",
-      "tokens-loop-guard": "工具调用护栏没有 check:host 脚本，功能回归运行插件的 Vitest 单测。"
+      "dsh-tokensapi-ui": "品牌 / 主题插件，无 agent 会话；只注册 slots、样式与 RPC 通道，由插件仓库自己的用例与网页冒烟（品牌、技能通道）验收"
     },
     "cases": {}
   },

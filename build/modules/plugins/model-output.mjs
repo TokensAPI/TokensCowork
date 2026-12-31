@@ -1,6 +1,6 @@
 import { replaceOnce, requireOnce } from '../../pipeline/anchors.mjs'
 
-// Read both defaults from pinned sources so bootstrap and refresh agree.
+// Read both capacity defaults from pinned sources.
 function capacityConstant(source, key) {
   const prefix = 'export const ' + key + ' = '
   requireOnce(source, prefix, 'model capacities')
@@ -77,14 +77,20 @@ export const TOKENSAPI_DEFAULT_CONTEXT_WINDOW = ${fallbackWindow}
     `    ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
     ...(model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens }),`)
 
-  bootstrap = replaceOnce(bootstrap.replaceAll('\r\n', '\n'),
-    `        # A model TokensAPI does not size (no context_length, no known capacity)
-        # gets 262144, never a larger model's window (T0133).
-        defaultContextWindow: 262144
-        # DSH 0.2.2+ sizes unlisted models at 128K output; TokensAPI caps at 32K.
-        defaultMaxTokens: 32768
-`, `        defaultContextWindow: ${Number(fallbackWindow.replaceAll('_', ''))}
-`)
-  bootstrap = replaceOnce(bootstrap, '            contextWindow: 262144\n            maxTokens: 32768\n', '')
-  return { host, bootstrap }
+  return { host, bootstrap: modelBootstrap(bootstrap) }
+}
+
+export function modelBootstrap(bootstrap) {
+  // An empty static provider is invalid in llm-pi-ai. Let the manager write
+  // both the provider and agent selection together after restoring or fetching.
+  bootstrap = bootstrap.replaceAll('\r\n', '\n')
+  const start = '- id: llm-pi-ai\n'
+  const end = '- insert:\n'
+  requireOnce(bootstrap, start)
+  requireOnce(bootstrap, end)
+  const preset = bootstrap.slice(bootstrap.indexOf(start), bootstrap.indexOf(end))
+  requireOnce(preset, '- id: agent-default-model\n')
+  const ui = '- id: ui-settings-models\n'
+  requireOnce(bootstrap, ui)
+  return replaceOnce(bootstrap, preset, '').slice(bootstrap.indexOf(ui))
 }

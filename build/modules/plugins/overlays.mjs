@@ -166,7 +166,7 @@ export default [
     id: 'plugins.import',
     phase: 'prepare',
     upstream: ['product', 'plugin:dsh-tokensapi-ui', 'plugin:tokens-login', 'plugin:tokens-model-manager', 'plugin:tokens-dsh-web-search',
-      'plugin:tokens-loop-guard', 'plugin:tokens-session-log'],
+      'plugin:tokens-session-log'],
     kind: 'customization',
     run: async ({ product, stage }) => {
       for (const plugin of builtinPlugins(product)) {
@@ -190,7 +190,7 @@ export default [
       const { host, client } = routeModelRequests(files)
       return { ...modelOutputLimits(host, files.bootstrap, files.adapter), client, login: syncLoginKey(files.login) }
     },
-    why: '模型目录、对话、视觉和探测共用所选地址的自定义 Key，清空后跟随登录 Key。刷新时按模型读取容量，缺省上下文为 262,144，输出沿用 DSH 默认值。',
+    why: '模型目录、对话、视觉和探测共用所选地址的自定义 Key，清空后跟随登录 Key。保留用户手选，否则依次采用后台默认值、排序后的首个可用模型。刷新时按模型读取容量，缺省上下文为 262,144，输出沿用 DSH 默认值。',
     retireWhen: '模型插件原生支持独立切换模型接口且同步目录、探测、视觉和主线路后移除。复查启动同步、跨地址隔离、清空恢复、失败回退和登录状态。',
   },
   {

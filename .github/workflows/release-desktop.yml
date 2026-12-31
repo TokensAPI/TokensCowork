@@ -1,10 +1,12 @@
-name: 仅演练 · TokensCowork 0.9.0
+name: 发布 · 桌面应用
 
 # 当前桌面版：TokensCowork 跑在官方 DeepSeek Harness 桌面端上。0.7.x 的发布流水线在 release/0.7 分支
 # （同名工作流，`--ref release/0.7` 触发，或在该分支上推 v0.7.* 标签）。
 # rehearse：出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，Windows 上演练
 # 「装 0.8.7 → 候选版覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按桌面版附件约定组装
 # 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
+# build：发桌面预发布（GitHub Pre-release，后台「版本发布」默认草稿）；promote 仍拒绝，
+# 转正式版要用户点头后再开放。
 # macOS 公证续接（IN3）：每次 notarytool wait 有上限（notary_wait_timeout，默认 40m），超时或取消时 macOS 作业上传
 # notary-recovery-<target>（已签名 App + App 提交编号）；用同一提交再跑一次并填 notary_resume_run=<原运行 ID>，
 # 就恢复那个 App、等原提交、钉票，DMG 与更新清单照常重新生成并公证，构建号沿用原运行。
@@ -13,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: '本分支仅构建演练，不发布'
+        description: 'rehearse 仅构建演练，build 创建预发布，promote 暂不开放'
         required: true
         default: rehearse
         type: choice
-        options: [rehearse]
+        options: [rehearse, build, promote]
       tag:
         description: '请留空，版本取自所选提交的 VERSION 文件'
         required: false
@@ -52,12 +54,12 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
-      - name: 检查 · 仅允许演练
+      - name: 检查 · 允许演练与预发布
         shell: bash
         run: |
-          # 仅演练。
-          if [[ "${{ inputs.operation }}" != "rehearse" ]]; then
-            echo "Only rehearse is allowed." >&2
+          # 当前只允许演练和预发布。
+          if [[ "${{ inputs.operation }}" == "promote" ]]; then
+            echo "Stable promotion is disabled. Choose rehearse or build." >&2
             exit 1
           fi
 
@@ -83,9 +85,7 @@ jobs:
           set -euo pipefail
           bash scripts/set-version.sh --check
           version="$(cat VERSION | tr -d '\r\n')"
-          if [[ "${{ inputs.operation }}" == "rehearse" ]]; then
-            node scripts/validate-release-notes.mjs --version "${version}" --file "docs/releases/v${version}.md" --format full
-          fi
+          node scripts/validate-release-notes.mjs --version "${version}" --file "docs/releases/v${version}.md" --format full
           node --test --test-concurrency=1 "build/**/*.test.mjs"
           # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
           node build/build.mjs doctor
@@ -501,12 +501,12 @@ jobs:
           retention-days: 7
 
   release:
-    name: 桌面附件 · 仅核对
+    name: 桌面附件 · 演练仅核对，build 发预发布
     needs: [metadata, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: 准备 · 获取源码（含 0.7.x 更新插件，用来核对旧名安装包）
         uses: actions/checkout@v7
@@ -553,6 +553,27 @@ jobs:
             release-assets/*.yml
             release-assets/*-SHA256SUMS.txt
           retention-days: 14
+
+      - name: 发布 · 创建预发布（只在 build）
+        if: inputs.operation == 'build'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${GH_TOKEN:-}"
+          tag="${{ needs.metadata.outputs.tag }}"
+          notes="docs/releases/${tag}.md"
+          # Capture only checksummed downloads before generating the release body.
+          assets=(release-assets/*)
+          release_notes="release-assets/release-notes.md"
+          node scripts/generate-plugin-manifest.mjs --release-notes "${notes}" > "${release_notes}"
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "GitHub Release ${tag} already exists" >&2; exit 1
+          fi
+          # build 仅创建 GitHub 预发布。
+          gh release create "${tag}" "${assets[@]}" --repo "${GITHUB_REPOSITORY}" --prerelease \
+            --target "${GITHUB_SHA}" --title "TokensCowork ${tag}" --notes-file "${release_notes}"
 
   summary:
     name: 报告 · 演练结果

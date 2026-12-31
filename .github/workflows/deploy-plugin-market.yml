@@ -29,11 +29,30 @@ jobs:
   test:
     name: 检查 · 市场服务与部署脚本
     runs-on: ubuntu-24.04
+    outputs:
+      allow_auto_deploy: ${{ steps.scope.outputs.allow_auto_deploy }}
     steps:
       - name: 准备 · 获取源码
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: 检查 · 桌面版本变更只跑测试
+        id: scope
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the entire push, not just its last commit. Unknown bases fail closed.
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$BEFORE" --jq '.sha' || true)"
+          current="$(git rev-parse HEAD:VERSION)"
+          if [[ -n "$previous" && "$previous" == "$current" ]]; then
+            echo "allow_auto_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "桌面版本已变化或无法确认旧版本，仅运行检查。如需部署后台，请在 master 手动运行本工作流。" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: 准备 · 配置 Node.js
         uses: actions/setup-node@v7
         with:
@@ -90,7 +109,9 @@ jobs:
   deploy:
     name: 部署 · 市场服务
     needs: test
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' || needs.test.outputs.allow_auto_deploy == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
