@@ -165,7 +165,7 @@ body{font-size:10.5pt}header,nav,footer{display:none!important}.page{display:blo
 main details summary{cursor:pointer;text-decoration:underline;text-underline-offset:4px;color:var(--fg)}
 main details{margin-top:8px}
 #acceptance .jump{display:flex;gap:6px 20px;flex-wrap:wrap;margin:10px 0;font-size:15px}
-#acceptance .compare{table-layout:fixed;font-size:14px;line-height:1.7}
+main .compare{table-layout:fixed;font-size:14px;line-height:1.7}
 .compare :is(th,td){padding:10px 11px}
 .compare th:first-child{width:21%}
 .compare th:nth-child(2){width:20%}
@@ -173,15 +173,15 @@ main details{margin-top:8px}
 .compare small{display:block;color:var(--muted);font-size:13px;font-weight:400;line-height:1.55;margin-top:5px}
 .compare strong{font-weight:650}
 @media screen and (max-width:900px){
-  #acceptance .compare,#acceptance .compare :is(caption,tbody,tr,td){display:block;width:100%}
+  main .compare,main .compare :is(caption,tbody,tr,td){display:block;width:100%}
   .compare thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
   .compare tr{border-top:1px solid var(--border);padding:10px 0}
   .compare td{border:none;padding:4px 0}
-  #acceptance .compare td:first-child{font-size:16px}
-  #acceptance .compare td:not(:first-child){display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px}
+  main .compare td:first-child{font-size:16px}
+  main .compare td:not(:first-child){display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px}
   .compare td:not(:first-child)::before{content:attr(data-label);font-size:13px;color:var(--muted)}
 }
-@media print{#acceptance .compare{font-size:9pt} .compare :is(td,th){padding:5px}}
+@media print{main .compare{font-size:9pt} .compare :is(td,th){padding:5px}}
 </style>
 <noscript><style>
 #menu,.controls{display:none!important}
@@ -211,6 +211,7 @@ main details{margin-top:8px}
 <a href="#system"><span class="num">1.2</span> 系统技术架构</a>
 <a href="#flows"><span class="num">1.3</span> 核心业务流程</a>
 <a href="#acceptance"><span class="num">1.4</span> 官方功能与产品差异</a>
+<a href="#plugin-directory"><span class="num">1.5</span> 插件目录</a>
 <b>二、功能与服务</b>
 <a href="#models"><span class="num">2.1</span> 登录与模型管理</a>
 <a href="#data"><span class="num">2.2</span> 会话、附件与检索</a>
@@ -228,7 +229,7 @@ main details{margin-top:8px}
 <div class="crumb"><span>一、系统与业务</span>TokensCowork 0.9.0 · 开发版　/　DSH 0.4.0-rc.1　/　2026-12-30</div>
 <h1><span class="num">1.1</span> 项目总览</h1>
 <p class="lead">TokensCowork 是一款桌面智能体应用。用户在工作区里提出目标，助手结合会话历史和用户提供的资料回答问题，也可以在授权范围内读取文件、修改内容或执行命令。用户可以检查结果、继续追问，或把重复工作安排为定时任务。</p>
-<div class="ref"><a href="#walk">覆盖与调整</a><a href="#walk-list">产品新增</a><a href="#walk-hidden">隐藏或关闭</a><a href="#walk-scope">沿用官方</a></div>
+<div class="ref"><a href="#walk">覆盖与调整</a><a href="#walk-list">产品新增</a><a href="#walk-hidden">隐藏或关闭</a><a href="#walk-scope">沿用官方</a><a href="#plugin-directory">插件目录</a></div>
 <h3 id="project-scope"><a class="num" href="#project-scope">1.1.1</a> 用户如何组织工作</h3>
 <p>用户以工作区管理项目，以会话跟进一项工作。一次会话可以跨越多轮对话和多次应用启动。用户决定哪些资料可供使用、哪些操作可以执行，以及什么样的结果算完成。</p>
 <ul>
@@ -269,7 +270,7 @@ main details{margin-top:8px}
 <table class="matrix"><caption>表 1　各层的职责与实现位置</caption><thead><tr><th>层次</th><th>承担的职责</th><th>实现位置</th></tr></thead><tbody>
 <tr><td>DSH 官方桌面</td><td>窗口、工作区、会话、智能体执行、工具审批、上下文压缩与定时调度。</td><td><code>deepseek-harness/</code> 中的桌面应用、宿主和运行时包。</td></tr>
 <tr><td>产品装配</td><td>固定官方版本，配置品牌、预设和功能入口，把随包组件加入桌面发行物。</td><td><code>product.json</code> 与 <code>build/modules/</code>。构建时在副本中应用，保留官方源码。</td></tr>
-<tr><td>产品扩展</td><td>提供界面主题、TokensAPI 登录、模型管理、联网搜索、循环护栏和组织日志。市场负责扩展的发现和安装。</td><td>六个随包插件来自 <code>plugins/</code>，市场客户端位于 <code>packages/dsh-market/</code>。</td></tr>
+<tr><td>产品扩展</td><td>提供界面主题、TokensAPI 登录、模型管理、联网搜索和组织日志。市场负责扩展的发现和安装。</td><td>五个随包插件来自 <code>plugins/</code>，市场客户端位于 <code>packages/dsh-market/</code>。</td></tr>
 <tr><td>管理与分发</td><td>维护组织策略、插件授权、版本投放和日志归档。私有 Registry 供应插件包。</td><td><code>market/server/</code> 内的 Vue 管理界面、Node.js 服务和 SQLite 业务数据。</td></tr>
 </tbody></table>
 <h3 id="startup"><a class="num" href="#startup">1.2.3</a> 启动与工作环境恢复</h3>
@@ -330,8 +331,7 @@ main details{margin-top:8px}
 <tr><td><a href="upstream-differences.html#T1">联网搜索</a><small>会话 → 搜索、抓取</small></td><td data-label="DSH 官方"><span>使用 DeepSeek 搜索服务。</span></td><td data-label="本版"><span>改用<a href="upstream-differences.html#PL4">多引擎搜索</a>，免额外搜索 Key，失败切换引擎，减少单一来源中断。</span></td><td data-label="当前状态"><span>搜索已有实测。能否抓取正文取决于当前预设。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UI3">界面品牌</a><small>首页、侧栏、设置、关于</small></td><td data-label="DSH 官方"><span>官方名称、鲸鱼标志和上游版本。</span></td><td data-label="本版"><span>统一<a href="upstream-differences.html#UI2">图标</a>、应用名称和产品版本，避免误认安装包或内核版本。</span></td><td data-label="当前状态"><span>Windows 三处均显示 <strong>0.9.0</strong>，图标已随包核对。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UI1">助手身份</a><small>新会话 → 模式</small></td><td data-label="DSH 官方"><span>预设中使用官方身份和「深度求索中」。</span></td><td data-label="本版"><span><strong>5 种</strong>预设统一为 TokensCowork，<a href="upstream-differences.html#UI4">运行提示</a>改为「正在思考中」，保留各预设工具范围。</span></td><td data-label="当前状态"><span>提示词组装已验证，模型自由回答未逐一实测。</span></td></tr>
-<tr><td><a href="upstream-differences.html#UI7">远程连接</a><small>设置 → 远程连接</small></td><td data-label="DSH 官方"><span>网页提供，桌面默认隐藏。</span></td><td data-label="本版"><span>桌面默认显示配对入口，方便连接其他设备。仍需鉴权，默认只监听本机。</span></td><td data-label="当前状态"><span>Windows 配对面板可打开，跨设备连接待实测。</span></td></tr>
-<tr><td><a href="upstream-differences.html#P2">插件管理</a><small>侧栏 → 插件</small></td><td data-label="DSH 官方"><span>官方管理页提供<a href="upstream-differences.html#native-rows-plugin-manager">双栏设置</a>，默认进入已安装。</span></td><td data-label="本版"><span>默认进入<a href="upstream-differences.html#P10">发现</a>，将<a href="upstream-differences.html#P16">已安装</a>与内置设置分开，避免把随包组件当作可卸载插件。</span></td><td data-label="当前状态"><span>市场已过滤 <strong>7 个</strong>内置组件，仍可打开内置插件设置。</span></td></tr>
+<tr><td><a href="upstream-differences.html#P2">插件管理</a><small>侧栏 → 插件</small></td><td data-label="DSH 官方"><span>官方管理页提供<a href="upstream-differences.html#native-rows-plugin-manager">双栏设置</a>，默认进入已安装。</span></td><td data-label="本版"><span>默认进入<a href="upstream-differences.html#P10">发现</a>，将<a href="upstream-differences.html#P16">已安装</a>与内置设置分开，避免把随包组件当作可卸载插件。</span></td><td data-label="当前状态"><span>市场隐藏随包内置组件，仍可打开内置插件设置。</span></td></tr>
 <tr><td><a href="upstream-differences.html#P4">插件安装和更新</a><small>插件详情、已安装</small></td><td data-label="DSH 官方"><span>主要从公开源安装和查询版本。</span></td><td data-label="本版"><span>使用私有仓库和后台授权版本。<a href="upstream-differences.html#P5">检查更新</a>只查候选插件，避免无效请求。</span></td><td data-label="当前状态"><span>无候选时 <strong>0 次</strong>，打开时最多 <strong>1 次</strong>，失败可重试。</span></td></tr>
 <tr><td><a href="upstream-differences.html#P11">市场加载</a><small>插件 → 发现</small></td><td data-label="DSH 官方"><span>目录过期时可等待 <strong>30 秒</strong>，旧安装下载预算 <strong>60 秒</strong>。</span></td><td data-label="本版"><span>先显示缓存，目录请求 <strong>8 秒</strong>，来源清单缓存 <strong>24 小时</strong>。<a href="upstream-differences.html#P9">慢网安装</a>预算 <strong>10 分钟</strong>。</span></td><td data-label="当前状态"><span><a href="upstream-differences.html#P12">代理图标</a>、缓存和超时有用例。预算不代表实测耗时。</span></td></tr>
 <tr><td><a href="upstream-differences.html#P17">语音输入</a><small>内置插件设置 → 语音输入</small></td><td data-label="DSH 官方"><span>可使用本地或云端识别。</span></td><td data-label="本版"><span>仅开放本地 SenseVoice，录音留在设备上。识别文字经用户发送后才进入对话。</span></td><td data-label="当前状态"><span>已核对组件。首次需下载模型并授权麦克风，实录待验证。</span></td></tr>
@@ -339,19 +339,18 @@ main details{margin-top:8px}
 <tr><td><a href="upstream-differences.html#S4">历史聊天导入</a><small>设置 → 导入历史聊天</small></td><td data-label="DSH 官方"><span>支持在线账号和文件导入。</span></td><td data-label="本版"><span>只保留 ZIP 文件导入，用户可自行选择迁入的记录，无需绑定官方账号。</span></td><td data-label="当前状态"><span>副本已验证导入、重开、取消与错误处理。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UI10">个性化界面</a><small>对话 → 创建界面提议</small></td><td data-label="DSH 官方"><span>推荐组件、连接器或创建界面。</span></td><td data-label="本版"><span>仅保留用户确认后创建界面的路径，减少与组织插件来源的冲突。</span></td><td data-label="当前状态"><span>模拟模型已验证创建、取消、恢复和移除。</span></td></tr>
 <tr><td><a href="upstream-differences.html#S3">日志上传</a><small>组织服务 → 会话日志</small></td><td data-label="DSH 官方"><span>由官方日志服务接收。</span></td><td data-label="本版"><span>改用<a href="upstream-differences.html#PL6">产品日志插件</a>。仅符合条件的组织账号上传至自有后台，个人账号不上传。</span></td><td data-label="当前状态"><span>生产只读检查确认非组织账号被拒绝。<strong>组织入库待验证</strong>。</span></td></tr>
-<tr><td><a href="upstream-differences.html#UP1">应用更新</a><small>菜单、侧栏和托盘</small></td><td data-label="DSH 官方"><span>按官方更新源和通道取包。</span></td><td data-label="本版"><span>使用自己的发布附件和投放策略，下载前显示<a href="upstream-differences.html#UP3">中英文说明</a>，适配<a href="upstream-differences.html#UP4">更新角标</a>。</span></td><td data-label="当前状态"><span>三平台本地源升级通过。<strong>重启后旧角标是否消失待确认</strong>。</span></td></tr>
+<tr><td><a href="upstream-differences.html#UP1">应用更新</a><small>菜单、侧栏和托盘</small></td><td data-label="DSH 官方"><span>按官方更新源和通道取包。</span></td><td data-label="本版"><span>使用自己的发布附件和投放策略，下载前显示<a href="upstream-differences.html#UP3">中英文说明</a>，适配<a href="upstream-differences.html#UP4">更新角标</a>。</span></td><td data-label="当前状态"><span>第 105 次演练三平台本地源升级通过。<strong>重启后旧角标是否消失待确认</strong>。</span></td></tr>
 <tr><td><a href="upstream-differences.html#IN1">安装与卸载</a><small>Windows 安装程序、系统应用列表</small></td><td data-label="DSH 官方"><span>官方安装标识与卸载规则。</span></td><td data-label="本版"><span>沿用产品安装标识，覆盖安装和卸载均保留个人数据。<a href="upstream-differences.html#IN6">独立协议</a>避免抢占官方链接。</span></td><td data-label="当前状态"><span>安装、单一登记和卸载保留数据已在测试环境验证。</span></td></tr>
 </tbody></table>
 <p class="note"><strong>同名模型也要看线路。</strong>官方 DeepSeek 专用线路的内置 Flash 窗口为 1,048,576，专用线路默认输出为 256,000。通过 TokensAPI 选择同名模型不会切换到这条线路。<a href="#context">查看配置来源和压缩计算</a>。</p>
 <h3 id="walk-list"><a class="num" href="#walk-list">1.4.2</a> TokensCowork 新增的功能</h3>
-<p>账号和组织规则由后台配置。业务插件按授权选装，市场中能安装、宿主能加载、真实业务能完成是三个不同的状态。</p>
-<table class="compare"><caption>表 4　组织管理、业务插件与工程支持</caption><thead><tr><th scope="col">功能与位置</th><th scope="col">DSH 官方</th><th scope="col">TokensCowork 0.9.0</th><th scope="col">当前状态</th></tr></thead><tbody>
-<tr><td><a href="upstream-differences.html#M2">模型默认值与排序</a><small>后台 → 模型管理</small></td><td data-label="DSH 官方"><span>由官方模型配置决定。</span></td><td data-label="本版"><span>全局或组织可设默认值和权重。手选优先，未配置先找 <strong>deepseek-v4.1-flash</strong>，再取首个可用模型。</span></td><td data-label="当前状态"><span>已验证新会话、手选保留和恢复跟随。排序第一不等于默认。</span></td></tr>
+<p>这里列出应用和后台新增的能力。随包插件及市场选装插件见<a href="#plugin-directory">1.5 插件目录</a>。</p>
+<table class="compare"><caption>表 4　模型策略、组织管理与工程支持</caption><thead><tr><th scope="col">功能与位置</th><th scope="col">DSH 官方</th><th scope="col">TokensCowork 0.9.0</th><th scope="col">当前状态</th></tr></thead><tbody>
+<tr><td><a href="upstream-differences.html#M2">模型默认值与排序</a><small>后台 → 模型管理</small></td><td data-label="DSH 官方"><span>基础配置为 <strong>deepseek-flash</strong>，已保存的选择优先。</span></td><td data-label="本版"><span><strong>用户手选 → 后台默认 → 排序后的首个可用对话模型。</strong>只选可用模型，客户端不指定型号。</span></td><td data-label="当前状态"><span>未手选时持续跟随，手选后可在设置恢复跟随。<a href="#model-policy">查看旧配置规则</a>。</span></td></tr>
 <tr><td><a href="upstream-differences.html#M1">接口与独立密钥</a><small>设置 → 模型 → 接口地址</small></td><td data-label="DSH 官方"><span>官方账号与模型服务配套。</span></td><td data-label="本版"><span>按地址保存自定义 Key，避免串用。启动同步账号 Key，不覆盖手填值，清空恢复默认。</span></td><td data-label="当前状态"><span>列表、对话、识图和能力检测跟随接口，切回原地址恢复原配置。</span></td></tr>
 <tr><td><a href="upstream-differences.html#M3">动态换模</a><small>输入框 → 模型菜单</small></td><td data-label="DSH 官方"><span>已保存的选择可能失效。</span></td><td data-label="本版"><span>目录刷新后<a href="upstream-differences.html#M4">下线回退</a>，<a href="upstream-differences.html#M11">即时切换</a>时同步请求线路，避免混用新旧配置。</span></td><td data-label="当前状态"><span>支持不重启切换。auto 按普通模型发送，路由由服务端决定。</span></td></tr>
 <tr><td><a href="upstream-differences.html#M8">请求追踪</a><small>模型服务 → 请求头</small></td><td data-label="DSH 官方"><span>模型请求不带产品会话编号。</span></td><td data-label="本版"><span>添加 X-Session-Id，便于把一次故障对应到具体会话。</span></td><td data-label="当前状态"><span>宿主抽查的 <strong>10 次</strong>请求均带编号。</span></td></tr>
 <tr><td><a href="upstream-differences.html#M7">无效摘要保护</a><small>长会话 → 自动压缩</small></td><td data-label="DSH 官方"><span>拒绝失败、空白或截断的摘要。</span></td><td data-label="本版"><span>额外检查 <strong>400 字以内</strong>的简短确认或拒答，避免误替换历史。</span></td><td data-label="当前状态"><span>专项测试通过。正常短摘要仍允许使用。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL5">循环保护</a><small>工具轨迹、回答输出</small></td><td data-label="DSH 官方"><span>重复调用以提醒为主。</span></td><td data-label="本版"><span>限制重复消耗。<a href="upstream-differences.html#T3">工具调用</a>第 <strong>3、5 次</strong>提醒，第 <strong>8 次</strong>起阻断。另拦截<a href="upstream-differences.html#T4">重复文字</a>。</span></td><td data-label="当前状态"><span>次数来自宿主重复调用样例，文字截断有插件用例。</span></td></tr>
 <tr><td><a href="upstream-differences.html#T2">系统代理</a><small>系统网络设置</small></td><td data-label="DSH 官方"><span>原有代理配置无法覆盖全部系统代理场景。</span></td><td data-label="本版"><span>补充系统代理和 PAC，减少模型、搜索、市场走不同网络的问题。</span></td><td data-label="当前状态"><span>自动化测试通过，真实代理环境待核对。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UI8">组织主题</a><small>设置 → 外观、侧栏</small></td><td data-label="DSH 官方"><span>使用默认界面。</span></td><td data-label="本版"><span><a href="upstream-differences.html#PL1">界面插件</a>按账号 Key 所属组织应用主题，也可手动选择。</span></td><td data-label="当前状态"><span>模拟组织切换已验证。主题影响入口和外观。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UI9">独立技能库</a><small>粒刻主题 → 顶部</small></td><td data-label="DSH 官方"><span>官方提供 / 技能调用和引用。</span></td><td data-label="本版"><span>由 UI 插件按主题提供浏览入口，避免在其他主题重复出现。</span></td><td data-label="当前状态"><span>粒刻显示，默认、UNIFIFI、润洲不显示。四种主题均保留 / 调用。</span></td></tr>
@@ -364,12 +363,7 @@ main details{margin-top:8px}
 <tr><td><a href="#compatibility">插件兼容管理</a><small>构建流程 → 插件回归</small></td><td data-label="DSH 官方"><span>按插件声明预检。</span></td><td data-label="本版"><span>对未覆盖的固定组合补做真实宿主测试，减少纯声明升级。<a href="upstream-differences.html#IN9">内置版本</a>以固定版本装配，保留较新用户版本。</span></td><td data-label="当前状态"><span>按版本组合生效，不能推定后续版本自动兼容。</span></td></tr>
 <tr><td><a href="upstream-differences.html#IN10">启动与断线恢复</a><small>启动窗口、模型设置</small></td><td data-label="DSH 官方"><span>启动时读取完整插件展示信息。</span></td><td data-label="本版"><span>延后加载非必要信息，限制本机重试，防止连接抖动清空模型状态。</span></td><td data-label="当前状态"><span>模拟断线后已恢复。开发版曾白屏，重启恢复，<a href="#verification">原因未定</a>。</span></td></tr>
 <tr><td><a href="upstream-differences.html#UP1">终端断开保护</a><small>桌面主进程 → 标准输出</small></td><td data-label="DSH 官方"><span>终端退出后写日志可能触发断管错误。</span></td><td data-label="本版"><span>只处理标准输出和错误流的 EPIPE，避免后台检查更新时弹窗。</span></td><td data-label="当前状态"><span>打包版主进程已接入，其他管道错误仍正常报告。</span></td></tr>
-<tr><td><a href="upstream-differences.html#IN2">打包与公证</a><small>Actions → 桌面构建</small></td><td data-label="DSH 官方"><span>公证在一次构建中等待完成。</span></td><td data-label="本版"><span>固定 <strong>3 个</strong>平台目标，核对各自依赖。<a href="upstream-differences.html#IN3">macOS 公证</a>超时后接续原提交，避免重复打包。</span></td><td data-label="当前状态"><span>三平台构建通过。公证续接仅 ARM64 有实测，<strong>Intel 待验证</strong>。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL8">连接中心</a><small>插件 → 连接中心</small></td><td data-label="DSH 官方"><span>上游提供 IM 基础能力。</span></td><td data-label="本版"><span>统一管理消息通道与授权，兼容旧插件读取会话历史的入口。</span></td><td data-label="当前状态"><span>2.11.1 已做宿主验证，真实通道要单独授权。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL9">会议录音转写</a><small>插件 → 会议录音转写</small></td><td data-label="DSH 官方"><span>本地语音输入面向短句。</span></td><td data-label="本版"><span>将录音交给服务端转为分说话人的全文，用于整理会议。</span></td><td data-label="当前状态"><span>有 <strong>20 秒</strong>短音频成功记录，长音频断连尚未确认解决。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL11">润洲报告</a><small>授权后 → 润洲报告</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="本版"><span>围绕模板生成、编辑、云端表格与导出完成报告。</span></td><td data-label="当前状态"><span>0.3.64 隔离测试 <strong>295 项</strong>通过。<strong>业务账号联调待验证</strong>。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL10">机票辅助出票</a><small>插件 → 机票辅助出票</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="本版"><span>辅助填写航司网页，验证与付款留给用户。</span></td><td data-label="当前状态"><span>已安装并校验订单。<strong>航司网页流程待验证</strong>。</span></td></tr>
-<tr><td><a href="upstream-differences.html#PL12">媒体生成与图像编辑</a><small>插件 → 发现</small></td><td data-label="DSH 官方"><span>无这两项产品插件。</span></td><td data-label="本版"><span>分别负责生成新素材与编辑已有图片，按需安装。</span></td><td data-label="当前状态"><span>媒体生成 0.3.16、智能图像编辑 0.1.21 已验证加载与功能。实际使用取决于授权。</span></td></tr>
+<tr><td><a href="upstream-differences.html#IN2">打包与公证</a><small>Actions → 桌面构建</small></td><td data-label="DSH 官方"><span>公证在一次构建中等待完成。</span></td><td data-label="本版"><span>固定 <strong>3 个</strong>平台目标，核对各自依赖。<a href="upstream-differences.html#IN3">macOS 公证</a>超时后接续原提交，避免重复打包。</span></td><td data-label="当前状态"><span>第 105 次演练三平台构建通过。公证续接仅 ARM64 有实测，<strong>Intel 待验证</strong>。</span></td></tr>
 </tbody></table>
 
 <h3 id="walk-hidden"><a class="num" href="#walk-hidden">1.4.3</a> 隐藏或关闭的官方功能</h3>
@@ -388,6 +382,8 @@ main details{margin-top:8px}
 <h3 id="walk-scope"><a class="num" href="#walk-scope">1.4.4</a> 沿用的官方能力</h3>
 <p>会话执行、工具权限和压缩时机仍由官方内核决定。产品只在列出的入口、配置或兼容性问题上做调整。</p>
 <table class="compare"><caption>表 6　由 DSH 负责的核心流程与适配边界</caption><thead><tr><th scope="col">功能与位置</th><th scope="col">DSH 官方</th><th scope="col">TokensCowork 0.9.0</th><th scope="col">当前状态</th></tr></thead><tbody>
+<tr><td><a href="upstream-differences.html#UI7">远程连接</a><small>网页设置 → 远程连接</small></td><td data-label="DSH 官方"><span>网页提供配对入口，桌面端默认隐藏。</span></td><td data-label="本版"><span>桌面端跳过配对设置和状态轮询。网页配对仍需鉴权。</span></td><td data-label="当前状态"><span>已核对注册条件。桌面宿主默认仅监听本机。</span></td></tr>
+<tr><td><a href="upstream-differences.html#T3">重复调用提醒</a><small>对话 → 工具轨迹</small></td><td data-label="DSH 官方"><span>同一工具、相同参数连续调用时，第 <strong>3、5、8 次</strong>提醒模型。</span></td><td data-label="本版"><span>保留真实工具结果，不阻断调用，也不额外<a href="upstream-differences.html#T4">截断回答</a>。</span></td><td data-label="当前状态"><span>已移除<a href="upstream-differences.html#PL5">额外护栏插件</a>。<a href="#tool-controls">查看触发条件</a>。</span></td></tr>
 <tr><td><a href="upstream-differences.html#native-rows-workspace">对话和工作区</a><small>左侧工作区、输入框</small></td><td data-label="DSH 官方"><span>会话支持多目录、消息编辑、引用和文件操作。</span></td><td data-label="本版"><span>保留原生上下文和目录边界，避免另建会话体系。</span></td><td data-label="当前状态"><span>支持<a href="upstream-differences.html#native-rows-ui-conversation">消息引用</a>、文件预览和查找。权限由当前工作区决定。</span></td></tr>
 <tr><td><a href="upstream-differences.html#native-rows-goal">推理和工具调用</a><small>模式菜单、执行轨迹</small></td><td data-label="DSH 官方"><span>模型按预设调用工具，结果返回同一轮继续推理。</span></td><td data-label="本版"><span>沿用官方计划、澄清、工具注册和停止逻辑，保持原有权限边界。</span></td><td data-label="当前状态"><span><a href="upstream-differences.html#native-rows-agent">预设</a>决定可用工具，聊天模式不提供全部执行能力。</span></td></tr>
 <tr><td><a href="upstream-differences.html#native-rows-auxiliary-model">辅助模型与子智能体</a><small>设置 → 模型、团队协作</small></td><td data-label="DSH 官方"><span>标题、翻译、时间线、自动审查 <strong>4 类</strong>任务可单独选模。</span></td><td data-label="本版"><span>保留<a href="upstream-differences.html#native-rows-subagent">团队协作</a>。未单设辅助模型时四类任务跟随主模型，避免走已关闭的默认线路。</span></td><td data-label="当前状态"><span>本机 <strong>12 次</strong>路由检查符合预期。真实计费归属未核对。</span></td></tr>
@@ -410,6 +406,32 @@ main details{margin-top:8px}
 <p class="note"><strong>本版暂缓</strong>　<a href="upstream-differences.html#IN4">Microsoft Store 安装包</a>和<a href="upstream-differences.html#IN7">早期客户端跨代升级</a>。已完成的应用内升级演练从 0.8.7 开始。</p>
 </section>
 
+<section id="plugin-directory">
+<h2><span class="num">1.5</span> 插件目录</h2>
+<p>随应用提供的插件负责基础能力。市场插件需要单独安装，能否看到和使用取决于账号授权及投放范围。<a href="#market">查看插件市场与组织授权</a>。</p>
+<h3 id="included-plugins"><a class="num" href="#included-plugins">1.5.1</a> 随应用提供的插件</h3>
+<p>五个插件随安装包提供。进入「插件 → 已安装 → 内置插件设置」可查看开放的设置，必需组件不提供卸载入口。</p>
+<ul>
+<li><a href="upstream-differences.html#PL1">产品界面</a>　管理品牌、组织主题和技能库入口。</li>
+<li><a href="upstream-differences.html#PL2">账号登录</a>　接入 TokensAPI 登录和账号密钥。</li>
+<li><a href="upstream-differences.html#PL3">模型管理</a>　读取可见模型、后台默认值和用户选择。<a href="#model-policy">查看选择顺序</a>。</li>
+<li><a href="upstream-differences.html#PL4">联网搜索</a>　提供多引擎搜索和失败回退。</li>
+<li><a href="upstream-differences.html#PL6">会话日志</a>　按账号和组织规则上传记录、补传缺失事件。</li>
+</ul>
+<p>另有<a href="upstream-differences.html#PL7">插件市场</a>，负责展示授权目录、安装和更新。</p>
+<h3 id="market-plugins"><a class="num" href="#market-plugins">1.5.2</a> 市场选装插件</h3>
+<p>从「插件 → 发现」安装，在「已安装」管理。下表版本是兼容性检查使用的样本，实际可安装版本以当前账号看到的目录为准。</p>
+<table class="compare"><caption>表 7　市场插件的用途与当前状态</caption><thead><tr><th scope="col">插件与入口</th><th scope="col">DSH 官方</th><th scope="col">插件用途</th><th scope="col">当前状态</th></tr></thead><tbody>
+<tr><td><a href="upstream-differences.html#PL8">连接中心</a><small>插件 → 连接中心</small></td><td data-label="DSH 官方"><span>上游提供 IM 基础能力。</span></td><td data-label="插件用途"><span>统一管理消息通道与授权，兼容旧插件读取会话历史的入口。</span></td><td data-label="当前状态"><span>2.11.1 已做宿主验证，真实通道要单独授权。</span></td></tr>
+<tr><td><a href="upstream-differences.html#PL9">会议录音转写</a><small>插件 → 会议录音转写</small></td><td data-label="DSH 官方"><span>本地语音输入面向短句。</span></td><td data-label="插件用途"><span>将录音交给服务端转为分说话人的全文，用于整理会议。</span></td><td data-label="当前状态"><span>有 <strong>20 秒</strong>短音频成功记录，长音频断连尚未确认解决。</span></td></tr>
+<tr><td><a href="upstream-differences.html#PL11">润洲报告</a><small>授权后 → 润洲报告</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="插件用途"><span>围绕模板生成、编辑、云端表格与导出完成报告。</span></td><td data-label="当前状态"><span>0.3.64 隔离测试 <strong>295 项</strong>通过。<strong>业务账号联调待验证</strong>。</span></td></tr>
+<tr><td><a href="upstream-differences.html#PL10">机票辅助出票</a><small>插件 → 机票辅助出票</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="插件用途"><span>辅助填写航司网页，验证与付款留给用户。</span></td><td data-label="当前状态"><span>已安装并校验订单。<strong>航司网页流程待验证</strong>。</span></td></tr>
+<tr><td><a href="upstream-differences.html#PL12">媒体生成</a><small>插件 → 发现</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="插件用途"><span>在对话中按描述生成图片或视频。</span></td><td data-label="当前状态"><span>0.3.16 已注册 6 个工具，103 项功能用例通过。未调用付费生成服务。</span></td></tr>
+<tr><td><a href="upstream-differences.html#PL12">智能图像编辑</a><small>插件 → 发现</small></td><td data-label="DSH 官方"><span>无对应业务插件。</span></td><td data-label="插件用途"><span>基于已有图片按要求进行编辑。</span></td><td data-label="当前状态"><span>0.1.21 已注册 2 个工具，204 项功能用例通过。实际使用需授权。</span></td></tr>
+<tr><td><a href="#compatibility">插件体检</a><small>安装后 → 会话工具</small></td><td data-label="DSH 官方"><span>宿主按声明检查兼容性。</span></td><td data-label="插件用途"><span>开发者可从命令行或会话内调用 <code>plugin_check</code> 检查插件能否装入宿主。</span></td><td data-label="当前状态"><span>0.4.7 列入市场插件自动检查。<a href="#verification">查看回归记录</a>。</span></td></tr>
+</tbody></table>
+</section>
+
 <section id="models">
 <div class="crumb part"><span>二、功能与服务</span></div>
 <h2><span class="num">2.1</span> 登录与模型管理</h2>
@@ -429,12 +451,14 @@ main details{margin-top:8px}
 <div class="ref"><a href="upstream-differences.html#L1">浏览器登录</a><a href="upstream-differences.html#L2">账户管理</a><a href="upstream-differences.html#M1">接口与密钥</a><a href="upstream-differences.html#M11">切换与回退</a></div>
 <h3 id="model-policy"><a class="num" href="#model-policy">2.1.2</a> 新会话怎样选定模型</h3>
 <p>DSH 负责把模型选择绑定到当前会话。TokensCowork 在此基础上区分“跟随后台”和“手动选择”。管理员在“模型 → 模型管理 → 默认模型与排序”配置规则，客户端刷新模型目录时应用。</p>
-<table class="matrix"><caption>表 7　从可用目录到实际请求</caption><thead><tr><th>步骤</th><th>判断规则</th><th>用户看到的结果</th></tr></thead><tbody>
+<table class="matrix"><caption>表 8　从可用目录到实际请求</caption><thead><tr><th>步骤</th><th>判断规则</th><th>用户看到的结果</th></tr></thead><tbody>
 <tr><td>1　筛选</td><td>从所选接口读取目录，结合模型用途和全局、组织可见性规则筛选。</td><td>接口能返回的模型未必都能用于对话。语音、向量等专用模型不会作为主模型展示。</td></tr>
 <tr><td>2　排列</td><td>默认模型、排序权重和默认思考强度可按组织整组配置。组织未单独设置时继承全局偏好。</td><td>权重高的排在前面，同权重保留目录原顺序。排在第一位和默认选中是两个设置。</td></tr>
-<tr><td>3　选择</td><td>用户手动选择且仍可用的模型优先。跟随后台时采用可用的策略默认值。</td><td>管理员更换默认模型不会强制改掉手动选择。用户可在设置中恢复跟随。</td></tr>
-<tr><td>4　回退</td><td>没有有效默认值时，先尝试 <code>deepseek-v4.1-flash</code>，再找首个可用对话模型。</td><td>原模型下线后客户端提示切换。如果没有可用项，应检查目录、接口和可见范围。</td></tr>
+<tr><td>3　选择</td><td>用户手动选择且仍可用的模型优先。跟随后台时采用可用的策略默认值。</td><td>管理员更换默认模型不会强制改掉手动选择。用户可在模型设置中重新勾选「跟随后台默认模型」。</td></tr>
+<tr><td>4　回退</td><td>没有有效默认值时，取排序后的首个可用对话模型。客户端没有指定 Flash 或其他固定型号。</td><td>原模型被隐藏或下架后，按上述顺序重新选择并提示。目录获取失败时保留原选择。</td></tr>
 </tbody></table>
+<p><strong>什么时候跟随后台？</strong>首次使用和以后每次成功刷新目录时，只要还在“跟随”状态，就会采用后台默认值。比如默认值从 Flash 改为另一款可用模型，未手选的用户会跟着切换。主动选过 Flash 的用户继续用 Flash，直到主动恢复跟随或该模型不可用。</p>
+<p><strong>旧配置。</strong>有来源标记时按标记处理。没有标记时，无法区分历史默认和手选，已有的模型按手选保留，没有选择才跟随后台。</p>
 <p><strong>空白会话的处理。</strong>DSH 可能复用已有空白会话。客户端等输入框绑定的会话状态就绪后再应用默认值，不把自动选中记成手选。如果用户在加载期间选了其他模型，或者已切换会话，迟到的结果不能覆盖当前选择。</p>
 <div class="ref"><a href="upstream-differences.html#M2">默认值与排序</a><a href="upstream-differences.html#M4">下线回退</a><a href="upstream-differences.html#PL3">会话绑定与模型插件</a></div>
 <h3 id="reasoning"><a class="num" href="#reasoning">2.1.3</a> 思考强度、自动路由与图片识别</h3>
@@ -444,7 +468,7 @@ main details{margin-top:8px}
 <div class="ref"><a href="upstream-differences.html#M13">思考档位与协议</a><a href="upstream-differences.html#M12">视觉模型代看</a></div>
 <h3 id="context"><a class="num" href="#context">2.1.4</a> 模型配置、压缩与重试</h3>
 <p><strong>上下文和单次输出分别取值。</strong>当前接口的声明优先，其次查 DSH 内置目录，最后使用通用线路的默认值。新增模型无需改客户端。模型目录刷新成功后，同一模型的 <code>context_length</code> 从 1,048,576 调到 65,536，窗口就跟着变为 65,536。撤回声明且没有内置目录值时，恢复 262,144。刷新失败时保留已加载的目录。单次输出单独读取，缺省沿用 DSH 的 128,000。</p>
-<table class="budget"><caption>表 8　模型配置清单 · DSH 0.4.0-rc.1（单位为 token，比例除外）</caption><thead><tr><th>配置项</th><th>DSH 默认</th><th>0.9.0 默认</th><th>实际生效规则</th></tr></thead><tbody>
+<table class="budget"><caption>表 9　模型配置清单 · DSH 0.4.0-rc.1（单位为 token，比例除外）</caption><thead><tr><th>配置项</th><th>DSH 默认</th><th>0.9.0 默认</th><th>实际生效规则</th></tr></thead><tbody>
 <tr><td>上下文窗口</td><td>1,000,000</td><td>262,144</td><td>先看接口的 context_length。没有声明时查内置目录，两处缺失才回退，目录刷新成功后生效。</td></tr>
 <tr><td>单次输出</td><td>128,000</td><td>128,000</td><td>接口的 max_output_tokens 优先于 max_tokens。都缺失时再查内置目录，最后回退。发送前还会按剩余空间下调。</td></tr>
 <tr><td>自动压缩比例</td><td>90%</td><td>90%</td><td>与安全余量共同决定触发点。</td></tr>
@@ -474,7 +498,7 @@ main details{margin-top:8px}
 <p>TokensCowork 沿用官方查询和自动刷新逻辑，不追加自己的索引批次。父会话与分支可能先后出现。若首屏没找到旧会话，先等索引完成，再用会话正文中的关键词复查。查找工作区里的文件内容则应使用文件检索工具。</p>
 <h3 id="deletion"><a class="num" href="#deletion">2.2.3</a> 右键删除会话时发生了什么</h3>
 <p>TokensCowork 在会话右键菜单提供“删除”和不可恢复的确认提示。确认后，产品释放自己持有的会话引用，把删除请求交给官方工作区服务。DSH 负责检查占用、锁定会话树、删除记录和通知索引更新。</p>
-<table><caption>表 9　确认删除后的数据范围</caption><thead><tr><th>对象</th><th>处理结果</th></tr></thead><tbody>
+<table><caption>表 10　确认删除后的数据范围</caption><thead><tr><th>对象</th><th>处理结果</th></tr></thead><tbody>
 <tr><td>主会话与分支</td><td>主会话、所属子智能体和侧对话记录一起删除。会话目录内的文件随目录移除。属于父会话的子记录需要随父会话处理。</td></tr>
 <tr><td>界面与检索</td><td>删除成功后释放对应选择、清理工作区引用并更新检索索引。若会话仍被占用，先关闭占用它的任务或窗口，等停止完成后重试。</td></tr>
 <tr><td>独立附件库</td><td>不会随会话自动清理。即便某份附件只有这一条会话引用，文件仍会保留。</td></tr>
@@ -492,7 +516,7 @@ main details{margin-top:8px}
 <p>预设决定本轮可用的工具范围，技能告诉助手怎样完成一类工作，工具执行具体操作，自动化任务决定指令何时进入会话。启用其中一项不会自动授予其他权限。</p>
 <h3 id="presets"><a class="num" href="#presets">2.3.1</a> 选择预设与判断工具权限</h3>
 <p>DSH 为不同预设组合工具和指令，并在执行前检查权限。TokensCowork 统一五种预设中的产品身份，保留各自的能力差异。改用更强的模型不会给当前预设增加文件写入权限。</p>
-<table><caption>表 10　五种助手预设</caption><thead><tr><th>预设</th><th>适合的任务与限制</th></tr></thead><tbody>
+<table><caption>表 11　五种助手预设</caption><thead><tr><th>预设</th><th>适合的任务与限制</th></tr></thead><tbody>
 <tr><td>标准</td><td>日常项目工作。可使用文件、终端、文档、技能、计划、定时任务和子智能体。插件管理仍受配置和审批限制。</td></tr>
 <tr><td>聊天</td><td>问答和资料查找。原生工具白名单只含搜索与抓取，不适合直接修改工作区文件。</td></tr>
 <tr><td>PTC</td><td>把多次工具调用组织成程序，通过受限执行环境运行。适合需要按规则反复处理数据的任务。</td></tr>
@@ -525,9 +549,10 @@ main details{margin-top:8px}
 <div class="ref"><a href="upstream-differences.html#P17">语音处理范围</a><a href="upstream-differences.html#P18">MCP 管理与导入</a><a href="upstream-differences.html#UI10">创建界面</a></div>
 <h3 id="tool-controls"><a class="num" href="#tool-controls">2.3.5</a> 联网搜索、重复执行与电脑操作</h3>
 <p><strong>联网搜索。</strong>DSH 将搜索和网页抓取作为不同能力。TokensCowork 关闭官方 DeepSeek 搜索和抓取接口，由内置联网搜索插件选择搜索引擎，失败时可切换引擎。能否继续读取网页正文，还取决于当前预设是否开放抓取。</p>
-<p><strong>循环护栏。</strong>官方重复调用提醒关注相同的工具请求。产品插件还识别近似重复，先提醒模型调整策略，达到阻断条件后停止重复调用。流式回答出现重复文本时也会截断。</p>
+<p><strong>重复调用提醒。</strong>对于纳入统计的工具，DSH 在连续使用同一工具、参数相同的第 <strong>3、5、8 次</strong>执行后提醒模型。工具结果原样返回，新用户消息会重置计数。提醒不会停止任务，后续调用仍可能产生费用。</p>
+<p><strong>输出长度。</strong>不再按近似参数替换工具结果，也不再按重复行或每块 24,000 个字符截断正文和思考内容。<a href="#context">模型的输出额度和剩余上下文限制</a>仍然生效。</p>
 <p><strong>电脑操作。</strong>DSH 的 Computer Use 提供方负责屏幕观察和输入操作。TokensCowork 对 Windows 的平台依赖和首次指针显示做了适配。必要时补画静态指针，不重放点击。0.9.0 在 Windows 专用测试窗口验证了读屏、按钮点击、文本写入和窗口大小变化后拒绝旧操作。在线模型已调用工具并请求记事本访问权限。授权未完成，输入和取消仍待验证。</p>
-<p><strong>远程连接。</strong>这是设备配对入口，与助手操作本机桌面分开。0.9.0 工作区恢复了官方桌面设置面板，仍沿用配对鉴权和本机监听。Windows 实测可打开面板和配对申请区域，未创建邀请。跨设备连通性仍待实测。</p>
+<p><strong>远程连接。</strong>网页设置保留设备配对入口和权限检查。桌面端沿用官方规则，跳过该入口和状态轮询，宿主默认仅监听本机。电脑操作使用独立授权，不需要设备配对。</p>
 <div class="ref"><a href="upstream-differences.html#T1">联网搜索</a><a href="upstream-differences.html#T3">工具循环保护</a><a href="upstream-differences.html#T8">Windows 指针显示</a><a href="upstream-differences.html#UI7">远程连接</a></div>
 </section>
 <section id="market">
@@ -537,8 +562,8 @@ main details{margin-top:8px}
 <p><strong>DSH 官方实现。</strong>插件管理器负责当前配置中的安装、启停和移除。同一配置下的会话共享这些变更。支持动态加载的组件可以直接生效，其他变更需要重启。</p>
 <p><strong>TokensCowork 适配。</strong>侧栏“插件”和设置中的“插件管理”都进入产品市场。产品插件的安装与更新通过市场核对来源和授权，再交给宿主执行。</p>
 <ul>
-<li><strong>内置组件。</strong>安装包包含产品配置包、市场入口及六个内置插件。“已安装”隐藏这些组件，保留“内置插件设置”入口。用户可以开启可选能力，登录和模型等必需组件受保护。</li>
-<li><strong>业务插件。</strong>连接中心、润洲报告、会议转写等通过市场提供。用户从“发现”选择，在“已安装”查看版本、启停或卸载。各插件按自身业务连接服务，例如会议转写会将录音交给服务端处理，与本地语音输入的数据路径不同。</li>
+<li><strong>内置组件。</strong>安装包包含产品配置包、市场入口及五个内置插件。“已安装”隐藏这些组件，保留“内置插件设置”入口。用户可以开启可选能力，登录和模型等必需组件受保护。</li>
+<li><a href="#market-plugins">业务插件。</a>连接中心、润洲报告、会议转写等通过市场提供。用户从“发现”选择，在“已安装”查看版本、启停或卸载。各插件按自身业务连接服务，例如会议转写会将录音交给服务端处理，与本地语音输入的数据路径不同。</li>
 </ul>
 <div class="ref"><a href="upstream-differences.html#P2">安装入口与限制</a><a href="upstream-differences.html#plugins-builtin">内置组件</a><a href="upstream-differences.html#plugins-market">业务插件清单</a></div>
 <h3 id="installation"><a class="num" href="#installation">2.4.2</a> 从组织授权到安装生效</h3>
@@ -553,7 +578,7 @@ main details{margin-top:8px}
 <h3 id="compatibility"><a class="num" href="#compatibility">2.4.3</a> 升级宿主是否必须重发所有插件</h3>
 <p>DSH 根据插件声明和当前宿主版本做安装预检。若原声明已经覆盖新宿主，按正常路径处理。声明没有覆盖时，TokensCowork 可对固定版本组合补做验证，只有经过核对的组合才纳入兼容记录。</p>
 <p>CI 按固定源码和包版本检查入口加载、工具调用、权限、卸载与功能用例。更换宿主或插件版本后需要重新验证。若只是版本范围过旧，可继续使用原包。如果插件实际调用了已移除的接口，就要处理接口差异再复验。</p>
-<table><caption>表 11　市场插件兼容验证</caption><thead><tr><th>插件版本</th><th>DSH 0.4.0-rc.1 的核对结果</th></tr></thead><tbody>
+<table><caption>表 12　市场插件兼容验证</caption><thead><tr><th>插件版本</th><th>DSH 0.4.0-rc.1 的核对结果</th></tr></thead><tbody>
 <tr><td>连接中心 2.11.1</td><td>原插件调用旧分页入口。宿主将该入口接到官方会话读取方法后，48 项宿主检查通过。真实 IM 收发和市场投放需另外核对。</td></tr>
 <tr><td>媒体生成 0.3.16</td><td>原包注册 6 个工具，103 项功能用例通过。未调用付费生成服务。</td></tr>
 <tr><td>智能图像编辑 0.1.21</td><td>原包注册 2 个工具，204 项功能用例通过。工具注册结果不能代表账号已经获得授权。</td></tr>
@@ -607,13 +632,13 @@ main details{margin-top:8px}
 <h2><span class="num">3.1</span> 构建、验证与更新</h2>
 <p>从源码到用户安装新版，要分别确认三件事。构建能否从固定源码生成正确的安装包，安装包能否在目标平台安全升级，以及后台是否向这台设备提供该版本。每一步都有独立的验证结果。</p>
 <div class="flow"><span>固定版本</span><span>装配与回归</span><span>分平台打包</span><span>升级验收</span><span>发布附件</span><span>按范围投放</span></div>
-<p class="note"><strong>0.9.0 当前状态</strong>　<a href="#packaging">三平台构建、覆盖安装和从 0.8.7 应用内升级</a>均已通过。Windows 已完成桌面删除与重启验证。<a href="releases/v0.9.0.md">中英文发布说明</a>已校验。客户端尚未发布，下载页已完成跨任务回读演练，未部署线上站点。</p>
+<p class="note"><strong>0.9.0 当前状态</strong>　最新源码已恢复官方远程连接和工具提醒，默认模型改为优先手选、再跟随后台。上述改动已通过本地测试，尚未重跑三平台构建。此前第 105 次演练的<a href="#packaging">三平台构建、覆盖安装和从 0.8.7 应用内升级</a>均已通过。Windows 已完成桌面删除与重启验证。<a href="releases/v0.9.0.md">中英文发布说明</a>已校验。客户端尚未发布，下载页已完成跨任务回读演练，未部署线上站点。</p>
 <h3 id="release"><a class="num" href="#release">3.1.1</a> 从固定源码装配桌面版</h3>
 <p>DSH 提供桌面应用、宿主和平台打包工具。TokensCowork 的构建仓库负责固定输入、应用产品配置、装入插件并核验结果。开发时能启动窗口，只能说明当前环境里的程序可以运行。</p>
 <ol>
 <li><strong>确定本次构建的身份。</strong>产品版本取自 <code>VERSION</code>，并核对 <code>package.json</code> 和 <code>product.json</code>。0.9.0 对应 DSH 0.4.0-rc.1，提交为 <code>a27af8b272</code>。产品版本、上游版本和插件版本分别管理。</li>
 <li><strong>固定源码。</strong>CI 递归检出子模块。装配前核对清单指定的 DSH 提交、主仓库已记录的子模块指针和实际检出版本。三者不一致时停止，避免本地和 CI 用不同源码生成同名版本。</li>
-<li><strong>生成产品副本。</strong>构建脚本在 <code>.build/official/</code> 中应用 <code>build/modules/</code> 的规则，加入产品配置包、市场和六个内置插件。官方与插件子模块保持只读。随后按锁文件安装依赖。</li>
+<li><strong>生成产品副本。</strong>构建脚本在 <code>.build/official/</code> 中应用 <code>build/modules/</code> 的规则，加入产品配置包、市场和五个内置插件。官方与插件子模块保持只读。随后按锁文件安装依赖。</li>
 <li><strong>区分检查和打包。</strong><code>doctor</code> 在单独副本中检查适配规则是否仍能应用。<code>check</code> 构建宿主并运行市场与桌面集成用例。<code>package</code> 在对应操作系统上生成安装包并核对产物。前一步通过不能代替后一步。</li>
 </ol>
 <p><strong>版本号在哪里看。</strong>桌面侧栏、设置里的「通用」和「关于 TokensCowork」共用同一个产品版本。开发版读取 <code>product.json</code> 中的 <code>product.version</code>，本轮应显示 <strong>0.9.0</strong>。安装版读取 <code>app.getVersion()</code>，演练包会保留测试后缀。网页仍用 <code>DSH_CLIENT_VERSION</code>，桌面宿主也保留基座版本用于兼容性判断。详见<a href="upstream-differences.html#product.settings-version">版本显示适配</a>。</p>
@@ -624,17 +649,18 @@ main details{margin-top:8px}
 <p><strong>怎么看验收状态。</strong>「待验证」表示已有实现，还缺指定环境的结果。「暂缓」表示本版不安排。<a href="upstream-differences.html#gaps">查看 5 项待验证、2 项暂缓的逐项说明</a>。</p>
 <p><strong>2026-12-30 · Windows 本地回归</strong>　在 <code>42a8097</code> 上复核版本、默认模型、配对入口和生产账号只读权限。12 月 29 日在 <code>d141e59</code> 验证的删除、任务投递和日志补传使用隔离环境中的合成数据。不同批次的测试有重叠，不累加。</p>
 <p>发布工作流会调用 <code>desktop-regression.yml</code>，自动检查通过后才进入平台打包。下表汇总本地验证和 GitHub Actions 的结果。</p>
-<table class="matrix"><caption>表 12　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
-<tr><td>源码与构建</td><td>本地构建、卸载与发布脚本等 217 项测试全部通过。演练提交 <code>94a2141</code> 检查了 76 项装配规则，75 项生效、1 项无变化。宿主集成测试 75 项通过，兼容性与权限等 178 项通过。此前模型与压缩专项 598 项通过。</td><td><a href="#packaging">第 105 次运行</a>包含后续技能库入口调整和中英文说明。演练包带测试后缀，发布版需要使用正式版本号重新构建。</td></tr>
+<table class="matrix"><caption>表 13　0.9.0 已有证据与验收边界</caption><thead><tr><th>验证对象</th><th>已有结果</th><th>仍需确认</th></tr></thead><tbody>
+<tr><td>源码与构建</td><td>本地构建、卸载与发布脚本等 219 项测试全部通过。演练提交 <code>94a2141</code> 检查了 76 项装配规则，75 项生效、1 项无变化。宿主集成测试 75 项通过，兼容性与权限等 178 项通过。此前模型与压缩专项 598 项通过。</td><td><a href="#packaging">第 105 次运行</a>包含后续技能库入口调整和中英文说明。演练包带测试后缀，发布版需要使用正式版本号重新构建。</td></tr>
 <tr><td>桌面启动与版本显示</td><td>Windows 本地分别跑完启动测试 218 项、预加载测试 32 项。自动测试覆盖开发版与安装版的版本来源、测试后缀和网页回退。同一已登录窗口的侧栏、通用设置和关于窗口均显示 0.9.0。</td><td>候选包已核对安装版本和侧栏。通用设置与关于窗口的完整测试后缀还需目视核对。</td></tr>
-<tr><td>模型与长对话</td><td>独立配置中新会话默认选中 deepseek-v4.1-flash，思考档位 Off。Windows 开发版曾用 DeepSeek 和 Qwen 收到回复。模拟目录已验证容量调大、缩小和撤回。本轮通用设置与辅助模型选择测试 72 项通过。</td><td>GLM 5.3 FlashX 曾返回资源不足（429）。四类辅助任务及模型路由专项 220 项通过。已验证本机请求，未核对真实账号账单。新接入小窗口模型前核对压缩余量，见 <a href="#context">2.1.4</a>。</td></tr>
-<tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件均通过宿主与功能检查，机票预订在本地模拟站通过 57/57 项。6 个内置插件的功能测试通过。品牌界面与工具护栏按既有规则免独立宿主检查。兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。仍需用目标账号核对插件可见性。航司页面选择器与真实订单流程需测试订单。润洲报告的编辑器、云端表格与导出需授权业务账号。</td></tr>
+<tr><td>模型与长对话</td><td>此前演练包曾选中 deepseek-v4.1-flash，思考档位 Off。该记录不代表当前固定默认值。Windows 开发版曾用 DeepSeek 和 Qwen 收到回复。模拟目录已验证容量调大、缩小和撤回。本轮通用设置与辅助模型选择测试 72 项通过。</td><td>GLM 5.3 FlashX 曾返回资源不足（429）。四类辅助任务及模型路由专项 220 项通过。已验证本机请求，未核对真实账号账单。新接入小窗口模型前核对压缩余量，见 <a href="#context">2.1.4</a>。</td></tr>
+<tr><td>市场与插件</td><td>市场用例 383 项通过、6 项跳过。7 个市场插件均通过宿主与功能检查，机票预订在本地模拟站通过 57/57 项。当时的 6 个内置插件通过功能测试。当前清单已移除工具护栏，保留 5 个。兼容性样本见<a href="#compatibility">2.4.3</a>。</td><td>跳过项不算通过。仍需用目标账号核对插件可见性。航司页面选择器与真实订单流程需测试订单。润洲报告的编辑器、云端表格与导出需授权业务账号。</td></tr>
 <tr><td>升级与数据</td><td>用 0.8.7 副本核对 76 份会话文件、10,837 条事件和 215 个附件，校验事件内容、附件及任务绑定。任务存储升级到版本 3。同名工作区的旧目录和新版 ID 投递测试均命中目标，接收端为模拟对象。</td><td>安装版已验证模拟账号和登录插件设置。真实登录续期、手选模型、第三方插件启停与任务投递仍需复核。回退旧版应使用升级前备份。</td></tr>
 <tr><td>检索与删除</td><td>早期测试首次查询只找到子会话。后续专项复测确认，索引完成后父会话和分支都能找到。本轮在隔离目录验证了写入占用时返回 409，解除后删除父子会话，重复请求无副作用。重新加载存储后，无关会话和 4 处引用对应的附件均保留。</td><td>Windows 右键删除当前测试会话并完整重启后，侧栏、搜索、主文件及 SQLite 索引均无该记录，对照会话仍可检索。官方快照缓存仍可读到测试文字。</td></tr>
 <tr><td>会话日志</td><td>客户端与后台补传联测通过。模拟首次写入失败后补齐 3 条缺失事件，重启未重复发送。后台部署、更新及日志测试 102 项通过，跳过 1 项大文件导出压力测试。日志页面 24 项、客户端启动及日志相关测试 26 项通过。</td><td>生产只读检查中，未登录返回 401，非组织账号返回 403。组织成员入库和重启去重仍待核实。</td></tr>
-<tr><td>电脑操作与远程连接</td><td>Windows 原生组件两次连接成功。专用测试窗口连续 5 次截图尺寸正确，点击、输入和窗口尺寸变化保护通过。在线模型到达记事本授权步骤。远程连接与配对申请面板能打开。</td><td>授权未完成，尚未验证模型输入和取消。远程连接需第二台设备实际配对。</td></tr>
+<tr><td>电脑操作与远程连接</td><td>Windows 原生组件两次连接成功。专用测试窗口连续 5 次截图尺寸正确，点击、输入和窗口尺寸变化保护通过。在线模型到达记事本授权步骤。当时桌面配对面板可打开，现已按官方默认隐藏。</td><td>授权未完成，尚未验证模型输入和取消。</td></tr>
 <tr><td>更新与公证</td><td>三份更新清单核对通过，Mac 两种架构均通过常规公证。版本提醒、角标与协调器测试通过。模拟公证续接确认可复用原提交。</td><td>三平台升级后自动重启，再次检查均未重复提示。侧栏和托盘旧角标是否消失仍需目视确认。Mac x64 公证续接缺少成功记录。</td></tr>
 </tbody></table>
+<p><strong>第 105 次演练之后。</strong>当前源码已恢复官方桌面远程连接和重复调用提醒规则，取消固定首用模型。隔离测试覆盖手选、跟随、排序、下架回退和会话加载。远程连接和重复工具提醒的 515 项官方测试全部通过。以下安装包结果来自改动前的演练。</p>
 <p><strong>演练后的技能库回归。</strong>第 104 次演练完成后，撤回了市场额外添加的技能库侧栏入口。独立副本中市场测试 383 项通过、6 项跳过，官方技能调用相关测试 47 项通过，UI 插件专项 72 项通过。第 105 次演练包已包含这项调整。</p>
 <p><strong>启动测试说明。</strong>取消退出的 3 个用例要先打开官方欢迎窗口，覆盖隐藏、最小化和已销毁三种状态。现在仅在这些用例中模拟该前提，保留原断言。实际应用仍直接进入工作区，由 TokensAPI 登录插件接管。预加载测试首次与启动测试串行运行时进程启动超时，单独复跑全部通过。</p>
 <div class="ref"><a href="upstream-differences.html#checklist">升级检查清单</a><a href="upstream-differences.html#IN8">数据目录与升级</a><a href="upstream-differences.html#S5">检索验证</a><a href="upstream-differences.html#S3">补传验证</a></div>
@@ -646,7 +672,7 @@ main details{margin-top:8px}
 <li><strong>附件汇总。</strong>按目标核对更新清单中的版本、文件名、大小和 SHA-512，生成内置插件清单与 SHA-256 校验文件。流程还检查兼容文件名能否被旧更新器识别。</li>
 </ul>
 <p><strong>2026-12-30 · 三平台演练通过</strong>　<a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52719669735">GitHub Actions #105</a> 的 7 个任务全部通过。演练提交 <code>c8ce451</code> 使用应用源码 <code>dc334e9</code>，版本为 <code>0.9.0-test.20261230.105</code>。三份更新清单的 SHA-256 均与校验表一致。未创建预发布。</p>
-<table class="matrix"><caption>表 13　0.8.7 → 0.9.0 第 105 次演练包，点击平台查看应用内更新记录</caption><thead><tr><th>目标平台</th><th>安装包检查</th><th>更新主体传输量 / 完整包</th></tr></thead><tbody>
+<table class="matrix"><caption>表 14　0.8.7 → 0.9.0 第 105 次演练包，点击平台查看应用内更新记录</caption><thead><tr><th>目标平台</th><th>安装包检查</th><th>更新主体传输量 / 完整包</th></tr></thead><tbody>
 <tr><td><a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52726298077">Windows x64</a></td><td>64/64 通过。EXE 未签名，卸载保留测试数据。</td><td>增量下载 51.62 / 312.64 MB（16.51%），43 次分段请求。</td></tr>
 <tr><td><a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52729393229">macOS ARM64</a></td><td>63/63 通过。签名、公证和 Gatekeeper 检查通过。</td><td>下载整包 400.27 MB（100%）。从 DMG 首次安装，未缓存旧版 ZIP。</td></tr>
 <tr><td><a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52733176846">macOS Intel x64</a></td><td>63/63 通过。签名、公证和 Gatekeeper 检查通过。</td><td>增量下载 99.44 / 419.84 MB（23.69%），261 次分段请求。已预置校验过的 0.8.7 更新 ZIP。</td></tr>
@@ -661,7 +687,7 @@ main details{margin-top:8px}
 <li><strong>预发布 <code>build</code>。</strong>使用 <code>VERSION</code> 原值，要求有对应的完整发布说明。检查通过并汇总三平台附件后，若同名版本已存在，流程停止。否则以本次提交为目标创建 GitHub Pre-release，并附上安装包、清单和说明。</li>
 <li><strong>转正式 <code>promote</code>。</strong>当前工作流虽然列出这个选项，但准备阶段会直接拒绝。需要另行明确正式发布方案，不能把演练成功或预发布完成记作正式发布。</li>
 </ul>
-<p><strong>构建前检查。</strong>本地工作流已纳入第 105 次演练的三平台 0.8.7 覆盖安装与首次启动检查。演练和预发布都校验<a href="releases/v0.9.0.md">中英文发布说明</a>。应用内升级另用独立更新源验收，记录见<a href="#packaging">表 13</a>。</p>
+<p><strong>构建前检查。</strong>本地工作流已纳入第 105 次演练的三平台 0.8.7 覆盖安装与首次启动检查。演练和预发布都校验<a href="releases/v0.9.0.md">中英文发布说明</a>。应用内升级另用独立更新源验收，记录见<a href="#packaging">表 14</a>。</p>
 <p><strong>后台部署规则。</strong>本地市场工作流对比整次推送前后的 <code>VERSION</code>。版本变更或旧版本不可查时，自动检查照常运行，跳过生产部署。版本不变的市场改动仍会在测试通过后自动部署。需要单独部署时，在 <code>master</code> 手动运行市场工作流。该调整尚未推送到主分支。</p>
 <p><strong>静态下载页。</strong>桌面工作流成功后，用远端 <code>master</code> 和现有 Release 生成页面。<a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52733353088">第 105 次演练后的刷新</a>已成功上传文件，部署时却查到 0 个文件，稍后可查到同一 ID。原站仍展示 0.8.7。生产后台部署记录未变。</p>
 <p><strong>刷新保护。</strong>生成和部署分成两个任务。每次上传使用独立名称，连续两次查到名称、ID 匹配且未过期的文件后才部署。查询超时就停止，保留原站。<a href="https://github.com/TokensAPI/TokensCowork/actions/runs/52773627992">GitHub Actions 无部署演练</a>已通过。另一个任务下载同一份产物，压缩包、首页与索引校验值均匹配。共 80 个公开版本，最新为 0.8.7。部署任务已跳过。</p>
@@ -690,7 +716,7 @@ main details{margin-top:8px}
 <h2><span class="num">3.2</span> 与上游的差异</h2>
 <p>升级 DSH 时，先确定新版本已经提供哪些能力，再决定产品还要保留哪些差异。可用官方实现满足的需求优先沿用官方行为，产品专有的账号、模型和组织策略由配置或插件承担。</p>
 <h3 id="review-method"><a class="num" href="#review-method">3.2.1</a> 从需求追踪到实现</h3>
-<table><caption>表 14　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
+<table><caption>表 15　上游差异查阅索引</caption><thead><tr><th>查阅目的</th><th>详细记录</th></tr></thead><tbody>
 <tr><td>确定能力来源</td><td><a href="upstream-differences.html#native">官方原生能力</a>　核对官方提供、产品启用和实际验证的区别。</td></tr>
 <tr><td>追踪产品需求</td><td><a href="upstream-differences.html#requirements">产品需求库</a>　从需求进入具体实现和验收证据。</td></tr>
 <tr><td>定位适配代码</td><td><a href="upstream-differences.html#appendix-a">改动位置</a>　按构建模块、配置与插件查找来源。</td></tr>
@@ -737,7 +763,7 @@ main details{margin-top:8px}
 <section id="weekly">
 <h2><span class="num">3.3</span> 周度迭代会</h2>
 <p>周会记录说明当时做了哪些改动、哪些已经进入安装包、哪些只完成了本地验证。判断当前版本是否可发布，请回到<a href="#verification">3.1.2 验收记录</a>核对目标版本和平台。</p>
-<table class="archive"><caption>表 15　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
+<table class="archive"><caption>表 16　周度迭代记录</caption><thead><tr><th>日期</th><th>周会原文与查阅重点</th></tr></thead><tbody>
 <tr><td>2026-12-28</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-28.html">上周工作与 0.8.7 进度</a><br>区分客户端预发布、后台模型管理上线和仍待打包的日志补传。</td></tr>
 <tr><td>2026-12-21</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-21.html">0.8.7 预发布与本地改动</a><br>核对思考强度、账号功能以及预发布后完成的模型默认值和插件列表调整。</td></tr>
 <tr><td>2026-12-14</td><td><a class="external weekly" href="../../../../../maohui/agent-hub/docs/weekly-changes-2026-12-14.html">0.8.3 至 0.8.6 的迭代</a><br>查看官方底座升级、模型接口切换、分块下载原理与 Windows 实测。</td></tr>

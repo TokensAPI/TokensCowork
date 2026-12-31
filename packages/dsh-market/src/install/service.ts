@@ -97,7 +97,6 @@ export const PRODUCT_BUILTIN_BUNDLES: ReadonlySet<string> = new Set([
   '@tokensapi/dsh-login',
   '@tokens/dsh-model-manager',
   'tokens-dsh-web-search',
-  '@tokens/dsh-loop-guard',
   '@tokensapi/dsh-session-log',
 ])
 /** DeepSeek's own packages are official plugins whatever the manager's catalog flags say. */

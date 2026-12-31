@@ -146,10 +146,13 @@ export function verifyPackage({ output, target, version, product = readProduct()
     JSON.parse(asar.read(`dsh/node_modules/${pkg}/package.json`).toString('utf8'))))
   const bundlePatch = `dsh/node_modules/${product.officialBase.productBundle.package}/cordis.patch.yml`
   const disabled = asar.has(bundlePatch) ? [...asar.read(bundlePatch).toString('utf8').matchAll(/^- id: (\S+)\r?\n {2}disabled: true$/gmu)].map(m => m[1]) : []
-  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'repeat-tool-reminder', 'llm-deepseek', 'llm-deepseek-account']) {
+  for (const row of ['desktop-product-telemetry', 'product-analytics', 'session-telemetry-otel', 'remote-config', 'plugin-package-inventory-deepseek', 'session-log-deepseek', 'llm-deepseek', 'llm-deepseek-account']) {
     check(`service row disabled: ${row}`, disabled.includes(row))
   }
-  check('remote connection available', asar.has(bundlePatch) && !disabled.includes('remote-connection')
+  check('upstream repeat reminders only', asar.has(bundlePatch) && !disabled.includes('repeat-tool-reminder')
+    && asar.has('dsh/node_modules/@deepseek-ai/dsh-repeat-tool-reminder/package.json')
+    && !asar.has('dsh/node_modules/@tokens/dsh-loop-guard/package.json'))
+  check('upstream remote component retained for web', asar.has(bundlePatch) && !disabled.includes('remote-connection')
     && asar.has('dsh/node_modules/@deepseek-ai/dsh-client-remote-connection/package.json'))
   const dsh = 'dsh/node_modules/@deepseek-ai/dsh-'
   for (const row of ['plugin-recommendations', 'client-ui-plugin-recommendations', 'ui-settings-account']) {

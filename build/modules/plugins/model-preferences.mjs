@@ -22,21 +22,19 @@ export function rankModels(models, preferences) {
   return [...models].sort((a, b) => (ranks.get(b.id) ?? 0) - (ranks.get(a.id) ?? 0))
 }
 
-export function restoredModelChoice(saved, model, builtin = TOKENSAPI.mainModel) {
-  if (saved.modelChoice === 'policy' || saved.modelChoice === 'manual') return saved.modelChoice
-  return model === builtin ? 'policy' : 'manual'
+export function restoredModelChoice(saved, model) {
+  if (!model) return 'policy'
+  return saved.modelChoice === 'policy' ? 'policy' : 'manual'
 }
 
 function marketDefault(runtime, models) {
   const id = runtime.preferences?.defaultModel
   const filter = catalogFilter(runtime)
-  const preferred = id && models.find(model => model.id === id)
-  if (preferred && firstUsableModel([preferred], undefined, filter)) return id
-  return replacementModel(models, TOKENSAPI.mainModel, undefined, filter)
+  return replacementModel(models, id, undefined, filter)
 }
 
 async function followDefault(ctx, runtime, models) {
-  if (runtime.modelChoice === 'manual' || !runtime.preferences) return
+  if (runtime.modelChoice === 'manual') return
   const next = marketDefault(runtime, models)
   if (!next || next === runtime.mainModel) return
   runtime.mainModel = next
@@ -108,6 +106,10 @@ export const reasoningDefaults = {
 export function applyPreferences(host, client) {
   const change = (from, to) => { host = replaceOnce(host, from, to) }
   const ui = (from, to) => { client = replaceOnce(client, from, to) }
+  // A new profile has no route until the first usable catalogue arrives.
+  change("  mainModel: 'deepseek-v4.1-flash',", "  mainModel: '',")
+  const sync = 'async function synchronizeMainModel(ctx, mainModel, models) {'
+  change(sync, sync + '\n  if (!mainModel) return')
   const helpers = [parsePreferences, rankModels, restoredModelChoice, marketDefault, followDefault].map(fn => fn.toString()).join('\n\n')
   change('function parseModelPolicy(payload) {', helpers + '\n\nfunction parseModelPolicy(payload) {')
   change('    const reasoningRules = parseReasoningRules(payload)', `    if (payload?.schemaVersion === 1) {
@@ -120,7 +122,7 @@ export function applyPreferences(host, client) {
   change('      mainModel: TOKENSAPI.mainModel,\n      protocolByModel:', "      mainModel: TOKENSAPI.mainModel,\n      modelChoice: 'policy',\n      protocolByModel:")
   change('    mainModel: runtime.mainModel,\n    protocolByModel:', '    mainModel: runtime.mainModel,\n    modelChoice: runtime.modelChoice,\n    protocolByModel:')
   change('    mainModel: runtime.mainModel,\n    api,', '    mainModel: runtime.mainModel,\n    modelChoice: runtime.modelChoice,\n    api,')
-  // Old profiles stored only a value. Preserve non-stock choices until the user opts back in.
+  // Old profiles stored only a value. Preserve existing choices until the user opts back in.
   const restored = '        runtime.mainModel = hostDefaultTokensModel(scope.settings) || runtime.mainModel || TOKENSAPI.mainModel'
   change(restored, restored + `
         runtime.modelChoice = restoredModelChoice(saved, runtime.mainModel)`)
@@ -166,7 +168,8 @@ export function applyPreferences(host, client) {
 
   change('  const models = await validateManagedCredential(apiKey, request, request.signal, catalogFilter(runtime), baseURL)',
     '  const models = rankModels(await validateManagedCredential(apiKey, request, request.signal, catalogFilter(runtime), baseURL), runtime.preferences)')
-  change('  const mainModel = replacementModel(models, value.mainModel, undefined, filter)', `  const manual = (value.modelChoice ?? runtime.modelChoice) === 'manual' && models.some(m => m.id === value.mainModel)
+  change('  const mainModel = replacementModel(models, value.mainModel, undefined, filter)', `  const manual = (value.modelChoice ?? runtime.modelChoice) === 'manual' &&
+    !!firstUsableModel(models, m => m.id === value.mainModel, filter)
   const mainModel = manual ? value.mainModel : marketDefault(runtime, models)`)
   change('    baseURL: runtime.baseURL, models: runtime.models, modelsFetchedAt: runtime.modelsFetchedAt,',
     '    modelChoice: runtime.modelChoice, baseURL: runtime.baseURL, models: runtime.models, modelsFetchedAt: runtime.modelsFetchedAt,')

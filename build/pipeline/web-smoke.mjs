@@ -323,7 +323,7 @@ async function brandFlow() {
 }
 
 /**
- * 设置显示远程连接、界面创建和文件导入，保留对官方插件推荐的限制。
+ * 网页设置显示远程连接、界面创建和文件导入，保留对官方插件推荐的限制。
  */
 async function parityFlow() {
   await page.keyboard.press('Escape')
@@ -336,7 +336,7 @@ async function parityFlow() {
   const settings = await text()
   const opened = settings.includes('通用设置')
   log('settings opened', opened)
-  log('remote connection settings section', opened && settings.includes('远程连接'))
+  log('web remote connection settings section', opened && settings.includes('远程连接'))
   log('interface creation without official recommendations', opened && settings.includes('AI 创建个性化界面') && !settings.includes('个性化推荐'))
   log('chat archive import', opened && settings.includes('导入 DeepSeek 会话'))
   await shot('08-settings-general')
@@ -563,8 +563,8 @@ try {
     if (withBrand) await brandFlow()
     if (profilePackages.includes('tokens-dsh-web-search')) await webSearchFlow()
 
-    // 输入框右下角的模型按钮（model-manager 接管后默认 deepseek-v4.1-flash）。
-    const modelButton = page.getByText(/^(?:deepseek|qwen|glm|kimi)[a-z0-9.-]*(?: · TokensAPI)?$/u).last()
+    // 输入框右下角的模型按钮（取当前账号的可用模型）。
+    const modelButton = page.getByRole('button', { name: /^选择模型，当前 .+/u }).last()
     const modelShown = await modelButton.waitFor({ state: 'visible', timeout: 30_000 }).then(() => true).catch(() => false)
     log('model selector shows a TokensAPI model', modelShown, modelShown ? (await modelButton.innerText()).trim() : '')
     if (modelShown) {
@@ -575,7 +575,9 @@ try {
       if (await modelRow.isVisible().catch(() => false)) await modelRow.click()
       await page.waitForTimeout(2500)
       await shot('03-model-selector')
-      const listed = (await text()).match(/[a-z0-9.-]+-(?:flash|pro|plus|max|turbo|next)[a-z0-9.-]*/giu) ?? []
+      const choices = page.locator('[role="menu"][id$="-models"] [role="menuitemradio"]:visible')
+      await choices.first().waitFor({ state: 'visible', timeout: 10_000 })
+      const listed = await choices.allInnerTexts()
       log('model list opened', listed.length > 0, [...new Set(listed)].slice(0, 8))
       const menu = await text()
       log('model list has only TokensAPI models (no official DeepSeek provider)', menu.includes('TokensAPI')

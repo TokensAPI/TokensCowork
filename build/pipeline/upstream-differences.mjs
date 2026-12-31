@@ -16,6 +16,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { modelBootstrap } from '../modules/plugins/model-output.mjs'
 import { loadOverlays, modules } from './overlay-engine.mjs'
 import { renderDifferencesHtml } from './upstream-differences-html.mjs'
 import { validateCapabilities } from './desktop-capabilities.mjs'
@@ -201,7 +202,9 @@ export function collectConfigFacts(base = root, product = readProduct(base)) {
   for (const plugin of product.plugins.filter(item => item.officialBase === 'builtin')) {
     const path = resolve(base, plugin.path, plugin.patch)
     if (!existsSync(path)) throw new Error(`${plugin.id}: 读不到 ${plugin.path}/${plugin.patch}（子模块未检出？git submodule update --init）`)
-    for (const row of parsePatchRows(readFileSync(path, 'utf8'))) {
+    const source = readFileSync(path, 'utf8')
+    const patch = plugin.id === 'tokens-model-manager' ? modelBootstrap(source) : source
+    for (const row of parsePatchRows(patch)) {
       if (row.unknown) throw new Error(`${plugin.id}: ${plugin.patch} 有无法识别的顶层键 ${row.unknown}`)
       if (row.changes.includes('insert')) continue
       facts.push({

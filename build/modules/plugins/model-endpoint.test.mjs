@@ -62,8 +62,8 @@ async function loadManager(t, storedKeys) {
   assert.doesNotThrow(() => new Function(client))
   for (const name of ['modelCapabilities.js', 'spawnHidden.js', 'vision-schema.json']) copyFileSync(join(plugin, name), join(dir, name))
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
-  writeFileSync(join(dir, 'index.js'), host + '\nexport { managerRuntime, replaceOfflineFallbackModel }')
-  const { __modelManager: api, managerRuntime, TOKENSAPI, replaceOfflineFallbackModel } = await import(pathToFileURL(join(dir, 'index.js')))
+  writeFileSync(join(dir, 'index.js'), host + '\nexport { managerRuntime, restoreManagerSettings, replaceOfflineFallbackModel }')
+  const { __modelManager: api, managerRuntime, restoreManagerSettings, TOKENSAPI, replaceOfflineFallbackModel } = await import(pathToFileURL(join(dir, 'index.js')))
   const keys = storedKeys ?? new Map([[TOKENSAPI.credentialRef, 'fixture'],
     [TOKENSAPI.verificationRef, api.managedCredentialFingerprint('fixture')]])
   const ctx = { credentials: {
@@ -72,16 +72,17 @@ async function loadManager(t, storedKeys) {
     describe: async ref => ({ configured: keys.has(ref) }),
     resolve: async ref => keys.has(ref) ? { value: keys.get(ref) } : undefined,
   } }
-  return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx), replaceOfflineFallbackModel }
+  return { ctx, keys, api, TOKENSAPI, state: managerRuntime(ctx), restoreManagerSettings, replaceOfflineFallbackModel }
 }
 
 test('catalogue refresh resizes the same model independently of output and restores the 256K fallback', async t => {
   const { bootstrap } = assembleModelManager()
-  assert.match(bootstrap, /^        defaultContextWindow: 262144$/m)
+  assert.doesNotMatch(bootstrap, /agent-default-model|llm-pi-ai|deepseek-v4\.1-flash/)
+  assert.match(bootstrap, /- id: tokens-model-manager/)
   assert.doesNotMatch(bootstrap, /(?:defaultMaxTokens|maxTokens|contextWindow):/)
-  const { api, ctx, state, TOKENSAPI } = await loadManager(t)
+  const { api, ctx, state } = await loadManager(t)
   state.declareOutputLimits = true
-  const id = TOKENSAPI.mainModel
+  const id = 'deepseek-v4.1-flash'
   let route = { defaultContextWindow: 1000000, defaultMaxTokens: 32768, models: [{ id, maxTokens: 32768 }] }
   state.settings = {
     get: ns => ns === 'llm-pi-ai' ? { providers: { tokensapi: route } } : undefined,
@@ -387,7 +388,7 @@ test('a concurrent catalog refresh cannot reject the login when an endpoint swit
 
 test('preferences follow the market, keep manual picks, refresh order and effort, and recover when hidden', async t => {
   const { ctx, api, state, TOKENSAPI } = await loadManager(t)
-  const base = TOKENSAPI.mainModel
+  const base = 'deepseek-v4.1-flash'
   let route, saved = {}
   state.settings = { update: async (ns, patch) => {
     if (ns === 'llm-pi-ai') route = patch.providers.tokensapi
@@ -433,9 +434,71 @@ test('preferences follow the market, keep manual picks, refresh order and effort
   assert.equal((await refresh()).mainModel, 'auto')
 })
 
-test('legacy model choices are inferred once and explicit same-value manual choices survive restart', () => {
-  assert.equal(restoredModelChoice({}, 'stock', 'stock'), 'policy')
-  assert.equal(restoredModelChoice({}, 'other', 'stock'), 'manual')
-  assert.equal(restoredModelChoice({ modelChoice: 'manual' }, 'stock', 'stock'), 'manual')
-  assert.equal(restoredModelChoice({ modelChoice: 'policy' }, 'other', 'stock'), 'policy')
+test('only empty legacy profiles follow automatically, explicit picks including Flash survive restart', () => {
+  assert.equal(restoredModelChoice({}, ''), 'policy')
+  assert.equal(restoredModelChoice({ modelChoice: 'manual' }, ''), 'policy')
+  for (const id of ['deepseek-v4.1-flash', 'other']) {
+    assert.equal(restoredModelChoice({}, id), 'manual')
+    assert.equal(restoredModelChoice({ modelChoice: 'manual' }, id), 'manual')
+    assert.equal(restoredModelChoice({ modelChoice: 'policy' }, id), 'policy')
+  }
+})
+
+test('cold start uses the ranked catalogue without a fixed model and persists the actual route', async t => {
+  const { ctx, api, state, TOKENSAPI } = await loadManager(t)
+  const flash = 'deepseek-v4.1-flash'
+  assert.equal(state.mainModel, '')
+  const selected = []
+  state.agentDefaultModel = { saveSelection: async ({ model }) => selected.push(model) }
+  let preferences
+  const request = async url => String(url).endsWith('/model-policy')
+    ? Response.json({ schemaVersion: 1, rules: [], preferences })
+    : Response.json({ data: ['auto', flash, TOKENSAPI.visionModel].map((id, i) => ({ id, created: 100 - i })) })
+  const refresh = () => api.modelManagerStatus(ctx, request, { forceModels: true })
+  assert.equal((await refresh()).mainModel, 'auto')
+  assert.equal(selected.at(-1), 'auto')
+  preferences = { defaultModel: null, models: [{ id: flash, priority: 1, defaultEffort: null }] }
+  assert.equal((await refresh()).mainModel, flash)
+  preferences.models = [{ id: 'auto', priority: 1, defaultEffort: null }]
+  preferences.defaultModel = 'unavailable'
+  assert.equal((await refresh()).mainModel, 'auto')
+  preferences.defaultModel = flash
+  assert.equal((await refresh()).mainModel, flash)
+  await api.selectMainModel(ctx, { provider: TOKENSAPI.providerId, model: flash }, request)
+  preferences.defaultModel = 'auto'
+  assert.equal((await refresh()).mainModel, flash)
+  assert.equal(state.modelChoice, 'manual')
+})
+
+test('restarting a profile preserves the saved choice until following is explicitly restored', async t => {
+  const flash = 'deepseek-v4.1-flash'
+  const preferences = { defaultModel: flash, models: [] }
+  const saved = {}
+  async function restart() {
+    const { state, ctx, api, TOKENSAPI, restoreManagerSettings } = await loadManager(t)
+    restoreManagerSettings(state, saved)
+    state.settings = { update: async (ns, patch) => {
+      if (ns === TOKENSAPI.settingsNamespace) Object.assign(saved, patch)
+    } }
+    const request = async url => String(url).endsWith('/model-policy')
+      ? Response.json({ schemaVersion: 1, rules: [], preferences })
+      : Response.json({ data: [flash, 'auto', TOKENSAPI.visionModel].map(id => ({ id })) })
+    const status = await api.modelManagerStatus(ctx, request, { forceModels: true })
+    return {
+      status,
+      choose: model => api.selectMainModel(ctx, { provider: TOKENSAPI.providerId, model }, request),
+      follow: () => api.setManagedModels(ctx, { mainModel: status.policyModel, visionModel: TOKENSAPI.visionModel, modelChoice: 'policy' }, request),
+    }
+  }
+  const fresh = await restart()
+  assert.equal(fresh.status.mainModel, flash)
+  preferences.defaultModel = 'auto'
+  const automatic = await restart()
+  assert.equal(automatic.status.mainModel, 'auto')
+  await automatic.choose(flash)
+  const manual = await restart()
+  assert.equal(manual.status.mainModel, flash)
+  assert.equal(manual.status.modelChoice, 'manual')
+  await manual.follow()
+  assert.equal((await restart()).status.mainModel, 'auto')
 })

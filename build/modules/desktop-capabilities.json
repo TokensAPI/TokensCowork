@@ -80,9 +80,9 @@
     },
     {
       "kind": "rows",
-      "status": "fixed",
-      "title": "桌面设置默认显示远程连接",
-      "note": "工作区恢复组件和桌面面板。518 项相关测试通过，包括桌面注册、无配对权限时只读状态。主机仍只监听 127.0.0.1，打开设置不会创建邀请。跨设备连通性未实测。",
+      "status": "upstream",
+      "title": "远程连接仅在网页提供",
+      "note": "沿用官方规则。桌面端不注册远程连接设置和配对轮询，网页端保留配对入口和权限检查。",
       "links": ["UI7"],
       "items": ["remote-connection"]
     },
@@ -266,9 +266,9 @@
     },
     {
       "kind": "rows",
-      "status": "changed",
+      "status": "upstream",
       "title": "回答中断、重试和重复调用",
-      "note": "保留请求重试、超时与执行循环。产品循环护栏接管上游重复工具提醒，文本循环另行处理。",
+      "note": "保留官方重试和超时控制。对同一工具、相同参数的连续调用，官方在第 3、5、8 次执行后提醒模型，不阻止执行。",
       "links": ["T3", "T4"],
       "items": ["llm-retry", "agent-loop", "timeout-policy", "repeat-tool-reminder"]
     },

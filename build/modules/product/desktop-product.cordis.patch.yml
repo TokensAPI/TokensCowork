@@ -76,11 +76,6 @@
   config:
     timeoutMs: 150000
 
-# The built-in loop guard (@tokens/dsh-loop-guard) replaces the upstream reminder
-# with near-duplicate detection and a hard stop; both on would remind twice.
-- id: repeat-tool-reminder
-  disabled: true
-
 # Official DeepSeek model routes: the API-key route and the DeepSeek account
 # route (mounted on the desktop profile). Models come from TokensAPI only, as in
 # 0.7.x; a person's own providers still come from the Models page (llm-pi-ai).

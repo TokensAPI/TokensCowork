@@ -8,24 +8,27 @@ import product from './overlays.mjs'
 const remote = product.find(item => item.id === 'product.remote-connection')
 const bundle = product.find(item => item.id === 'product.bundle')
 
-test('Desktop ships remote connection while remote config and recommendations stay disabled', () => {
+test('Product leaves remote connection and repeat reminders to the upstream bundles', () => {
   const { patch } = bundle.apply({}, { product: readProduct() })
-  assert.doesNotMatch(patch, /^- id: remote-connection$/mu)
+  assert.equal(remote, undefined)
+  assert.doesNotMatch(patch, /^- id: (remote-connection|repeat-tool-reminder)$|dsh-loop-guard/mu)
+  assert.ok(!readProduct().plugins.some(plugin => plugin.id === 'tokens-loop-guard'))
   for (const row of ['remote-config', 'plugin-recommendations', 'client-ui-plugin-recommendations']) {
     assert.ok(patch.replaceAll('\r\n', '\n').includes(`- id: ${row}\n  disabled: true`))
   }
 })
 
-test('Desktop exposes the web settings section without changing access checks or Host binding', {
-  skip: !existsSync(resolve(harnessDir(), remote.files.client)) && 'deepseek-harness not checked out',
+const remoteClient = 'packages/client/remote-connection/src/client/index.ts'
+test('Desktop skips web pairing, web retains access checks and the host stays local', {
+  skip: !existsSync(resolve(harnessDir(), remoteClient)) && 'deepseek-harness not checked out',
 }, () => {
   const read = path => readFileSync(resolve(harnessDir(), path), 'utf8').replaceAll('\r\n', '\n')
   assert.match(read('packages/bundle/web-app/cordis.patch.yml'), /- id: remote-connection\n +name: '@deepseek-ai\/dsh-client-remote-connection'/u)
-  const input = Object.fromEntries(Object.entries(remote.files).map(([key, path]) => [key, read(path)]))
-  const { client, spec } = remote.apply(input)
-  assert.equal(client, input.client.replace("  if ('dshDesktop' in globalThis) return\n", ''))
+  const client = read(remoteClient)
+  assert.ok(client.includes("  if ('dshDesktop' in globalThis) return\n"))
   assert.match(client, /name: 'settings.section', id: 'remote-connection'/u)
   assert.match(client, /whenAccess\('remoteConnection\/pairingRequests'/u)
   assert.match(read('apps/desktop-host/src/index.ts'), /'--host', '127\.0\.0\.1'/u)
-  assert.match(spec, /shows Desktop settings without granting pairing access/u)
+  assert.ok(read('packages/bundle/base/cordis.patch.yml').includes("name: '@deepseek-ai/dsh-repeat-tool-reminder'"))
+  assert.ok(read('packages/guard/repeat-tool-reminder/src/index.ts').includes('default([3, 5, 8])'))
 })
