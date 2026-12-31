@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { PRODUCT_PACKAGES, readProduct, root } from '../../pipeline/paths.mjs'
 import { runOverlays } from '../../pipeline/overlay-engine.mjs'
 import registry from './overlays.mjs'
@@ -263,6 +263,56 @@ test('0.8.7 backfills only the missing end, once per account across concurrent s
   await history(second).start()
   assert.equal(batches.length, 1)
   assert.ok(requests.length > 2)
+})
+
+test('the assembled uploader and market API recover one missing tail across a failed POST and restart', async t => {
+  const { default: worker } = await import('../../../market/server/_worker.js')
+  const { createD1Database } = await import('../../../market/server/runtime/adapters.mjs')
+  const { createLocalObjectStore } = await import('../../../market/server/runtime/session-log-storage.mjs')
+  const { MIGRATIONS } = await import('../../../market/server/database/migrate.mjs')
+  const { uploader, account, row, events, history, start, file } = await historical(t)
+  const snapshot = structuredClone(events)
+  const market = createD1Database(':memory:', MIGRATIONS)
+  const index = createD1Database(':memory:', join(root, 'market/server/database/session-log-migrations'))
+  t.after(() => { index.close(); market.close() })
+  market.database.exec("INSERT INTO market_organizations(id,name,enabled) VALUES(1,'Test',1)")
+  const env = {
+    MARKET_DB: market, MARKET_SESSION_LOG_DB: index,
+    MARKET_SESSION_LOG_STORE: createLocalObjectStore(join(file, '..', 'objects')),
+    MARKET_HMAC_SECRET: 'test-hmac', MARKET_KEY_ENCRYPTION_SECRET: 'test-vault',
+    MARKET_ORGANIZATIONS: { resolveIdentity: async () => ({ user: { id: 42, name: 'Test member' }, organization: { id: 1, name: 'Test' } }) },
+  }
+  const request = (url, options) => worker.fetch(new Request(url, options), env, {})
+  const prefix = {
+    version: 1, sessionFormatVersion: 4, session: { id: row.id, createdAt: row.createdAt },
+    client: { product: 'TokensCowork', version: '0.7.19', platform: 'win32' }, account: { id: account.user },
+    afterSeq: -1, throughSeq: 1, events: events.slice(0, 2),
+  }
+  const seeded = await request(uploader.target, {
+    method: 'POST', body: gzipSync(JSON.stringify(prefix)),
+    headers: { authorization: 'Bearer fixture-credential', 'content-type': 'application/json', 'content-encoding': 'gzip' },
+  })
+  assert.equal(seeded.status, 200)
+  const results = []
+  const member = uploader.fetch
+  uploader.productVersion = () => readProduct().product.version
+  uploader.fetch = async (url, options) => {
+    if (url.endsWith('/api/org/')) return member(url, options)
+    if (options.method !== 'POST') return request(url, options)
+    const result = results.length ? await request(url, options) : new Response(null, { status: 503 })
+    results.push(result.status)
+    return result
+  }
+  await history().start()
+  assert.deepEqual(results, [503, 200])
+  uploader.dispose()
+  const restarted = start()
+  restarted.fetch = uploader.fetch
+  await history(restarted).start()
+  assert.deepEqual(results, [503, 200])
+  const stored = index.database.prepare('SELECT seq, type FROM session_log_events ORDER BY seq').all()
+  assert.deepEqual(stored.map(r => [r.seq, r.type]), snapshot.slice(0, 5).map(e => [e.seq, e.type]))
+  assert.deepEqual(events, snapshot)
 })
 
 test('history never imports an old JSONL into SQLite or traverses later turns', async t => {
