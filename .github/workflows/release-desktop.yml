@@ -3,7 +3,7 @@ name: 发布 · 桌面应用
 # 当前桌面版：TokensCowork 跑在官方 DeepSeek Harness 桌面端上。0.7.x 的发布流水线在 release/0.7 分支
 # （同名工作流，`--ref release/0.7` 触发，或在该分支上推 v0.7.* 标签）。
 # rehearse：出 Windows（未签名）与 macOS（签名 + 公证）安装包、blockmap / zip，Windows 上演练
-# 「装 0.7.x → 候选版覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按桌面版附件约定组装
+# 「装 0.8.7 → 候选版覆盖 → 首次启动数据迁移 → 卸载保留数据」，再按桌面版附件约定组装
 # 全部附件（更新清单、旧名安装包、SHA256SUMS）并核对，但不建 Release、不打 tag。
 # build：发桌面预发布（GitHub Pre-release，后台「版本发布」默认草稿）；promote 仍拒绝，
 # 转正式版要用户点头后再开放。
@@ -85,9 +85,7 @@ jobs:
           set -euo pipefail
           bash scripts/set-version.sh --check
           version="$(cat VERSION | tr -d '\r\n')"
-          if [[ "${{ inputs.operation }}" == "build" ]]; then
-            node scripts/validate-release-notes.mjs --version "${version}" --file "docs/releases/v${version}.md" --format full
-          fi
+          node scripts/validate-release-notes.mjs --version "${version}" --file "docs/releases/v${version}.md" --format full
           node --test --test-concurrency=1 "build/**/*.test.mjs"
           # 每条覆盖在固定提交的原样源码上逐条执行；锚点变化在这里就失败，不用等到打包。
           node build/build.mjs doctor
@@ -298,7 +296,7 @@ jobs:
           hdiutil verify "$dmg"
           xcrun stapler validate "$dmg"
 
-      - name: 检查 · 0.7.x → 候选版替换应用与首次启动数据迁移（macOS）
+      - name: 检查 · 0.8.7 → 候选版替换应用与首次启动数据迁移（macOS）
         if: runner.os == 'macOS'
         shell: bash
         env:
@@ -306,7 +304,7 @@ jobs:
         run: |
           set -euo pipefail
           arch_name="$([[ "${{ matrix.target }}" == "mac-arm64" ]] && echo arm64 || echo amd64)"
-          previous_tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name')"
+          previous_tag=v0.8.7
           work="${RUNNER_TEMP}/upgrade"; mkdir -p "${work}"
           gh release download "${previous_tag}" --repo "${GITHUB_REPOSITORY}" --pattern "*-macos-${arch_name}-installer.dmg" --dir "${work}"
           install_app() { # 和用户一样：挂载 DMG，把 TokensCowork.app 拖进「应用程序」替换旧版
@@ -315,10 +313,12 @@ jobs:
             cp -R "${mount}/TokensCowork.app" /Applications/
             hdiutil detach "${mount}" -quiet
           }
+          unset GH_TOKEN
           install_app "$(ls "${work}"/*.dmg)"
           plist=/Applications/TokensCowork.app/Contents/Info.plist
           old_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${plist}")"
           echo "installed ${previous_tag}: ${old_id} $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${plist}")"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${plist}")" = "0.8.7"
           legacy="${HOME}/.dsh"; product_home="${HOME}/.tokenscowork"
           test ! -e "${product_home}"
           fixture() { mkdir -p "$(dirname "${legacy}/$1")"; printf '%s' "$2" > "${legacy}/$1"; }
@@ -328,7 +328,19 @@ jobs:
           fixture profiles/desktop/package.json '{"name":"dsh-profile-desktop","dependencies":{"@tokensapi/dsh-connect":"2.10.2"}}'
           fixture runtime/0.2.1/dsh.js 'old runtime'
           tree_hash() { (cd "$1" && find . -type f -print0 | sort -z | xargs -0 shasum -a 256); }
-          before="$(tree_hash "${legacy}")"
+          echo '127.0.0.1 market.tokensapi.ai' | sudo tee -a /etc/hosts > /dev/null
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
+          /Applications/TokensCowork.app/Contents/MacOS/TokensCowork > "${work}/old-start.log" 2>&1 &
+          old_pid=$!
+          sleep 45
+          kill -0 "${old_pid}"
+          kill -TERM "${old_pid}"
+          sleep 5
+          kill -KILL "${old_pid}" 2>/dev/null || true
+          wait "${old_pid}" || true
+          sleep 4
+          echo "0.8.7 launched on the isolated runner"
+          before="$(tree_hash "${legacy}/sessions/--Users-work--/rehearsal-session")"
           install_app "$(ls .build/artifacts/${{ matrix.target }}/*.dmg)"
           new_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${plist}")"
           new_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${plist}")"
@@ -338,8 +350,6 @@ jobs:
           [[ "${new_version}" == "${{ needs.metadata.outputs.build_version }}" || "${new_build}" == "${{ needs.metadata.outputs.build_version }}" ]]
           test -f /Applications/TokensCowork.app/Contents/Resources/app-update.yml
           # 测试机启动不能连市场：一启动就检查更新，会被后台「各版本安装数」计成一台真实安装。迁移本身不联网。
-          echo '127.0.0.1 market.tokensapi.ai' | sudo tee -a /etc/hosts > /dev/null
-          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
           # 首次启动：与官方桌面端一样直接用 ~/.dsh（官方就地升级旧会话格式），不另建产品目录。
           /Applications/TokensCowork.app/Contents/MacOS/TokensCowork > "${work}/first-start.log" 2>&1 &
           app_pid=$!
@@ -353,9 +363,10 @@ jobs:
           test ! -e "${product_home}" || { echo "Candidate created ${product_home}; it must use ~/.dsh like the official app" >&2; exit 1; }
           grep -Eq "TOKENSAPI_API_KEY:[[:space:]]*[\"']?sk-rehearsal-fixture" "${legacy}/.credentials.yaml" || { echo "first start lost the TokensAPI Key" >&2; exit 1; }
           test -d "${legacy}/sessions/--Users-work--/rehearsal-session" || { echo "first start lost the sessions" >&2; exit 1; }
+          test "$(tree_hash "${legacy}/sessions/--Users-work--/rehearsal-session")" = "$before"
           echo "${previous_tag} -> ${new_version}: same bundle id, first start used ~/.dsh directly"
 
-      - name: 检查 · 0.7.x → 候选版升级替换、首次启动数据迁移与卸载保留数据（Windows）
+      - name: 检查 · 0.8.7 → 候选版升级替换、首次启动数据迁移与卸载保留数据（Windows）
         if: matrix.target == 'win-x64'
         shell: pwsh
         env:
@@ -376,21 +387,24 @@ jobs:
             if (-not (Test-Path $key)) { return $null }
             return Get-ItemProperty $key
           }
-          # 1. 装上最新的 0.7.x 稳定版（旧底座）。
-          $previousTag = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq '.tag_name').Trim()
+          # 1. 装上指定的 0.8.7 预发布版。
+          $previousTag = 'v0.8.7'
           $previousDir = Join-Path $env:RUNNER_TEMP 'previous'
           New-Item -ItemType Directory -Force $previousDir | Out-Null
           gh release download $previousTag --repo $env:GITHUB_REPOSITORY --pattern '*-windows-amd64-installer.exe' --dir $previousDir
+          if ($LASTEXITCODE) { throw "previous download failed" }
+          Remove-Item Env:GH_TOKEN
           $previous = Get-ChildItem $previousDir -Filter '*.exe' | Select-Object -First 1
           $code = Invoke-Installer $previous.FullName @('/S', '/currentuser')
-          if ($code -ne 0) { throw "0.7.x installer exited $code" }
+          if ($code -ne 0) { throw "0.8.7 installer exited $code" }
           $before = Get-Registration
-          if ($null -eq $before) { throw '0.7.x registration missing' }
+          if ($null -eq $before) { throw '0.8.7 registration missing' }
           Write-Host "installed $previousTag at $($before.InstallLocation) ($($before.DisplayVersion))"
-          # 0.7.x 的用户数据（未启动 0.7.x，按其真实布局放夹具）：Electron 用户数据 + ~/.dsh Harness 目录。
+          # 0.8.7 的用户数据（启动前按其真实布局放夹具）：Electron 用户数据 + ~/.dsh Harness 目录。
+          if ($before.DisplayVersion -ne '0.8.7') { throw 'unexpected previous version' }
           $userData = Join-Path $env:APPDATA 'TokensCowork'
           New-Item -ItemType Directory -Force $userData | Out-Null
-          Set-Content (Join-Path $userData 'rehearsal-marker.txt') 'from 0.7.x'
+          Set-Content (Join-Path $userData 'rehearsal-marker.txt') 'from 0.8.7'
           $legacy = Join-Path $env:USERPROFILE '.dsh'
           $productHome = Join-Path $env:USERPROFILE '.tokenscowork'
           if (Test-Path $productHome) { throw "$productHome exists before the upgrade" }
@@ -411,7 +425,18 @@ jobs:
             Get-ChildItem $Root -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
               "$($_.FullName.Substring($Root.Length)) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" } | Out-String
           }
-          $legacyBefore = Get-TreeHash $legacy
+          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 market.tokensapi.ai"
+          ipconfig /flushdns | Out-Null
+          $oldExe = Join-Path $before.InstallLocation 'TokensCowork.exe'
+          $oldApp = Start-Process -FilePath $oldExe -PassThru
+          Start-Sleep -Seconds 45
+          if ($oldApp.HasExited) { throw '0.8.7 first launch failed' }
+          taskkill /PID $oldApp.Id /T /F | Out-Null
+          Start-Sleep -Seconds 4
+          Write-Host '0.8.7 launched on the isolated runner'
+          $sample = Join-Path $legacy 'sessions/--C-work--/rehearsal-session'
+          $legacyBefore = Get-TreeHash $sample
+          $attachmentBefore = (Get-FileHash (Join-Path $legacy 'attachments/v1/objects/ab/cdef')).Hash
           # 2. 新安装包静默安装：同一 NSIS GUID，应替换旧版。
           $current = Get-ChildItem '.build/artifacts/win-x64' -Filter '*.exe' | Select-Object -First 1
           $code = Invoke-Installer $current.FullName @('/S')
@@ -430,8 +455,6 @@ jobs:
           Write-Host "update feed: $((Get-Content $feedConfig -Raw) -replace '\s+', ' ')"
           # 3. 首次启动：与官方桌面端一样直接用 ~/.dsh（官方就地升级旧会话格式），不另建产品目录。
           # 测试机启动不能连市场：一启动就检查更新，会被后台「各版本安装数」计成一台真实安装。
-          Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 market.tokensapi.ai"
-          ipconfig /flushdns | Out-Null
           $app = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 45
           if ($app.HasExited) { throw "first start exited early ($($app.ExitCode))" }
@@ -443,6 +466,8 @@ jobs:
           if ($credentials -notmatch 'TOKENSAPI_API_KEY:\s*["'']?sk-rehearsal-fixture') { throw 'first start lost the TokensAPI Key (login would be lost)' }
           if (-not (Test-Path (Join-Path $legacy 'sessions/--C-work--/rehearsal-session'))) { throw 'first start lost the sessions in ~/.dsh' }
           if (-not (Test-Path (Join-Path $legacy 'storages/workspace.json'))) { throw 'first start lost the workspace storage in ~/.dsh' }
+          if ((Get-TreeHash $sample) -ne $legacyBefore) { throw 'session marker changed' }
+          if ((Get-FileHash (Join-Path $legacy 'attachments/v1/objects/ab/cdef')).Hash -ne $attachmentBefore) { throw 'attachment marker changed' }
           Write-Host "first start used $legacy directly"
           # 4. 卸载：程序删除，用户数据保留。
           $uninstaller = $after.UninstallString.Trim('"') -replace '"? /.*$', ''
@@ -566,7 +591,7 @@ jobs:
             echo '| --- | --- |'
             echo '| Version + overlay doctor | `${{ needs.metadata.result }}` |'
             echo '| Market, plugin contracts and functional checks | `${{ needs.regression.result }}` |'
-            echo '| Packages (Windows unsigned, macOS signed + notarized), 0.7.x upgrade + first-start migration | `${{ needs.package.result }}` |'
+            echo '| Packages (Windows unsigned, macOS signed + notarized), 0.8.7 upgrade + first-start migration | `${{ needs.package.result }}` |'
             echo '| Release assets (per-target feeds, 0.7.x installer names, SHA256SUMS) | `${{ needs.release.result }}` |'
             echo
             echo 'Artifacts: `rehearsal-<target>-${{ needs.metadata.outputs.build_version }}` (installer, blockmap / zip, SHA256SUMS, packaged-verify.json); `release-plan-${{ needs.metadata.outputs.build_version }}` (feeds and checksums of the assembled release). Rehearsals publish and tag nothing.'
