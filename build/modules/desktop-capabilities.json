@@ -556,7 +556,7 @@
       "kind": "rows",
       "status": "check",
       "title": "辅助模型与费用归属",
-      "note": "标题、时间线、翻译和自动审查有独立配置。模拟服务验证默认任务跟随主模型，切到 auto 和自定义模型均未探测官方线路。待核对账号切换和真实计费。",
+      "note": "标题、时间线、翻译和自动审查有独立配置。四个默认路由经模型适配器向两个本机模拟接口发出 12 次请求，切换地址再切回时，地址、模型与测试凭据均匹配。仍需核对真实账号切换和账单归属。",
       "links": ["M1", "M2", "UI11"],
       "items": ["auxiliary-model", "auxiliary-model-session-title", "auxiliary-model-timeline-report", "auxiliary-model-translation", "auxiliary-model-auto-review"]
     },
